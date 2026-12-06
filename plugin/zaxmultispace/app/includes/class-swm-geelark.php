@@ -99,7 +99,7 @@ class SWM_GeeLark {
 			$in = (array) $request->get_json_params();
 			$s = $this->settings();
 			$token = isset( $in['token'] ) ? trim( (string) $in['token'] ) : '';
-			if ( ! in_array( $in['region'] ?? '', array( 'sgp', 'us', 'cn' ), true ) || ! in_array( $in['android'] ?? '', array( 'Android 12', 'Android 13', 'Android 14', 'Android 15' ), true ) ) {
+			if ( ! in_array( $in['region'] ?? '', array( 'sgp', 'us', 'cn' ), true ) || ! in_array( $in['android'] ?? '', array( 'Android 12', 'Android 13', 'Android 14', 'Android 15', 'Android 16' ), true ) ) {
 				throw new SWM_GeeLark_Failure( 'Choose a supported phone region and Android version.', 400 );
 			}
 			if ( '' !== $token ) {
@@ -190,6 +190,12 @@ class SWM_GeeLark {
 			45002 => 'The phone could not connect through its proxy. Edit the device and check or change its proxy.',
 			45004 => 'The phone could not connect through its proxy. Edit the device and check or change its proxy.',
 			47002 => 'No Android phones are free right now. Please try again in a few minutes.',
+			40003 => 'Android phones are temporarily unavailable. Please contact support.',
+			40012 => 'Android phones are temporarily unavailable. Please contact support.',
+			40014 => 'Android phones are temporarily unavailable. Please try again later.',
+			43029 => 'This phone model is under maintenance. Please try again later.',
+			44001 => 'Another phone is being set up. Please try again in a minute.',
+			44004 => 'No new Android phones can be created today. Please try again tomorrow.',
 		);
 		if ( preg_match( '/Provider code:\s*(-?\d+)/i', (string) $text, $m ) && isset( $friendly[ (int) $m[1] ] ) ) { return $friendly[ (int) $m[1] ]; }
 		$text = preg_replace( '/\s*Provider code:\s*-?\d+/i', '', (string) $text );
@@ -250,7 +256,13 @@ class SWM_GeeLark {
 	private function provider_failure( $code ) {
 		$messages = array(
 			40007 => 'GeeLark is rate limiting requests. Wait before trying again.',
-			40011 => 'The GeeLark plan does not include this API operation.',
+			40003 => 'GeeLark rejected the API credentials. Copy a fresh token from GeeLark → GeeHub and save it again.',
+			40011 => 'The GeeLark API is only available on paid GeeLark plans. Upgrade your GeeLark plan (or add balance), then try again.',
+			40012 => 'This GeeLark token has been replaced. Copy the new token from GeeLark → GeeHub and save it again.',
+			40014 => 'GeeLark locked API access for two hours after too many failed sign-ins. Check the token and try again later.',
+			43029 => 'The selected Android phone model is under maintenance. Please try again later.',
+			44001 => 'The GeeLark Basic plan creates one phone at a time. Wait for the current phone to finish, or upgrade to Pro.',
+			44004 => 'The daily phone-creation limit of the GeeLark plan has been reached. Try again tomorrow.',
 			40015 => 'Your phone-provider plan does not permit this operation. Official ZaxMS white-label branding requires GeeLark OEM access with 50 or more profiles; no plan upgrade was purchased.',
 			41001 => 'The GeeLark account has insufficient balance.',
 			42001 => 'The cloud phone no longer exists in GeeLark.',
@@ -261,7 +273,7 @@ class SWM_GeeLark {
 			44002 => 'The GeeLark profile limit has been reached.',
 			45002 => 'The phone proxy is unavailable. Check its connection details.',
 			45004 => 'GeeLark could not verify this proxy.',
-			47002 => 'GeeLark has no available device capacity for this request.',
+			47002 => 'The GeeLark concurrency limit has been reached. Stop a running phone or try again shortly.',
 		);
 		throw new SWM_GeeLark_Failure( ( $messages[ (int) $code ] ?? 'GeeLark rejected this operation.' ) . ' Provider code: ' . (int) $code, 502 );
 	}

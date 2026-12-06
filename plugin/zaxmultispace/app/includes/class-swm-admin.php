@@ -288,7 +288,7 @@ class SWM_Admin {
 								<label class="zx-field"><span><?php esc_html_e( 'GeeLark API token', 'zaxmultispace' ); ?></span><span class="zx-input-icon zx-password"><?php echo $this->i( 'lock' ); // phpcs:ignore ?><input name="token" type="password" autocomplete="off" spellcheck="false" placeholder="<?php esc_attr_e( 'Paste your Bearer token here', 'zaxmultispace' ); ?>"><button type="button" data-toggle-password aria-label="<?php esc_attr_e( 'Show token', 'zaxmultispace' ); ?>"><?php echo $this->i( 'eye' ); // phpcs:ignore ?></button></span><small data-geelark-token-note><?php esc_html_e( 'GeeLark → API (GeeHub) → copy your token. It is verified without starting a phone.', 'zaxmultispace' ); ?></small></label>
 								<div class="zx-form-grid">
 									<label class="zx-field"><span><?php esc_html_e( 'Phone region', 'zaxmultispace' ); ?></span><select name="region"><option value="sgp"><?php esc_html_e( 'Singapore (sgp)', 'zaxmultispace' ); ?></option><option value="us"><?php esc_html_e( 'United States (us)', 'zaxmultispace' ); ?></option><option value="cn"><?php esc_html_e( 'China (cn)', 'zaxmultispace' ); ?></option></select></label>
-									<label class="zx-field"><span><?php esc_html_e( 'Android version', 'zaxmultispace' ); ?></span><select name="android"><option>Android 12</option><option>Android 13</option><option>Android 14</option><option>Android 15</option></select></label>
+									<label class="zx-field"><span><?php esc_html_e( 'Android version', 'zaxmultispace' ); ?></span><select name="android"><option>Android 12</option><option>Android 13</option><option>Android 14</option><option>Android 15</option><option>Android 16</option></select></label>
 									<label class="zx-field"><span><?php esc_html_e( 'Phones running at once', 'zaxmultispace' ); ?></span><input name="max_sessions" type="number" min="1" max="20"><small><?php esc_html_e( 'Across all members (1–20).', 'zaxmultispace' ); ?></small></label>
 									<label class="zx-field"><span><?php esc_html_e( 'Auto-stop after (minutes)', 'zaxmultispace' ); ?></span><input name="session_minutes" type="number" min="5" max="60"><small><?php esc_html_e( 'Limits charges (5–60).', 'zaxmultispace' ); ?></small></label>
 								</div>
@@ -434,7 +434,7 @@ class SWM_Admin {
 									__( 'Copy your <b>API token</b> (a long code). Treat it like a password.', 'zaxmultispace' ),
 									__( 'Here in ZaxMS, open <b>Cloud phones</b>, paste the token, choose a region close to your members and an Android version (Android 13 is a safe choice).', 'zaxmultispace' ),
 									__( 'Switch on <b>Enable Android phones</b>, then select <b>Save &amp; verify</b>. ZaxMS checks the token without starting any phone.', 'zaxmultispace' ),
-									__( 'Make sure your GeeLark account has balance or plan minutes — phones cannot start without it.', 'zaxmultispace' ),
+									__( 'The GeeLark API only works on a <b>paid GeeLark plan</b>. On a free plan every phone action fails with code 40011 — upgrade in GeeLark first and keep some balance.', 'zaxmultispace' ),
 								), 'phones', __( 'Open Cloud phones', 'zaxmultispace' ) ),
 								array( 'members', 'users', __( 'Decide who can use phones', 'zaxmultispace' ), array(
 									__( 'By default only administrators can start phones — perfect for testing.', 'zaxmultispace' ),
