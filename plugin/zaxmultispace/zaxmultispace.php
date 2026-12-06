@@ -2,7 +2,7 @@
 /**
  * Plugin Name: zaxmultispace (ZaxMS)
  * Description: ZaxMS gives each user isolated remote-browser workspaces and GeeLark Android cloud phones, each with its own proxy configuration.
- * Version: 1.1.0
+ * Version: 1.1.1
  * Author: ZaxMS
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Version 1.0 ships its code in the app/ directory so a release switches over atomically
  * when this loader is replaced. The database layer stays in includes/class-swm-db.php.
  */
-define( 'SWM_VERSION', '1.1.0' );
+define( 'SWM_VERSION', '1.1.1' );
 define( 'SWM_FILE', __FILE__ );
 define( 'SWM_ROOT', plugin_dir_path( __FILE__ ) );
 define( 'SWM_DIR', SWM_ROOT . 'app/' );

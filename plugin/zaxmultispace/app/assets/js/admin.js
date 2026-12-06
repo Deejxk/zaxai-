@@ -56,6 +56,7 @@
       window.scrollTo({ top: 0, behavior: ZX.reduceMotion ? 'auto' : 'smooth' });
     }
     if (name === 'phones' && !phones) loadFleet();
+    if (name === 'phones' && !glAccount) loadAccount();
     if (name === 'proxies' && !psList) loadProxies();
     ZX.reveal(section);
   };
@@ -231,7 +232,7 @@
       delete glForm.dataset.dirty;
       render();
       toast(res.enabled ? 'Saved and verified. Android phones are ready.' : 'Saved. Switch on “Enable Android phones” when you are ready.', 'success');
-      loadFleet();
+      loadFleet(); loadAccount(true);
     } catch (err) { toast(err.message, 'error'); } finally { busy(btn, false); }
   });
   $('[data-geelark-test]').addEventListener('click', async (e) => {
@@ -265,6 +266,67 @@
     } catch (err) { body.innerHTML = empty(4, err.message); }
   };
   $('[data-geelark-refresh]').addEventListener('click', loadFleet);
+
+  /* GeeLark plan limits + balance (read-only) */
+  let glAccount = null;
+  const planCard = $('[data-gl-plan]');
+  const pset = (k, v) => { const el = $(`[data-plan="${k}"]`, planCard); if (el) el.textContent = v; };
+  const usd = (v) => '$' + Number(v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const renderAccount = () => {
+    const ph = (data && data.phones) || {};
+    const a = glAccount || {};
+    const note = $('[data-gl-plan-note]', planCard);
+    const match = $('[data-gl-plan-match]', planCard);
+    planCard.classList.remove('is-loading');
+    match.hidden = true; note.hidden = true; note.className = 'zx-note';
+    if (!a.connected) {
+      ['name', 'balance', 'available', 'parallels'].forEach((k) => pset(k, '—'));
+      ['expires', 'gift', 'profiles', 'site-limit'].forEach((k) => pset(k, ''));
+      note.hidden = false; note.innerHTML = `${icon('info')}<span>Save your GeeLark token above to see your plan, balance and limits here.</span>`;
+      return;
+    }
+    const p = a.plan; const w = a.wallet;
+    pset('name', p ? p.name : '—');
+    pset('expires', p && p.expires ? 'Renews ' + new Date(p.expires).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
+    pset('balance', w ? usd(w.balance) : '—');
+    pset('gift', w && (w.gift || w.time_add) ? [w.gift ? usd(w.gift) + ' bonus' : '', w.time_add ? w.time_add + ' time add-on' : ''].filter(Boolean).join(' · ') : '');
+    pset('available', p ? String(p.available_profiles) : '—');
+    pset('profiles', p ? `of ${p.profiles} on your plan` : '');
+    const bar = $('[data-plan="bar"]', planCard); if (bar) bar.style.width = p && p.profiles ? Math.max(3, Math.min(100, Math.round(((p.profiles - p.available_profiles) / p.profiles) * 100))) + '%' : '0%';
+    pset('parallels', p ? String(p.parallels) : '—');
+    pset('site-limit', `Your site allows ${ph.max_sessions || 1} at once`);
+    const errs = [a.plan_error, a.wallet_error].filter(Boolean);
+    if (errs.length) {
+      note.hidden = false; note.classList.add('is-warn');
+      note.innerHTML = `${icon('info')}<span>${esc(errs[0])}</span>`;
+    } else if (p && p.parallels && p.parallels !== (ph.max_sessions || 1)) {
+      const more = (ph.max_sessions || 1) > p.parallels;
+      note.hidden = false; note.classList.add(more ? 'is-warn' : 'is-info');
+      note.innerHTML = `${icon('info')}<span>${more
+        ? `Your site lets ${ph.max_sessions} phones run at once, but your plan includes ${p.parallels}. Phones above ${p.parallels} are charged to your balance.`
+        : `Your plan lets ${p.parallels} phones run at once, but your site only allows ${ph.max_sessions || 1}. Raise it so more users can use phones at the same time.`}</span>`;
+      match.hidden = false;
+      $('[data-gl-plan-apply-label]', planCard).textContent = `Set “Phones running at once” to ${Math.min(20, p.parallels)}`;
+    } else if (w && w.balance <= 0) {
+      note.hidden = false; note.classList.add('is-warn');
+      note.innerHTML = `${icon('info')}<span>Your GeeLark balance is empty. Phones may not start until you add funds in GeeLark.</span>`;
+    }
+  };
+  const loadAccount = async (fresh) => {
+    planCard.classList.add('is-loading');
+    try { glAccount = await api('/admin/geelark/account' + (fresh ? '?fresh=1' : '')); }
+    catch (err) { glAccount = { connected: true, plan_error: err.message }; }
+    renderAccount();
+  };
+  $('[data-gl-plan-refresh]').addEventListener('click', () => loadAccount(true));
+  $('[data-gl-plan-apply]').addEventListener('click', () => {
+    const p = glAccount && glAccount.plan; if (!p) return;
+    glForm.elements.max_sessions.value = Math.min(20, Math.max(1, p.parallels));
+    glForm.dataset.dirty = '1';
+    glForm.elements.max_sessions.closest('.zx-field').classList.add('is-flash');
+    glForm.scrollIntoView({ behavior: ZX.reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    toast('Updated — select Save & verify to apply it.', 'info');
+  });
 
   /* ------------------------------------------------------------ settings */
   const setForm = $('[data-settings-form]');
@@ -343,7 +405,7 @@
 
   /* ------------------------------------------------------------ data + events */
   const load = async (quiet) => {
-    try { data = await api('/admin/overview'); render(); if (page === 'phones' && !phones) loadFleet(); if (page === 'proxies' && !psList) loadProxies(); }
+    try { data = await api('/admin/overview'); render(); if (page === 'phones' && !phones) loadFleet(); if (page === 'phones' && !glAccount) loadAccount(); if (page === 'proxies' && !psList) loadProxies(); }
     catch (err) { if (!quiet) toast(err.message || 'Could not load the admin overview.', 'error'); }
   };
 

@@ -53,6 +53,9 @@ class SWM_GeeLark {
 		register_rest_route( SWM_REST::NAMESPACE, '/admin/geelark/test', array(
 			'methods' => 'POST', 'callback' => array( $this, 'test_connection' ), 'permission_callback' => array( $this, 'admin' ),
 		) );
+		register_rest_route( SWM_REST::NAMESPACE, '/admin/geelark/account', array(
+			'methods' => 'GET', 'callback' => array( $this, 'account' ), 'permission_callback' => array( $this, 'admin' ),
+		) );
 		register_rest_route( SWM_REST::NAMESPACE, '/admin/geelark/phones', array(
 			'methods' => 'GET', 'callback' => array( $this, 'phones' ), 'permission_callback' => array( $this, 'admin' ),
 		) );
@@ -130,6 +133,40 @@ class SWM_GeeLark {
 	}
 
 	/** Read-only fleet view: lists GeeLark phones and their power state. Never starts or changes a phone. */
+	/**
+	 * Read-only plan limits and wallet balance (pay/plan/info + pay/wallet).
+	 * Cached for a minute: the wallet endpoint allows only 10 requests per minute.
+	 */
+	public function account( $request = null ) {
+		if ( empty( $this->settings()['token'] ) ) { return array( 'connected' => false ); }
+		$cache = 'zaxms_gl_account';
+		$fresh = $request instanceof WP_REST_Request && $request->get_param( 'fresh' );
+		if ( ! $fresh ) { $hit = get_transient( $cache ); if ( is_array( $hit ) ) { return $hit; } }
+		$out = array( 'connected' => true, 'plan' => null, 'wallet' => null, 'plan_error' => '', 'wallet_error' => '', 'checked_at' => gmdate( 'c' ) );
+		try {
+			$p = $this->call( '/pay/plan/info', new stdClass() );
+			$out['plan'] = array(
+				'name'               => 1 === (int) ( $p['plan'] ?? -1 ) ? 'Pro' : 'Basic',
+				'profiles'           => (int) ( $p['profiles'] ?? 0 ),
+				'available_profiles' => (int) ( $p['availableProfiles'] ?? 0 ),
+				'parallels'          => (int) ( $p['parallels'] ?? 0 ),
+				'monthly_rental'     => (int) ( $p['monthlyRental'] ?? 0 ),
+				'monthly_fee'        => (float) ( $p['monthlyFee'] ?? 0 ),
+				'expires'            => ! empty( $p['expirationTime'] ) ? gmdate( 'c', (int) $p['expirationTime'] ) : '',
+			);
+		} catch ( SWM_GeeLark_Failure $e ) { $out['plan_error'] = $e->getMessage(); }
+		try {
+			$w = $this->call( '/pay/wallet', new stdClass() );
+			$out['wallet'] = array(
+				'balance'  => (float) ( $w['balance'] ?? 0 ),
+				'gift'     => (float) ( $w['giftMoney'] ?? 0 ),
+				'time_add' => (int) ( $w['availableTimeAddOn'] ?? 0 ),
+			);
+		} catch ( SWM_GeeLark_Failure $e ) { $out['wallet_error'] = $e->getMessage(); }
+		set_transient( $cache, $out, MINUTE_IN_SECONDS );
+		return $out;
+	}
+
 	public function phones() {
 		try {
 			$list  = $this->call( '/phone/list', array( 'page' => 1, 'pageSize' => 100 ) );

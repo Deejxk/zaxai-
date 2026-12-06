@@ -282,6 +282,18 @@ class SWM_Admin {
 							<div class="zx-connect-stats"><div><small><?php esc_html_e( 'Running', 'zaxmultispace' ); ?></small><strong data-gl-running>—</strong></div><div><small><?php esc_html_e( 'Managed', 'zaxmultispace' ); ?></small><strong data-gl-managed>—</strong></div><div><small><?php esc_html_e( 'Slots', 'zaxmultispace' ); ?></small><strong data-gl-slots>—</strong></div></div>
 						</div>
 
+						<div class="zx-card zx-plan-card" data-gl-plan>
+							<div class="zx-card-head"><h2><?php echo $this->i( 'chart' ); // phpcs:ignore ?><?php esc_html_e( 'Your GeeLark plan & limits', 'zaxmultispace' ); ?></h2><button type="button" class="zx-btn zx-btn-ghost zx-btn-sm" data-gl-plan-refresh><?php echo $this->i( 'refresh' ); // phpcs:ignore ?><span><?php esc_html_e( 'Refresh', 'zaxmultispace' ); ?></span></button></div>
+							<div class="zx-plan-grid" data-gl-plan-grid>
+								<div class="zx-plan-stat"><small><?php esc_html_e( 'Plan', 'zaxmultispace' ); ?></small><strong data-plan="name">—</strong><span data-plan="expires"></span></div>
+								<div class="zx-plan-stat"><small><?php esc_html_e( 'Balance', 'zaxmultispace' ); ?></small><strong data-plan="balance">—</strong><span data-plan="gift"></span></div>
+								<div class="zx-plan-stat"><small><?php esc_html_e( 'Phones you can still create', 'zaxmultispace' ); ?></small><strong data-plan="available">—</strong><span class="zx-plan-bar"><i data-plan="bar"></i></span><span data-plan="profiles"></span></div>
+								<div class="zx-plan-stat"><small><?php esc_html_e( 'Run at once (no extra charge)', 'zaxmultispace' ); ?></small><strong data-plan="parallels">—</strong><span data-plan="site-limit"></span></div>
+							</div>
+							<p class="zx-note" data-gl-plan-note hidden></p>
+							<div class="zx-row" data-gl-plan-match hidden><button type="button" class="zx-btn zx-btn-soft zx-btn-sm" data-gl-plan-apply><?php echo $this->i( 'check' ); // phpcs:ignore ?><span data-gl-plan-apply-label><?php esc_html_e( 'Match my plan', 'zaxmultispace' ); ?></span></button></div>
+						</div>
+
 						<div class="zx-grid-2 zx-grid-wide">
 							<form class="zx-card zx-form" data-geelark-form>
 								<div class="zx-card-head"><h2><?php echo $this->i( 'key' ); // phpcs:ignore ?><?php esc_html_e( 'Connection', 'zaxmultispace' ); ?></h2></div>

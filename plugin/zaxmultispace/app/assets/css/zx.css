@@ -1050,6 +1050,25 @@ html[data-zaxms-theme="dark"] .zaxms-usage { --usage-browser: #9C8CFF; --usage-p
 	.zx-pool-meta small { display: none; }
 	.zx-pool-list { max-height: 46vh; }
 }
+
+/* ================================================================ GeeLark plan & limits card */
+.zx-plan-card { display: grid; gap: 14px; margin-bottom: 18px; }
+.zx-plan-card .zx-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.zx-plan-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.zx-plan-stat { display: grid; align-content: start; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+.zx-plan-stat small { color: var(--muted); font-size: 12px; font-weight: 650; }
+.zx-plan-stat strong { color: var(--ink); font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.zx-plan-stat > span { color: var(--muted); font-size: 12px; }
+.zx-plan-stat > span:empty { display: none; }
+.zx-plan-bar { display: block; height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; margin-top: 4px; }
+.zx-plan-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--brand), var(--brand-2)); transition: width .9s var(--ease); }
+.zx-plan-card.is-loading .zx-plan-stat strong { color: transparent; border-radius: 8px; background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface) 50%, var(--surface-3) 75%); background-size: 200% 100%; animation: zx-shimmer 1.4s linear infinite; }
+.zx-plan-card .zx-note { margin: 0; }
+.zx-note.is-info .zx-i { color: var(--blue); }
+.zx-field.is-flash input { animation: zx-flash 1.6s var(--ease) 2; }
+@keyframes zx-flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 40% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--brand) 30%, transparent); border-color: var(--brand); } }
+@media (max-width: 1023px) { .zx-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 380px) { .zx-plan-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1180px) {
 	.zx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.zx-grid-wide { grid-template-columns: minmax(0, 1fr); }
