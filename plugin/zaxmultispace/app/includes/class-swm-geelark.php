@@ -166,11 +166,32 @@ class SWM_GeeLark {
 
 	private function error( $e ) { return new WP_Error( 'zaxms_phone_error', self::public_text( $e->getMessage() ), array( 'status' => $e->status ) ); }
 
+	private static function admin_context() {
+		if ( ! current_user_can( 'manage_options' ) ) { return false; }
+		$route = isset( $GLOBALS['wp']->query_vars['rest_route'] ) ? (string) $GLOBALS['wp']->query_vars['rest_route'] : '';
+		if ( '' === $route && isset( $_SERVER['REQUEST_URI'] ) ) { $route = (string) wp_unslash( $_SERVER['REQUEST_URI'] ); }
+		return false !== strpos( $route, '/' . SWM_REST::NAMESPACE . '/admin/' );
+	}
+
 	/**
 	 * Members never see the upstream provider's name: only administrators get the raw wording.
 	 */
 	public static function public_text( $text ) {
-		if ( current_user_can( 'manage_options' ) ) { return $text; }
+		// Raw provider wording only inside the admin panel; the user panel never shows it, even to administrators.
+		if ( self::admin_context() ) { return $text; }
+		$friendly = array(
+			40007 => 'Too many requests right now. Please wait a minute and try again.',
+			40011 => 'Android phones are not available on the current plan yet. Please contact support.',
+			40015 => 'Android phones are not available on the current plan yet. Please contact support.',
+			41001 => 'Android phones are temporarily unavailable. Please contact support.',
+			42001 => 'This phone is no longer available. Delete it and create a new Android phone.',
+			43004 => 'This phone has expired. Delete it and create a new Android phone.',
+			44002 => 'The maximum number of Android phones has been reached. Please contact support.',
+			45002 => 'The phone could not connect through its proxy. Edit the device and check or change its proxy.',
+			45004 => 'The phone could not connect through its proxy. Edit the device and check or change its proxy.',
+			47002 => 'No Android phones are free right now. Please try again in a few minutes.',
+		);
+		if ( preg_match( '/Provider code:\s*(-?\d+)/i', (string) $text, $m ) && isset( $friendly[ (int) $m[1] ] ) ) { return $friendly[ (int) $m[1] ]; }
 		$text = preg_replace( '/\s*Provider code:\s*-?\d+/i', '', (string) $text );
 		$text = preg_replace( '/Official ZaxMS white-label branding requires[^.]*\.\s*(no plan upgrade was purchased\.)?/i', '', $text );
 		$text = preg_replace( '/\bThe GeeLark (plan|account)\b/i', 'The cloud phone service', $text );
