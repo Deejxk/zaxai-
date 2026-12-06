@@ -1,0 +1,239 @@
+html { margin-top: 0 !important; }
+.zaxms-standalone-page { background: #f5f7fc; margin: 0; padding: 0; }
+html[data-zaxms-theme="dark"] .zaxms-standalone-page { background: #090d1a; color-scheme: dark; }
+.zaxms-standalone-page #wpadminbar { display: none !important; }
+.zaxms-standalone-page #zaxms-app-root { min-height: 100vh; width: 100%; }
+
+.zaxms-admin {
+  --ink: #151a2d;
+  --muted: #6d7488;
+  --green: #11162a;
+  --lime: #8173ff;
+  --coral: #ff7a74;
+  --blue: #49b9f3;
+  --paper: #f5f7fc;
+  --surface: #fff;
+  --line: #e0e4ee;
+  background: var(--paper);
+  color: var(--ink);
+  display: grid;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  grid-template-columns: 228px minmax(0, 1fr);
+  line-height: 1.5;
+  min-height: 100vh;
+  width: 100%;
+}
+.zaxms-admin[data-theme="dark"] {
+  --ink: #f4f6ff;
+  --muted: #9ca5ba;
+  --green: #b8b0ff;
+  --paper: #090d1a;
+  --surface: #12182a;
+  --line: #272e44;
+}
+.zaxms-admin *, .zaxms-admin *::before, .zaxms-admin *::after { box-sizing: border-box; }
+.zaxms-admin [hidden] { display: none !important; }
+.zaxms-admin button, .zaxms-admin input { font: inherit; }
+.zaxms-admin svg { display: block; }
+
+.zaxms-admin-sidebar { background: radial-gradient(circle at 18% 8%, rgba(124,108,255,.24), transparent 31%), linear-gradient(180deg, #151a31 0%, #0d1224 100%); color: white; display: flex; flex-direction: column; height: 100vh; padding: 29px 18px 21px; position: sticky; top: 0; }
+.zaxms-admin-brand { align-items: center; color: white; display: flex; font-size: 21px; gap: 10px; margin: 0 10px 45px; text-decoration: none; }
+.zaxms-admin-brand > span, .zaxms-gate-logo { align-items: center; background: linear-gradient(135deg, #7c6cff, #45dcc6); border-radius: 12px 5px 12px 5px; box-shadow: 0 10px 24px rgba(69,57,207,.28); color: white; display: flex; font-weight: 950; height: 39px; justify-content: center; transform: rotate(-3deg); width: 39px; }
+.zaxms-admin-brand strong { letter-spacing: -.03em; }
+.zaxms-admin-sidebar nav { display: flex; flex-direction: column; gap: 7px; }
+.zaxms-admin-sidebar nav button { align-items: center; background: transparent; border: 0; border-radius: 12px; color: #9da6bf; cursor: pointer; display: flex; font-size: 13px; font-weight: 720; gap: 12px; min-height: 47px; padding: 0 13px; text-align: left; }
+.zaxms-admin-sidebar nav button:hover { background: rgba(255,255,255,.07); color: white; }
+.zaxms-admin-sidebar nav button.is-active { background: rgba(124,108,255,.17); color: #b2aaff; }
+.zaxms-admin-sidebar nav svg { height: 21px; width: 21px; }
+.zaxms-admin-sidebar nav button.is-secondary { border-top: 1px solid rgba(255,255,255,.12); border-radius: 0 0 12px 12px; margin-top: 13px; padding-top: 8px; }
+.zaxms-admin-version { color: #89a198; font-size: 10px; margin: auto 10px 0; }
+
+.zaxms-admin-main { min-width: 0; padding: 27px clamp(25px, 4.8vw, 72px) 70px; }
+.zaxms-admin-topbar { align-items: center; display: flex; justify-content: flex-end; gap: 10px; margin: 0 auto 26px; max-width: 1280px; }
+.zaxms-admin-panel-label { margin-right: auto; min-width: 0; }
+.zaxms-admin-panel-label span, .zaxms-admin-panel-label strong { display: block; }
+.zaxms-admin-panel-label span { color: #7468e9; font-size: 9px; font-weight: 900; letter-spacing: .14em; }
+.zaxms-admin-panel-label strong { color: var(--ink); font-size: 14px; margin-top: 1px; }
+.zaxms-theme-toggle { align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; color: var(--ink); cursor: pointer; display: inline-flex; flex: 0 0 39px; height: 39px; justify-content: center; padding: 0; transition: border-color .18s, background .18s, transform .18s; width: 39px; }
+.zaxms-theme-toggle:hover { border-color: #a69df2; transform: translateY(-1px); }
+.zaxms-theme-toggle svg { fill: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; width: 18px; }
+.zaxms-theme-moon { display: none !important; }
+.zaxms-admin[data-theme="dark"] .zaxms-theme-sun { display: none !important; }
+.zaxms-admin[data-theme="dark"] .zaxms-theme-moon { display: block !important; }
+.zaxms-admin-status { align-items: center; background: #fff2de; border-radius: 999px; color: #825819; display: flex; font-size: 11px; gap: 7px; min-height: 39px; padding: 0 13px; white-space: nowrap; }
+.zaxms-admin-status i { background: #dc9440; border-radius: 50%; height: 7px; width: 7px; }
+.zaxms-admin-status.is-online { background: #e4f5e9; color: #27633b; }
+.zaxms-admin-status.is-online i { background: #55b873; }
+.zaxms-panel-switch { align-items: center; background: linear-gradient(135deg, #171d35, #292253); border-radius: 999px; color: white; display: inline-flex; font-size: 11px; font-weight: 800; gap: 7px; min-height: 39px; padding: 0 13px; text-decoration: none; }
+.zaxms-panel-switch:hover { color: var(--lime); }
+.zaxms-panel-switch svg { height: 18px; width: 18px; }
+.zaxms-admin-notice { border-radius: 12px; font-size: 13px; left: 50%; max-width: 620px; padding: 13px 16px; position: fixed; top: 18px; transform: translateX(-50%); width: calc(100% - 40px); z-index: 200; }
+.zaxms-admin-notice.is-success { background: #e4f5e9; color: #27633b; }
+.zaxms-admin-notice.is-error { background: #ffedeb; color: #8c312b; }
+
+.zaxms-admin-page { animation: zax-page-in .28s ease both; margin: 0 auto; max-width: 1280px; }
+@keyframes zax-page-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+.zaxms-admin-page-header { margin: 0 0 34px; }
+.zaxms-admin-page-header > p { color: #5d796d; font-size: 10px; font-weight: 850; letter-spacing: .19em; margin: 0; }
+.zaxms-admin-page-header h1 { color: var(--ink); font-size: clamp(35px, 5vw, 53px); letter-spacing: -.052em; line-height: 1; margin: 4px 0 12px; }
+.zaxms-admin-page-header > span { color: var(--muted); display: block; font-size: 13px; max-width: 700px; }
+
+.zaxms-stats { display: grid; gap: 15px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.zaxms-stats article { background: var(--surface); border: 1px solid var(--line); border-radius: 17px; min-height: 134px; padding: 19px; position: relative; }
+.zaxms-stats article > span { color: var(--muted); display: block; font-size: 11px; }
+.zaxms-stats strong { display: block; font-size: 34px; letter-spacing: -.045em; line-height: 1; margin-top: 25px; }
+.zaxms-stats article > i { align-items: center; border-radius: 12px; display: flex; height: 40px; justify-content: center; position: absolute; right: 17px; top: 17px; width: 40px; }
+.zaxms-stats i.is-lime { background: #eef9dc; color: #608126; }
+.zaxms-stats i.is-blue { background: #eaf1ff; color: #517ac1; }
+.zaxms-stats i.is-coral { background: #fff0eb; color: #bd5b3e; }
+.zaxms-stats svg { height: 20px; width: 20px; }
+
+.zaxms-overview-grid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1.25fr) minmax(300px, .75fr); margin-top: 19px; }
+.zaxms-surface { background: var(--surface); border: 1px solid var(--line); border-radius: 19px; min-height: 320px; padding: 24px; }
+.zaxms-surface-title { align-items: center; display: flex; justify-content: space-between; margin-bottom: 12px; }
+.zaxms-surface-title h2 { color: var(--ink); font-size: 17px; margin: 0; }
+.zaxms-surface-title button { background: transparent; border: 0; color: var(--green); cursor: pointer; font-size: 11px; font-weight: 800; }
+.zaxms-recent-row { align-items: center; background: transparent; border: 0; border-top: 1px solid #edf0ee; cursor: pointer; display: grid; gap: 11px; grid-template-columns: 38px minmax(0, 1fr) auto; padding: 12px 2px; text-align: left; width: 100%; }
+.zaxms-recent-row > span { align-items: center; background: #eaf4ee; border-radius: 10px 4px 10px 4px; color: var(--green); display: flex; font-size: 9px; font-weight: 900; height: 37px; justify-content: center; width: 37px; }
+.zaxms-recent-row i { font-style: normal; min-width: 0; }
+.zaxms-recent-row strong, .zaxms-recent-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zaxms-recent-row strong { color: var(--ink); font-size: 12px; }
+.zaxms-recent-row small { color: var(--muted); font-size: 9px; }
+.zaxms-recent-row > b { background: #eef4f0; border-radius: 999px; color: #547064; font-size: 8px; padding: 3px 7px; text-transform: uppercase; }
+.zaxms-mini-empty { color: var(--muted); font-size: 12px; padding: 90px 20px; text-align: center; }
+.zaxms-health-card { background: radial-gradient(circle at 92% 4%, rgba(69,220,198,.2), transparent 35%), linear-gradient(145deg, #171d35, #292253); color: white; }
+.zaxms-health-card > p { color: var(--lime); font-size: 9px; font-weight: 850; letter-spacing: .18em; margin: 0; }
+.zaxms-health-card h2 { color: white; font-size: 27px; letter-spacing: -.04em; line-height: 1.08; margin: 23px 0 29px; max-width: 300px; }
+.zaxms-health-card > div { align-items: center; border-top: 1px solid rgba(255,255,255,.12); display: flex; font-size: 10px; justify-content: space-between; padding: 10px 0; }
+.zaxms-health-card > div span { color: #bdd0c7; }
+.zaxms-health-card > div b { color: var(--lime); }
+
+.zaxms-table-shell { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+.zaxms-table-title { align-items: center; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; padding: 20px 22px; }
+.zaxms-table-title h2 { color: var(--ink); font-size: 16px; margin: 0; }
+.zaxms-table-title > span { color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.zaxms-table-scroll { overflow-x: auto; }
+.zaxms-table-shell table { border-collapse: collapse; min-width: 760px; width: 100%; }
+.zaxms-table-shell th, .zaxms-table-shell td { border-bottom: 1px solid #edf0ee; padding: 14px 22px; text-align: left; }
+.zaxms-table-shell th { color: #7c8782; font-size: 9px; font-weight: 850; letter-spacing: .09em; text-transform: uppercase; }
+.zaxms-table-shell td { color: #4e5a55; font-size: 11px; }
+.zaxms-table-shell tbody tr:last-child td { border-bottom: 0; }
+.zaxms-table-shell td > strong, .zaxms-table-shell td > small { display: block; }
+.zaxms-table-shell td > strong { color: var(--ink); font-size: 12px; }
+.zaxms-table-shell td > small { color: var(--muted); font-size: 9px; }
+.zaxms-person { align-items: center; display: flex; gap: 9px; }
+.zaxms-person > span { align-items: center; background: #e9f3ed; border-radius: 10px 4px 10px 4px; color: var(--green); display: flex; font-size: 9px; font-weight: 900; height: 34px; justify-content: center; width: 34px; }
+.zaxms-count { background: #edf3ef; border-radius: 999px; color: #466456; padding: 3px 8px; }
+.zaxms-platform-tag { background: #f0f3f1; border-radius: 999px; font-size: 9px; font-weight: 800; padding: 4px 8px; text-transform: capitalize; }
+.zaxms-table-shell code { background: #f5f7f5; border-radius: 6px; color: #46534e; font-size: 9px; padding: 4px 6px; }
+.zaxms-state { color: #7a8580; font-size: 9px; font-weight: 800; }
+.zaxms-state::before { background: #b9c3be; border-radius: 50%; content: ""; display: inline-block; height: 6px; margin-right: 5px; width: 6px; }
+.zaxms-state.is-ready { color: #387050; }
+.zaxms-state.is-ready::before { background: #58bf75; }
+.zaxms-table-empty { color: var(--muted); padding: 55px !important; text-align: center !important; }
+
+.zaxms-session-feed { display: grid; gap: 10px; }
+.zaxms-session-feed article { align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; display: grid; gap: 16px; grid-template-columns: 34px minmax(180px, 1fr) minmax(140px, .5fr) auto; padding: 16px; }
+.zaxms-feed-dot { align-items: center; background: #edf1ef; border-radius: 50%; display: flex; height: 34px; justify-content: center; width: 34px; }
+.zaxms-feed-dot i { background: #98a69f; border-radius: 50%; height: 8px; width: 8px; }
+.zaxms-feed-dot.is-active { background: #e5f5ea; }
+.zaxms-feed-dot.is-active i { background: #55bc72; box-shadow: 0 0 0 5px rgba(85,188,114,.1); }
+.zaxms-session-feed article > div strong, .zaxms-session-feed article > div small { display: block; }
+.zaxms-session-feed article > div strong { color: var(--ink); font-size: 12px; }
+.zaxms-session-feed article > div small { color: var(--muted); font-size: 9px; }
+.zaxms-session-feed time { color: var(--muted); font-size: 10px; }
+.zaxms-session-feed article > b { border-radius: 999px; color: #67736d; font-size: 8px; padding: 4px 8px; text-transform: uppercase; }
+.zaxms-session-feed article > b.is-active { background: #e5f5ea; color: #34714d; }
+.zaxms-session-feed article > b.is-expired { background: #fff1e9; color: #9b5537; }
+.zaxms-feed-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; color: var(--muted); font-size: 12px; padding: 70px 20px; text-align: center; }
+
+.zaxms-settings-card { background: var(--surface); border: 1px solid var(--line); border-radius: 19px; padding: 27px; }
+.zaxms-settings-intro { align-items: center; border-bottom: 1px solid var(--line); display: flex; gap: 13px; margin-bottom: 25px; padding-bottom: 22px; }
+.zaxms-settings-intro > span { align-items: center; background: #eaf4ee; border-radius: 12px; color: var(--green); display: flex; flex: 0 0 44px; height: 44px; justify-content: center; }
+.zaxms-settings-intro svg { height: 22px; width: 22px; }
+.zaxms-settings-intro h2 { color: var(--ink); font-size: 17px; margin: 0; }
+.zaxms-settings-intro p { color: var(--muted); font-size: 11px; margin: 2px 0 0; }
+.zaxms-admin label { display: block; font-size: 11px; font-weight: 770; margin-bottom: 6px; }
+.zaxms-admin input, .zaxms-admin select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; color: var(--ink); min-height: 44px; padding: 8px 11px; width: 100%; }
+.zaxms-admin input:focus, .zaxms-admin select:focus { border-color: #709886; box-shadow: 0 0 0 3px rgba(21,63,49,.08); outline: none; }
+.zaxms-admin small { color: var(--muted); display: block; font-size: 10px; margin-top: 5px; }
+.zaxms-field-wide { margin-bottom: 17px; }
+.zaxms-settings-grid { display: grid; gap: 15px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 22px 0; }
+.zaxms-admin-check { align-items: center; display: flex !important; gap: 7px; }
+.zaxms-admin-check input { min-height: 0; width: auto; }
+.zaxms-registration-toggle { background: #f1f6f2; border: 1px solid #dce7df; border-radius: 12px; margin: 0 0 22px; padding: 13px; }
+.zaxms-registration-toggle span { color: #365348; font-size: 11px; }
+.zaxms-admin-button { background: linear-gradient(135deg, #7668f5, #6254df); border: 0; border-radius: 999px; box-shadow: 0 10px 24px rgba(95,79,224,.2); color: white; cursor: pointer; display: inline-block; font-size: 12px; font-weight: 800; min-height: 44px; padding: 0 20px; text-decoration: none; }
+.zaxms-admin-button:disabled { cursor: wait; opacity: .6; }
+
+.zaxms-security-grid { display: grid; gap: 13px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.zaxms-security-grid article { align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 17px; display: grid; gap: 13px; grid-template-columns: 42px minmax(0, 1fr) auto; padding: 22px; }
+.zaxms-security-grid article > span { align-items: center; background: #eaf4ee; border-radius: 12px; color: var(--green); display: flex; height: 42px; justify-content: center; }
+.zaxms-security-grid svg { height: 21px; width: 21px; }
+.zaxms-security-grid h2 { color: var(--ink); font-size: 15px; margin: 0 0 4px; }
+.zaxms-security-grid p { color: var(--muted); font-size: 10px; margin: 0; }
+.zaxms-security-grid article > b { background: #e6f5eb; border-radius: 999px; color: #34704c; font-size: 8px; padding: 4px 7px; text-transform: uppercase; }
+
+.zaxms-gate { align-items: center; background: radial-gradient(circle at 50% 20%, rgba(124,108,255,.22), transparent 35%), #0e1325; color: white; display: flex; flex-direction: column; justify-content: center; min-height: 100vh; padding: 28px; text-align: center; }
+.zaxms-gate-logo { font-size: 22px; margin-bottom: 20px; }
+.zaxms-gate h1 { color: white; font-size: 34px; margin: 0 0 8px; }
+.zaxms-gate p { color: #bfd0c8; margin: 0 0 22px; }
+
+.zaxms-admin[data-theme="dark"] .zaxms-admin-page-header > p { color: #9e94ff; }
+.zaxms-admin[data-theme="dark"] .zaxms-admin-status { background: #382b16; color: #ebc27e; }
+.zaxms-admin[data-theme="dark"] .zaxms-admin-status.is-online { background: #163326; color: #9ae0b2; }
+.zaxms-admin[data-theme="dark"] .zaxms-stats i.is-lime { background: rgba(124,108,255,.13); color: #aaa2ff; }
+.zaxms-admin[data-theme="dark"] .zaxms-stats i.is-blue { background: rgba(73,185,243,.12); color: #6ecafa; }
+.zaxms-admin[data-theme="dark"] .zaxms-stats i.is-coral { background: rgba(255,122,116,.12); color: #ff938d; }
+.zaxms-admin[data-theme="dark"] .zaxms-recent-row { border-top-color: var(--line); }
+.zaxms-admin[data-theme="dark"] .zaxms-recent-row > span, .zaxms-admin[data-theme="dark"] .zaxms-person > span, .zaxms-admin[data-theme="dark"] .zaxms-settings-intro > span, .zaxms-admin[data-theme="dark"] .zaxms-security-grid article > span { background: rgba(69,220,198,.1); color: #67e4d1; }
+.zaxms-admin[data-theme="dark"] .zaxms-recent-row > b, .zaxms-admin[data-theme="dark"] .zaxms-count, .zaxms-admin[data-theme="dark"] .zaxms-platform-tag { background: #242b3d; color: #c3cada; }
+.zaxms-admin[data-theme="dark"] .zaxms-table-shell th, .zaxms-admin[data-theme="dark"] .zaxms-table-shell td { border-bottom-color: var(--line); }
+.zaxms-admin[data-theme="dark"] .zaxms-table-shell th, .zaxms-admin[data-theme="dark"] .zaxms-table-shell td { color: var(--muted); }
+.zaxms-admin[data-theme="dark"] .zaxms-table-shell code { background: #0d1221; color: #c3cada; }
+.zaxms-admin[data-theme="dark"] .zaxms-state { color: #9ca5ba; }
+.zaxms-admin[data-theme="dark"] .zaxms-feed-dot { background: #242b3d; }
+.zaxms-admin[data-theme="dark"] .zaxms-feed-dot.is-active { background: rgba(69,220,198,.1); }
+.zaxms-admin[data-theme="dark"] .zaxms-session-feed article > b { color: #aeb7ca; }
+.zaxms-admin[data-theme="dark"] .zaxms-session-feed article > b.is-active, .zaxms-admin[data-theme="dark"] .zaxms-security-grid article > b { background: #163326; color: #9ae0b2; }
+.zaxms-admin[data-theme="dark"] .zaxms-session-feed article > b.is-expired { background: #3a241c; color: #f0a483; }
+.zaxms-admin[data-theme="dark"] input { background: #0d1221; border-color: #30384f; color: var(--ink); color-scheme: dark; }
+.zaxms-admin[data-theme="dark"] input:focus { border-color: #8173ff; box-shadow: 0 0 0 3px rgba(124,108,255,.14); }
+.zaxms-admin[data-theme="dark"] .zaxms-registration-toggle { background: #0f1727; border-color: #293348; }
+.zaxms-admin[data-theme="dark"] .zaxms-registration-toggle span { color: #b9c1d2; }
+.zaxms-admin[data-theme="dark"] .zaxms-admin-notice.is-success { background: #163326; color: #9ae0b2; }
+.zaxms-admin[data-theme="dark"] .zaxms-admin-notice.is-error { background: #3a1d22; color: #f2a2a7; }
+
+@media (max-width: 820px) {
+  .zaxms-admin { display: block; }
+  .zaxms-admin-main { padding: 21px 20px calc(102px + env(safe-area-inset-bottom)); }
+  .zaxms-admin-sidebar { bottom: 0; box-shadow: 0 -12px 40px rgba(20,24,52,.22); display: block; height: auto; left: 0; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); position: fixed; right: 0; top: auto; z-index: 100; }
+  .zaxms-admin-brand, .zaxms-admin-version { display: none; }
+  .zaxms-admin-sidebar nav { display: grid; gap: 2px; grid-template-columns: repeat(6, 1fr); }
+  .zaxms-admin-sidebar nav button { align-items: center; border-radius: 12px; flex-direction: column; gap: 2px; justify-content: center; min-height: 57px; padding: 5px 2px; text-align: center; }
+  .zaxms-admin-sidebar nav button.is-secondary { border: 0; border-radius: 12px; display: flex; margin: 0; padding-top: 5px; }
+  .zaxms-admin-sidebar nav svg { height: 22px; width: 22px; }
+  .zaxms-admin-sidebar nav span { font-size: 8px; }
+  .zaxms-admin-topbar { margin-bottom: 25px; }
+  .zaxms-overview-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  .zaxms-admin-main { padding-left: 16px; padding-right: 16px; }
+  .zaxms-admin-page-header h1 { font-size: 39px; }
+  .zaxms-admin-status { flex: 1; justify-content: center; }
+  .zaxms-admin-panel-label strong { font-size: 12px; }
+  .zaxms-panel-switch { flex: 0 0 auto; justify-content: center; padding: 0 11px; }
+  .zaxms-panel-switch span { display: inline; font-size: 9px; }
+  .zaxms-stats { gap: 8px; }
+  .zaxms-stats article { min-height: 117px; padding: 13px; }
+  .zaxms-stats article > i { height: 32px; right: 11px; top: 11px; width: 32px; }
+  .zaxms-stats svg { height: 17px; width: 17px; }
+  .zaxms-stats strong { font-size: 25px; margin-top: 27px; }
+  .zaxms-stats article > span { font-size: 9px; }
+  .zaxms-surface, .zaxms-settings-card { padding: 19px; }
+  .zaxms-settings-grid, .zaxms-security-grid { grid-template-columns: 1fr; }
+  .zaxms-session-feed article { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 9px; padding: 13px; }
+  .zaxms-session-feed time { display: none; }
+  .zaxms-table-title > span { display: none; }
+}
