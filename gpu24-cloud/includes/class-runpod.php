@@ -85,7 +85,11 @@ class GPU24_RunPod
     /** @return array|WP_Error list of GPU types with per-GPU hourly USD prices */
     public function list_gpus()
     {
-        $data = $this->request('GET', '/catalog/gpus');
+        // Ask for stock levels too; fall back to the plain catalogue if that option is refused.
+        $data = $this->request('GET', '/catalog/gpus', ['include' => 'AVAILABILITY', 'product' => 'POD']);
+        if (is_wp_error($data)) {
+            $data = $this->request('GET', '/catalog/gpus');
+        }
         if (is_wp_error($data)) {
             return $data;
         }
@@ -162,6 +166,25 @@ class GPU24_RunPod
     public function delete_endpoint($id)
     {
         return $this->request('DELETE', '/serverless/' . rawurlencode($id));
+    }
+
+    /** Total USD billed for one serverless endpoint between two UTC timestamps. */
+    public function endpoint_billed_usd($id, $from_ts, $to_ts)
+    {
+        $data = $this->request('GET', '/billing/serverless', [
+            'serverlessId' => rawurlencode($id),
+            'bucketSize'   => 'day',
+            'startTime'    => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $from_ts)),
+            'endTime'      => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $to_ts)),
+        ]);
+        if (is_wp_error($data)) {
+            return $data;
+        }
+        $sum = 0.0;
+        foreach ((array) ($data['records'] ?? []) as $r) {
+            $sum += (float) ($r['totalAmount'] ?? 0);
+        }
+        return $sum;
     }
 
     public function endpoint_workers($id)

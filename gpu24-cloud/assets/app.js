@@ -557,7 +557,11 @@
   async function ensureGpus() {
     if (!state.gpus) {
       var data = await api('gpus');
-      state.gpus = data.gpus || [];
+      // GPUs RunPod reports as out of stock are labelled and moved to the end.
+      state.gpus = (data.gpus || []).map(function (g) {
+        if (g.availability === 'NONE') { g.unavailable = true; g.name = g.name + ' (no capacity now)'; }
+        return g;
+      }).sort(function (a, b) { return (a.unavailable ? 1 : 0) - (b.unavailable ? 1 : 0); });
     }
     return state.gpus;
   }
@@ -1165,7 +1169,7 @@
 
   function gpuFits(g, m) { return g.memory_gb >= (m.min_vram_gb || 0); }
   function cheapestFit(gpus, m) {
-    var fits = gpus.filter(function (g) { return gpuFits(g, m) && g.secure_kobo; });
+    var fits = gpus.filter(function (g) { return gpuFits(g, m) && g.secure_kobo && !g.unavailable; });
     fits.sort(function (a, b) { return a.secure_kobo - b.secure_kobo; });
     return fits[0] || null;
   }

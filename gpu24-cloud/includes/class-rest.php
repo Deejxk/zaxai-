@@ -145,6 +145,7 @@ class GPU24_REST
                 'memory_gb'      => $gpu['memory_gb'],
                 'secure_kobo'    => $gpu['secure_kobo'],
                 'community_kobo' => $gpu['community_kobo'],
+                'availability'   => $gpu['availability'] ?? '',
             ];
             if ($is_admin) {
                 $item['raw_secure_usd'] = $gpu['raw_secure'];
@@ -293,7 +294,7 @@ class GPU24_REST
                 sprintf('Insufficient balance. One hour of this setup costs ₦%s. Add funds first.', number_format($rate / 100, 2)), 402);
         }
 
-        $pod = GPU24_Cloud::client()->create_pod([
+        $create = [
             'name'  => $name,
             'image' => $image,
             'gpu'   => ['id' => $gpu_id, 'count' => $count],
@@ -301,7 +302,12 @@ class GPU24_REST
             'disk'  => $disk,
             'ports' => $ports,
             'env'   => new stdClass(),
-        ]);
+        ];
+        if ($vol > 0) {
+            // Persistent volume at /workspace (RunPod minimum is 10 GB).
+            $create['mounts'] = ['persistent' => ['size' => max(10, $vol), 'path' => '/workspace']];
+        }
+        $pod = GPU24_Cloud::client()->create_pod($create);
         if (is_wp_error($pod)) {
             return $pod;
         }
@@ -693,8 +699,15 @@ class GPU24_REST
 
     public static function models_index()
     {
+        $models = GPU24_Models::all();
+        if (!current_user_can('manage_options')) {
+            // Customers only see models that can actually be deployed.
+            $models = array_values(array_filter($models, function ($m) {
+                return $m['image'] !== '';
+            }));
+        }
         return rest_ensure_response([
-            'models'     => GPU24_Models::all(),
+            'models'     => $models,
             'categories' => GPU24_Models::categories(),
         ]);
     }

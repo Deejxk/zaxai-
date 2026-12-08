@@ -36,6 +36,13 @@ class GPU24_Models
                 'tags' => ['voice', 'real-time', 'web UI'], 'featured' => true,
             ],
             [
+                'id' => 'facefusion', 'name' => 'FaceFusion Face Swap', 'category' => 'live',
+                'summary' => 'Face swap and face enhancement for photos and videos in a browser workspace.',
+                'license' => 'See repository', 'source' => 'https://github.com/facefusion/facefusion',
+                'image' => 'ghcr.io/ashleykleynhans/facefusion:3.9.2', 'ports' => ['3000/http'], 'min_vram_gb' => 12, 'consent_required' => true,
+                'tags' => ['face swap', 'video', 'enhance'], 'featured' => true,
+            ],
+            [
                 'id' => 'deep-live-cam', 'name' => 'Deep-Live-Cam', 'category' => 'live',
                 'summary' => 'Real-time face swap for live streams and video calls, using a single reference photo.',
                 'license' => 'See repository', 'source' => 'https://github.com/hacksider/Deep-Live-Cam',

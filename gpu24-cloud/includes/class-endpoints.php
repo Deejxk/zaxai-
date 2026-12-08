@@ -10,6 +10,54 @@ if (!defined('ABSPATH')) {
 class GPU24_Endpoints
 {
     const META = 'gpu24_endpoints';
+    const STATE = 'gpu24_endpoint_state';
+
+    private static function state($uid)
+    {
+        $s = get_user_meta($uid, self::STATE, true);
+        return is_array($s) ? $s : [];
+    }
+
+    /**
+     * Charge serverless usage. RunPod reports the USD billed per endpoint; the
+     * difference since the last run is converted to naira with markup and charged.
+     * Endpoints of users who run out of credit are scaled to zero workers.
+     */
+    public static function bill()
+    {
+        $users = get_users(['meta_key' => self::META, 'fields' => 'ID']);
+        if (!$users) {
+            return;
+        }
+        $client = GPU24_Cloud::client();
+        $now = time();
+        foreach ($users as $uid) {
+            $uid = (int) $uid;
+            $state = self::state($uid);
+            $changed = false;
+            foreach (self::owned($uid) as $id) {
+                $st = $state[$id] ?? ['since' => $now, 'billed_usd' => 0.0];
+                $total = $client->endpoint_billed_usd($id, (int) $st['since'], $now);
+                if (is_wp_error($total)) {
+                    continue; // try again on the next tick
+                }
+                $delta = $total - (float) $st['billed_usd'];
+                if ($delta > 0.00005) {
+                    $kobo = GPU24_Cloud::sell_kobo($delta);
+                    $balance = GPU24_Billing::adjust($uid, -$kobo, 'usage', 'Endpoint ' . $id . ' usage');
+                    $st['billed_usd'] = $total;
+                    if ($balance <= 0) {
+                        $client->update_endpoint($id, ['workers' => ['min' => 0, 'max' => 0]]);
+                    }
+                }
+                $state[$id] = $st;
+                $changed = true;
+            }
+            if ($changed) {
+                update_user_meta($uid, self::STATE, $state);
+            }
+        }
+    }
 
     private static function owned($uid)
     {
@@ -98,6 +146,9 @@ class GPU24_Endpoints
         $ids = self::owned($uid);
         $ids[] = (string) $res['id'];
         update_user_meta($uid, self::META, array_values(array_unique($ids)));
+        $state = self::state($uid);
+        $state[(string) $res['id']] = ['since' => time(), 'billed_usd' => 0.0];
+        update_user_meta($uid, self::STATE, $state);
 
         return rest_ensure_response(self::format($res));
     }

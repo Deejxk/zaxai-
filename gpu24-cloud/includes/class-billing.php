@@ -72,6 +72,8 @@ class GPU24_Billing
     public static function tick()
     {
         global $wpdb;
+        GPU24_Endpoints::bill();
+
         $table = $wpdb->prefix . 'gpu24_pods';
         $rows  = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('RUNNING','PROVISIONING','STARTING')");
         if (!$rows) {
