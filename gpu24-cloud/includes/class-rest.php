@@ -58,6 +58,14 @@ class GPU24_REST
             'methods' => 'POST', 'callback' => [__CLASS__, 'pods_action'], 'permission_callback' => $u,
         ]);
 
+        register_rest_route($ns, '/endpoints', [
+            ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'index'], 'permission_callback' => $u],
+            ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'store'], 'permission_callback' => $u],
+        ]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)', [
+            ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'show'], 'permission_callback' => $u],
+            ['methods' => 'DELETE', 'callback' => ['GPU24_Endpoints', 'destroy'], 'permission_callback' => $u],
+        ]);
         register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [
@@ -214,10 +222,10 @@ class GPU24_REST
             $extra = [
                 'public_ip'     => $remote['publicIp'] ?? null,
                 'port_mappings' => $remote['portMappings'] ?? null,
-                'cost_usd_hr'   => $remote['costPerHr'] ?? null,
-                'uptime_s'      => $remote['uptimeSeconds'] ?? null,
+                'cost_usd_hr'   => $remote['cost'] ?? null,
+                'uptime_s'      => $remote['runtime']['uptimeInSeconds'] ?? null,
             ];
-            $status = strtoupper((string) ($remote['desiredStatus'] ?? $row->status));
+            $status = strtoupper((string) ($remote['status'] ?? $row->status));
             if ($status !== $row->status) {
                 global $wpdb;
                 $wpdb->update($wpdb->prefix . 'gpu24_pods', ['status' => $status], ['id' => $row->id]);
@@ -285,16 +293,13 @@ class GPU24_REST
         }
 
         $pod = GPU24_Cloud::client()->create_pod([
-            'name'              => $name,
-            'imageName'         => $image,
-            'gpuTypeIds'        => [$gpu_id],
-            'gpuCount'          => $count,
-            'cloudType'         => $cloud,
-            'containerDiskInGb' => $disk,
-            'volumeInGb'        => $vol,
-            'volumeMountPath'   => '/workspace',
-            'ports'             => $ports,
-            'env'               => new stdClass(),
+            'name'  => $name,
+            'image' => $image,
+            'gpu'   => ['id' => $gpu_id, 'count' => $count],
+            'cloud' => $cloud,
+            'disk'  => $disk,
+            'ports' => $ports,
+            'env'   => new stdClass(),
         ]);
         if (is_wp_error($pod)) {
             return $pod;
@@ -314,7 +319,7 @@ class GPU24_REST
             'gpu_count'      => $count,
             'cloud_type'     => $cloud,
             'rate_cents'     => $rate,
-            'status'         => strtoupper((string) ($pod['desiredStatus'] ?? 'RUNNING')),
+            'status'         => strtoupper((string) ($pod['status'] ?? 'PROVISIONING')),
             'image'          => $image,
             'ports'          => implode(',', $ports),
             'created_at'     => $now,

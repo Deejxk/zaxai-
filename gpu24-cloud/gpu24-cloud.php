@@ -27,6 +27,7 @@ require_once GPU24_DIR . 'includes/class-analytics.php';
 require_once GPU24_DIR . 'includes/class-models.php';
 require_once GPU24_DIR . 'includes/class-assistant.php';
 require_once GPU24_DIR . 'includes/class-auth.php';
+require_once GPU24_DIR . 'includes/class-endpoints.php';
 require_once GPU24_DIR . 'includes/class-rest.php';
 require_once GPU24_DIR . 'includes/class-app.php';
 
@@ -153,16 +154,19 @@ final class GPU24_Cloud
             return $raw;
         }
         $items = [];
-        foreach ($raw as $gpu) {
-            $secure = (float) ($gpu['securePrice'] ?? 0);
-            $community = (float) ($gpu['communityPrice'] ?? 0);
+        foreach ((array) $raw as $gpu) {
+            $secure    = !empty($gpu['secure']) ? (float) ($gpu['price']['secure'] ?? 0) : 0;
+            $community = !empty($gpu['community']) ? (float) ($gpu['price']['community'] ?? 0) : 0;
             if ($secure <= 0 && $community <= 0) {
                 continue;
             }
             $items[] = [
                 'id'              => (string) $gpu['id'],
-                'name'            => (string) ($gpu['displayName'] ?? $gpu['id']),
-                'memory_gb'       => (int) ($gpu['memoryInGb'] ?? 0),
+                'name'            => (string) ($gpu['name'] ?? $gpu['id']),
+                'memory_gb'       => (int) ($gpu['memory'] ?? 0),
+                'max_secure'      => (int) ($gpu['maxCount']['secure'] ?? 0),
+                'max_community'   => (int) ($gpu['maxCount']['community'] ?? 0),
+                'availability'    => (string) ($gpu['availability'] ?? ''),
                 'raw_secure'      => $secure,
                 'raw_community'   => $community,
                 'secure_kobo'     => $secure > 0 ? self::sell_kobo($secure) : null,

@@ -4,13 +4,12 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Thin client for the RunPod REST API (pods) and GraphQL API (GPU catalogue).
- * The API key never leaves the server.
+ * Thin client for the RunPod v2 REST API: GPU Pods, Serverless endpoints,
+ * templates and the GPU catalogue. The API key never leaves the server.
  */
 class GPU24_RunPod
 {
-    const REST = 'https://rest.runpod.io/v1';
-    const GQL  = 'https://api.runpod.io/graphql';
+    const BASE = 'https://api.runpod.io/v2';
 
     private $key;
 
@@ -24,10 +23,15 @@ class GPU24_RunPod
         return $this->key !== '';
     }
 
-    private function rest($method, $path, $body = null)
+    private function request($method, $path, $query = null, $body = null)
     {
         if (!$this->has_key()) {
             return new WP_Error('gpu24_no_key', 'The RunPod API key is not configured yet.', ['status' => 503]);
+        }
+
+        $url = self::BASE . $path;
+        if (!empty($query)) {
+            $url = add_query_arg($query, $url);
         }
 
         $args = [
@@ -43,13 +47,14 @@ class GPU24_RunPod
             $args['body'] = wp_json_encode($body);
         }
 
-        $response = wp_remote_request(self::REST . $path, $args);
+        $response = wp_remote_request($url, $args);
         if (is_wp_error($response)) {
             return new WP_Error('gpu24_upstream', 'Could not reach RunPod. Please try again.', ['status' => 502]);
         }
 
         $code = (int) wp_remote_retrieve_response_code($response);
-        $data = json_decode(wp_remote_retrieve_body($response), true);
+        $raw  = wp_remote_retrieve_body($response);
+        $data = json_decode($raw, true);
 
         if ($code >= 400) {
             $message = is_array($data) && !empty($data['error']) ? (string) $data['error'] : 'RunPod returned HTTP ' . $code . '.';
@@ -57,63 +62,90 @@ class GPU24_RunPod
             return new WP_Error('gpu24_runpod', $message, ['status' => $status]);
         }
 
+        if ($data === null && trim($raw) !== '') {
+            return new WP_Error('gpu24_runpod', 'RunPod returned an unreadable response.', ['status' => 502]);
+        }
         return is_array($data) ? $data : [];
     }
 
-    private function graphql($query)
-    {
-        if (!$this->has_key()) {
-            return new WP_Error('gpu24_no_key', 'The RunPod API key is not configured yet.', ['status' => 503]);
-        }
-
-        $response = wp_remote_post(add_query_arg('api_key', $this->key, self::GQL), [
-            'timeout' => 20,
-            'headers' => ['Content-Type' => 'application/json'],
-            'body'    => wp_json_encode(['query' => $query]),
-        ]);
-        if (is_wp_error($response)) {
-            return new WP_Error('gpu24_upstream', 'Could not reach RunPod. Please try again.', ['status' => 502]);
-        }
-
-        $data = json_decode(wp_remote_retrieve_body($response), true);
-        if (!is_array($data) || !empty($data['errors'])) {
-            return new WP_Error('gpu24_runpod', 'RunPod rejected the catalogue request.', ['status' => 502]);
-        }
-        return $data['data'] ?? [];
-    }
+    /* ---------- GPU catalogue and templates ---------- */
 
     /** @return array|WP_Error list of GPU types with per-GPU hourly USD prices */
     public function list_gpus()
     {
-        $data = $this->graphql('query { gpuTypes { id displayName memoryInGb securePrice communityPrice } }');
-        if (is_wp_error($data)) {
-            return $data;
-        }
-        return $data['gpuTypes'] ?? [];
+        return $this->request('GET', '/catalog/gpus');
     }
 
+    /** @return array|WP_Error template list (id, name, image, category, …) */
+    public function list_templates($query = [])
+    {
+        return $this->request('GET', '/catalog/templates', $query);
+    }
+
+    /* ---------- GPU Pods ---------- */
+
+    /** POST /v2/pods — body follows the v2 CreatePodRequest schema. */
     public function create_pod(array $body)
     {
-        return $this->rest('POST', '/pods', $body);
+        return $this->request('POST', '/pods', null, $body);
     }
 
     public function get_pod($id)
     {
-        return $this->rest('GET', '/pods/' . rawurlencode($id));
+        return $this->request('GET', '/pods/' . rawurlencode($id));
+    }
+
+    /** action: start | stop | restart | terminate */
+    public function pod_action($id, $action)
+    {
+        return $this->request('POST', '/pods/' . rawurlencode($id) . '/action', null, ['action' => $action]);
     }
 
     public function start_pod($id)
     {
-        return $this->rest('POST', '/pods/' . rawurlencode($id) . '/start');
+        return $this->pod_action($id, 'start');
     }
 
     public function stop_pod($id)
     {
-        return $this->rest('POST', '/pods/' . rawurlencode($id) . '/stop');
+        return $this->pod_action($id, 'stop');
     }
 
     public function delete_pod($id)
     {
-        return $this->rest('DELETE', '/pods/' . rawurlencode($id));
+        return $this->request('DELETE', '/pods/' . rawurlencode($id));
+    }
+
+    /* ---------- Serverless endpoints ---------- */
+
+    public function list_endpoints()
+    {
+        return $this->request('GET', '/serverless');
+    }
+
+    /** POST /v2/serverless — body follows CreateEndpointRequest. */
+    public function create_endpoint(array $body)
+    {
+        return $this->request('POST', '/serverless', null, $body);
+    }
+
+    public function get_endpoint($id)
+    {
+        return $this->request('GET', '/serverless/' . rawurlencode($id));
+    }
+
+    public function update_endpoint($id, array $body)
+    {
+        return $this->request('PATCH', '/serverless/' . rawurlencode($id), null, $body);
+    }
+
+    public function delete_endpoint($id)
+    {
+        return $this->request('DELETE', '/serverless/' . rawurlencode($id));
+    }
+
+    public function endpoint_workers($id)
+    {
+        return $this->request('GET', '/serverless/' . rawurlencode($id) . '/workers');
     }
 }

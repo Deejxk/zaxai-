@@ -60,7 +60,7 @@ class GPU24_Billing
     {
         global $wpdb;
         $table = $wpdb->prefix . 'gpu24_pods';
-        $rows  = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('RUNNING','PENDING')");
+        $rows  = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('RUNNING','PROVISIONING','STARTING')");
         if (!$rows) {
             return;
         }
@@ -78,7 +78,7 @@ class GPU24_Billing
                 continue; // transient error: try again on the next tick
             }
 
-            $status = strtoupper((string) ($remote['desiredStatus'] ?? $row->status));
+            $status = strtoupper((string) ($remote['status'] ?? $row->status));
             if ($status !== 'RUNNING') {
                 $wpdb->update($table, ['status' => $status, 'last_billed_at' => null], ['id' => $row->id]);
                 continue;
