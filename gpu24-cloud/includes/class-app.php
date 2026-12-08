@@ -17,17 +17,30 @@ class GPU24_App
             $vars[] = 'gpu24_app';
             return $vars;
         });
+        add_action('template_redirect', [__CLASS__, 'redirect_home'], 5);
         add_action('template_redirect', [__CLASS__, 'render']);
     }
 
+    /** Two entry points: /gpu24/ (user panel) and /gpu24/admin/ (admin panel). */
     public static function add_rewrite()
     {
-        add_rewrite_rule('^gpu24/?$', 'index.php?gpu24_app=1', 'top');
+        add_rewrite_rule('^gpu24/admin/?$', 'index.php?gpu24_app=admin', 'top');
+        add_rewrite_rule('^gpu24/?$', 'index.php?gpu24_app=user', 'top');
+    }
+
+    /** The site root is the console: visitors never land on the default WordPress page. */
+    public static function redirect_home()
+    {
+        if (is_front_page() && !get_query_var('gpu24_app')) {
+            wp_safe_redirect(home_url('/gpu24/'), 302);
+            exit;
+        }
     }
 
     public static function render()
     {
-        if (!get_query_var('gpu24_app')) {
+        $app = get_query_var('gpu24_app');
+        if (!$app) {
             return;
         }
 
@@ -35,14 +48,19 @@ class GPU24_App
         $user     = wp_get_current_user();
         $logged   = is_user_logged_in();
         $home     = home_url('/gpu24/');
+        $admin_url = home_url('/gpu24/admin/');
+        $start    = $app === 'admin' ? 'admin' : 'user';
 
         $config = [
+            'start'        => $start,
+            'adminUrl'     => $admin_url,
+            'userUrl'      => $home,
             'restUrl'      => rest_url(GPU24_REST::NS),
             'nonce'        => wp_create_nonce('wp_rest'),
             'loggedIn'     => $logged,
             'isAdmin'      => $logged && current_user_can('manage_options'),
             'user'         => $logged ? ['id' => $user->ID, 'name' => $user->display_name, 'email' => $user->user_email] : null,
-            'loginUrl'     => wp_login_url($home),
+            'loginUrl'     => wp_login_url($start === 'admin' ? $admin_url : $home),
             'registerUrl'  => wp_registration_url(),
             'logoutUrl'    => $logged ? wp_logout_url($home) : null,
             'resetUrl'     => wp_lostpassword_url($home),

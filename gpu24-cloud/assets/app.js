@@ -1556,7 +1556,14 @@
     var token = ++state.token;
     var route = currentRoute();
 
-    if (!route) return go(defaultRoute(state.mode));
+    if (C.start === 'admin' && !C.isAdmin) {
+      view.innerHTML = emptyState(
+        C.loggedIn ? 'Admin access only' : 'Sign in to open the admin panel',
+        C.loggedIn ? 'This account does not have admin access. Open the user panel instead.' : 'The admin panel needs an administrator account.',
+        '<a class="g24-btn" href="' + esc(C.loggedIn ? C.userUrl : C.loginUrl) + '">' + (C.loggedIn ? 'Go to user panel' : 'Sign in') + '</a>');
+      return;
+    }
+    if (!route) return go(defaultRoute(C.start === 'admin' ? 'admin' : state.mode));
     if (isAdminRoute(route) && !C.isAdmin) return go(defaultRoute('user'));
     state.mode = isAdminRoute(route) ? 'admin' : 'user';
     if (!C.loggedIn && route !== 'market' && route !== 'catalog') return renderGuestGate();
