@@ -184,7 +184,7 @@ class GPU24_Endpoints
         return rest_ensure_response($out);
     }
 
-    /** POST /endpoints/{id}/run — runs a job with the customer's JSON input and returns the result. */
+    /** POST /endpoints/{id}/run — queues a job with the customer's JSON input; poll /jobs/{job} for the result. */
     public static function run(WP_REST_Request $request)
     {
         $uid = get_current_user_id();

@@ -960,7 +960,7 @@
     return '<div class="g24-enter">' + pageHead('Serverless', 'Endpoints start a GPU when a job arrives and stop when idle.', '<button class="g24-btn" type="button" data-action="ep-create">' + ico('plus') + 'New endpoint</button>') +
       '<div class="g24-card" style="margin-bottom:14px">' + rows + '</div>' +
       '<div class="g24-card"><h3>How billing works</h3><p class="g24-muted">You are charged for the seconds your workers are active, at the pool price shown when you create the endpoint. Idle endpoints with zero workers cost nothing. Usage is deducted from your wallet every few minutes.</p>' +
-      '<p class="g24-muted" style="margin-top:8px">Call an endpoint from your own code with your GPU24 API key: <code>POST /endpoints/{id}/run</code> with a JSON body like <code>{"input": {"prompt": "hello"}}</code>.</p></div></div>';
+      '<p class="g24-muted" style="margin-top:8px">Call an endpoint from your own code with your GPU24 API key: <code>POST /endpoints/{id}/run</code> with a JSON body like <code>{"input": {"prompt": "hello"}}</code>, then read the result from <code>GET /endpoints/{id}/jobs/{job}</code>.</p></div></div>';
   }
 
   /* Admin deposits & analytics */
@@ -1155,7 +1155,8 @@
       ['GET', '/analytics?range=30', 'Spend and usage series'],
       ['GET', '/endpoints', 'List your serverless endpoints'],
       ['POST', '/endpoints', 'Create a serverless endpoint'],
-      ['POST', '/endpoints/{id}/run', 'Run a job: send {"input": {...}} and get the result'],
+      ['POST', '/endpoints/{id}/run', 'Queue a job: send {"input": {...}}, returns a job id'],
+      ['GET', '/endpoints/{id}/jobs/{job}', 'Job status and output'],
       ['DELETE', '/endpoints/{id}', 'Delete an endpoint'],
       ['GET', '/transactions', 'Wallet ledger'],
     ];
@@ -1799,8 +1800,20 @@
           try { input = JSON.parse(fd.get('input') || '{}'); } catch (e) { return Promise.reject(new Error('The input is not valid JSON.')); }
           var out = document.getElementById('ep-output');
           out.textContent = 'Running…';
-          return api('endpoints/' + encodeURIComponent(id) + '/run', { method: 'POST', body: { input: input } })
-            .then(function (r) { out.textContent = JSON.stringify(r, null, 2); return true; })
+          var base = 'endpoints/' + encodeURIComponent(id);
+          var started = Date.now();
+          function poll(jobId) {
+            return api(base + '/jobs/' + encodeURIComponent(jobId)).then(function (r) {
+              var st = String(r.status || '').toUpperCase();
+              if (st === 'COMPLETED' || st === 'FAILED' || st === 'CANCELLED' || st === 'TIMED_OUT') { out.textContent = JSON.stringify(r, null, 2); return true; }
+              if (Date.now() - started > 300000) { out.textContent = 'Still running. Job id: ' + jobId; return true; }
+              if (!document.getElementById('ep-output')) return true;
+              out.textContent = 'Job ' + jobId + ' · ' + (st || 'IN_QUEUE') + ' · ' + Math.round((Date.now() - started) / 1000) + 's';
+              return new Promise(function (res) { setTimeout(res, 3000); }).then(function () { return poll(jobId); });
+            });
+          }
+          return api(base + '/run', { method: 'POST', body: { input: input } })
+            .then(function (r) { if (!r.id) { out.textContent = JSON.stringify(r, null, 2); return true; } return poll(r.id); })
             .catch(function (e) { out.textContent = 'Failed'; throw e; });
         },
       });

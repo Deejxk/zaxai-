@@ -37,7 +37,7 @@ class GPU24_RunPod
 
         $args = [
             'method'  => $method,
-            'timeout' => strpos($path, 'https://') === 0 ? 95 : 30,
+            'timeout' => 30,
             'headers' => [
                 'Authorization' => 'Bearer ' . $this->key,
                 'Content-Type'  => 'application/json',
@@ -188,10 +188,10 @@ class GPU24_RunPod
         return $sum;
     }
 
-    /** Run a job on a serverless endpoint and wait for the result (queue API). */
+    /** Queue a job on a serverless endpoint. Returns the job id; poll endpoint_job() for the result. */
     public function endpoint_run($id, $input)
     {
-        return $this->request('POST', self::RUN . '/' . rawurlencode($id) . '/runsync', null, ['input' => $input]);
+        return $this->request('POST', self::RUN . '/' . rawurlencode($id) . '/run', null, ['input' => $input]);
     }
 
     public function endpoint_job($id, $job)
