@@ -773,6 +773,8 @@
     var count = Math.max(1, Math.min(8, parseInt(form.gpu_count.value, 10) || 1));
     var unit = gpu ? (cloud === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo) : null;
     var rate = unit ? unit * count : null;
+    var vol = parseInt(form.volume.value, 10) || 0;
+    if (rate && vol > 0) rate += Math.ceil(Math.max(10, vol) * (state.me.volume_kobo_gb_hour || 0));
     document.getElementById('e-rate').textContent = rate ? hourly(rate) : 'Unavailable for this cloud';
     document.getElementById('e-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
     document.getElementById('d-submit').disabled = !rate || state.me.balance_kobo < rate;
@@ -954,7 +956,10 @@
       return '<div class="g24-row"><div class="grow"><strong>' + esc(e.name) + '</strong>' +
         '<div class="g24-muted"><code>' + esc(e.image) + '</code></div>' +
         '<div class="g24-muted">Pool ' + esc(pool) + ' · up to ' + (w.max != null ? w.max : '?') + ' workers · idle timeout ' + (w.idleTimeout != null ? w.idleTimeout : '?') + 's</div></div>' +
-        '<div class="g24-actions"><button class="g24-btn sm" type="button" data-action="ep-run" data-id="' + esc(e.id) + '" data-name="' + esc(e.name) + '">' + ico('play') + 'Run</button>' +
+        '<div class="g24-actions">' + (w.max === 0
+          ? '<span class="g24-pill warn">Paused</span><button class="g24-btn sm" type="button" data-action="ep-scale" data-do="resume" data-id="' + esc(e.id) + '">' + ico('play') + 'Resume</button>'
+          : '<button class="g24-btn sm" type="button" data-action="ep-run" data-id="' + esc(e.id) + '" data-name="' + esc(e.name) + '">' + ico('play') + 'Run</button>' +
+            '<button class="g24-btn ghost sm" type="button" data-action="ep-scale" data-do="pause" data-id="' + esc(e.id) + '">' + ico('stop') + 'Pause</button>') +
         '<button class="g24-btn ghost sm" type="button" data-action="ep-delete" data-id="' + esc(e.id) + '" aria-label="Delete endpoint">' + ico('trash') + 'Delete</button></div></div>';
     }).join('') + '</div>' : emptyState('No endpoints yet', 'Create an endpoint to run a model on demand. It scales to zero when idle, so you only pay while it works.');
     return '<div class="g24-enter">' + pageHead('Serverless', 'Endpoints start a GPU when a job arrives and stop when idle.', '<button class="g24-btn" type="button" data-action="ep-create">' + ico('plus') + 'New endpoint</button>') +
@@ -1090,6 +1095,8 @@
       '<div class="g24-card"><h3>Rate and markup</h3><form id="g24-pricing" novalidate>' +
         '<div class="g24-form-grid"><div class="g24-field"><label for="p-rate">USD → NGN rate</label><input class="g24-input" id="p-rate" name="usd_ngn_rate" type="number" min="1" step="1" value="' + esc(s.usd_ngn_rate) + '"></div>' +
         '<div class="g24-field"><label for="p-markup">Markup (%)</label><input class="g24-input" id="p-markup" name="markup_percent" type="number" min="0" max="500" value="' + esc(s.markup_percent) + '"></div></div>' +
+        '<div class="g24-form-grid"><div class="g24-field"><label for="p-volrun">Volume storage, pod running (USD per GB per month)</label><input class="g24-input" id="p-volrun" name="volume_run_usd_gb_month" type="number" min="0" max="10" step="0.01" value="' + esc(s.volume_run_usd_gb_month) + '"></div>' +
+        '<div class="g24-field"><label for="p-volstop">Volume storage, pod stopped (USD per GB per month)</label><input class="g24-input" id="p-volstop" name="volume_usd_gb_month" type="number" min="0" max="10" step="0.01" value="' + esc(s.volume_usd_gb_month) + '"></div></div>' +
         '<p class="g24-hint" style="margin-bottom:12px">Update the rate when the naira moves. Prices refresh within a few minutes.</p>' +
         '<button class="g24-btn" type="submit">Save pricing</button></form></div></div>';
   }
@@ -1782,6 +1789,11 @@
         });
       }).catch(function (e) { toast(e.message, 'err'); });
     },
+    'ep-scale': function (el) {
+      api('endpoints/' + encodeURIComponent(el.dataset.id) + '/' + el.dataset.do, { method: 'POST' })
+        .then(function () { toast(el.dataset.do === 'pause' ? 'Endpoint paused' : 'Endpoint resumed'); render(); })
+        .catch(function (e) { toast(e.message, 'err'); });
+    },
     'ep-delete': function (el) {
       if (!confirm('Delete this endpoint? Jobs sent to it will fail.')) return;
       api('endpoints/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' })
@@ -1904,7 +1916,7 @@
     if (e.target.id === 'g24-deploy') { e.preventDefault(); deploy(e.target); }
     if (e.target.id === 'g24-pricing') {
       e.preventDefault();
-      saveSettings({ usd_ngn_rate: e.target.usd_ngn_rate.value, markup_percent: e.target.markup_percent.value }, 'Pricing saved');
+      saveSettings({ usd_ngn_rate: e.target.usd_ngn_rate.value, markup_percent: e.target.markup_percent.value, volume_run_usd_gb_month: e.target.volume_run_usd_gb_month.value, volume_usd_gb_month: e.target.volume_usd_gb_month.value }, 'Pricing saved');
     }
     if (e.target.id === 'g24-settings') {
       e.preventDefault();

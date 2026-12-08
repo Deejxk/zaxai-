@@ -167,7 +167,7 @@ class GPU24_Endpoints
         $ids[] = (string) $res['id'];
         update_user_meta($uid, self::META, array_values(array_unique($ids)));
         $state = self::state($uid);
-        $state[(string) $res['id']] = ['since' => time(), 'billed_usd' => 0.0];
+        $state[(string) $res['id']] = ['since' => time(), 'billed_usd' => 0.0, 'max' => $max];
         update_user_meta($uid, self::STATE, $state);
 
         return rest_ensure_response(self::format($res));
@@ -228,6 +228,27 @@ class GPU24_Endpoints
             return self::err('gpu24_not_found', 'Endpoint not found.', 404);
         }
         return rest_ensure_response(GPU24_Cloud::client()->endpoint_job($id, (string) $request['job']));
+    }
+
+    /** POST /endpoints/{id}/pause|resume — pause scales to zero workers; resume restores the worker limit. */
+    public static function scale(WP_REST_Request $request)
+    {
+        $uid = get_current_user_id();
+        $id = (string) $request['id'];
+        if (!self::owns($uid, $id)) {
+            return self::err('gpu24_not_found', 'Endpoint not found.', 404);
+        }
+        $pause = $request['action'] === 'pause';
+        if (!$pause && GPU24_Billing::balance($uid) <= 0) {
+            return self::err('gpu24_insufficient_funds', 'Add funds before resuming this endpoint.', 402);
+        }
+        $state = self::state($uid);
+        $max = $pause ? 0 : max(1, (int) ($state[$id]['max'] ?? 1));
+        $res = GPU24_Cloud::client()->update_endpoint($id, ['workers' => ['min' => 0, 'max' => $max]]);
+        if (is_wp_error($res)) {
+            return $res;
+        }
+        return rest_ensure_response(self::format($res));
     }
 
     /** DELETE /endpoints/{id} */

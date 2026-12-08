@@ -3,7 +3,7 @@
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
  * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
- * Version:           1.3.0
+ * Version:           1.3.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '1.3.0');
+define('GPU24_VERSION', '1.3.1');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
@@ -97,6 +97,7 @@ final class GPU24_Cloud
             'flw_webhook_hash'   => '',
             'anthropic_key'      => '',
             'volume_usd_gb_month' => 0.20,
+            'volume_run_usd_gb_month' => 0.10,
         ];
     }
 
@@ -144,6 +145,14 @@ final class GPU24_Cloud
         $markup = (float) $s['markup_percent'];
         $rate = (float) $s['usd_ngn_rate'];
         return (int) ceil((float) $usd_per_hour * $rate * 100 * (1 + $markup / 100));
+    }
+
+    /** Customer price in kobo per GB per hour for a pod volume, while running or while stopped. */
+    public static function volume_kobo_gb_hour($running = true)
+    {
+        $s = self::settings();
+        $usd = (float) $s[$running ? 'volume_run_usd_gb_month' : 'volume_usd_gb_month'];
+        return $usd / 730 * (float) $s['usd_ngn_rate'] * 100 * (1 + (float) $s['markup_percent'] / 100);
     }
 
     /** GPU catalogue from RunPod, cached 10 minutes. */

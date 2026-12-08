@@ -66,6 +66,7 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => ['GPU24_Endpoints', 'destroy'], 'permission_callback' => $u],
         ]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<action>pause|resume)', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'scale'], 'permission_callback' => $u]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/run', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'run'], 'permission_callback' => $u]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/jobs/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'job'], 'permission_callback' => $u]);
         register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => '__return_true']);
@@ -130,6 +131,7 @@ class GPU24_REST
             'flutterwave'        => GPU24_Deposits::flw_enabled(),
             'assistant'          => GPU24_Assistant::enabled(),
             'api_key_count'      => count(GPU24_Auth::get_keys($user->ID)),
+            'volume_kobo_gb_hour' => GPU24_Cloud::volume_kobo_gb_hour(true),
         ]);
     }
 
@@ -292,6 +294,10 @@ class GPU24_REST
         }
 
         $rate = $gpu['sell_kobo'] * $count;
+        if ($vol > 0) {
+            // Volume storage while the pod runs (RunPod minimum volume is 10 GB).
+            $rate += (int) ceil(max(10, $vol) * GPU24_Cloud::volume_kobo_gb_hour(true));
+        }
         $uid = get_current_user_id();
         if (GPU24_Billing::balance($uid) < $rate) {
             return self::error('gpu24_insufficient_funds',
@@ -601,6 +607,8 @@ class GPU24_REST
             'company'            => (string) $s['company'],
             'container_disk_max' => (int) $s['container_disk_max'],
             'volume_max'         => (int) $s['volume_max'],
+            'volume_run_usd_gb_month' => (float) $s['volume_run_usd_gb_month'],
+            'volume_usd_gb_month' => (float) $s['volume_usd_gb_month'],
         ]);
     }
 
@@ -651,6 +659,11 @@ class GPU24_REST
         }
         if (isset($p['container_disk_max'])) {
             $s['container_disk_max'] = max(20, min(1000, (int) $p['container_disk_max']));
+        }
+        foreach (['volume_run_usd_gb_month', 'volume_usd_gb_month'] as $k) {
+            if (isset($p[$k])) {
+                $s[$k] = max(0, min(10, (float) $p[$k]));
+            }
         }
         if (isset($p['volume_max'])) {
             $s['volume_max'] = max(0, min(5000, (int) $p['volume_max']));
