@@ -73,13 +73,21 @@ class GPU24_RunPod
     /** @return array|WP_Error list of GPU types with per-GPU hourly USD prices */
     public function list_gpus()
     {
-        return $this->request('GET', '/catalog/gpus');
+        $data = $this->request('GET', '/catalog/gpus');
+        if (is_wp_error($data)) {
+            return $data;
+        }
+        return $data['gpus'] ?? [];
     }
 
     /** @return array|WP_Error template list (id, name, image, category, …) */
     public function list_templates($query = [])
     {
-        return $this->request('GET', '/catalog/templates', $query);
+        $data = $this->request('GET', '/catalog/templates', $query);
+        if (is_wp_error($data)) {
+            return $data;
+        }
+        return $data['templates'] ?? [];
     }
 
     /* ---------- GPU Pods ---------- */
