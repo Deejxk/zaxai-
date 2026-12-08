@@ -17,102 +17,58 @@ class GPU24_Models
     {
         return [
             'voice'    => 'Voice',
-            'live'     => 'Live & video',
             'image'    => 'Image',
+            'video'    => 'Video',
+            'live'     => 'Face & lip sync',
             'speech'   => 'Speech',
             'llm'      => 'Language',
+            'train'    => 'Training',
+            'threed'   => '3D',
             'dev'      => 'Dev tools',
         ];
     }
 
     public static function defaults()
     {
-        return [
-            [
-                'id' => 'rvc-voice-changer', 'name' => 'RVC Voice Changer', 'category' => 'voice',
-                'summary' => 'Real-time voice conversion with trained voice models. Change your voice while you talk or record.',
-                'license' => 'MIT', 'source' => 'https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI',
-                'image' => 'pinkfloyd1213/rvc-aio:latest', 'ports' => ['7865/http'], 'min_vram_gb' => 8, 'consent_required' => true,
-                'tags' => ['voice', 'real-time', 'web UI'], 'featured' => true,
-            ],
-            [
-                'id' => 'facefusion', 'name' => 'FaceFusion Face Swap', 'category' => 'live',
-                'summary' => 'Face swap and face enhancement for photos and videos in a browser workspace.',
-                'license' => 'See repository', 'source' => 'https://github.com/facefusion/facefusion',
-                'image' => 'ghcr.io/ashleykleynhans/facefusion:3.9.2', 'ports' => ['3000/http'], 'min_vram_gb' => 12, 'consent_required' => true,
-                'tags' => ['face swap', 'video', 'enhance'], 'featured' => true,
-            ],
-            [
-                'id' => 'infinitetalk', 'name' => 'InfiniteTalk Lip Sync', 'category' => 'live',
-                'summary' => 'Make a photo or video speak: audio-driven lip sync and talking video in a ComfyUI workspace.',
-                'license' => 'See repository', 'source' => 'https://github.com/MeiGen-AI/InfiniteTalk',
-                'image' => 'promptalchemist/comfyui-docker-new:latest', 'ports' => ['8188/http'], 'min_vram_gb' => 24, 'consent_required' => true,
-                'tags' => ['lip sync', 'talking video', 'avatar'],
-            ],
-            [
-                'id' => 'liveportrait', 'name' => 'LivePortrait', 'category' => 'live',
-                'summary' => 'Animate a portrait photo with the expressions and head movement from a driving video.',
-                'license' => 'See repository', 'source' => 'https://github.com/KwaiVGI/LivePortrait',
-                'image' => 'camenduru/live-portrait-temp2:latest', 'ports' => ['7860/http'], 'min_vram_gb' => 12, 'consent_required' => true,
-                'tags' => ['portrait', 'animation', 'face'],
-            ],
-            [
-                'id' => 'deep-live-cam', 'name' => 'Deep-Live-Cam', 'category' => 'live',
-                'summary' => 'Real-time face swap for live streams and video calls, using a single reference photo.',
-                'license' => 'See repository', 'source' => 'https://github.com/hacksider/Deep-Live-Cam',
-                'image' => '', 'ports' => ['7860/http'], 'min_vram_gb' => 12, 'consent_required' => true,
-                'tags' => ['face swap', 'live stream', 'real-time'], 'featured' => true,
-            ],
-            [
-                'id' => 'wav2lip', 'name' => 'Wav2Lip', 'category' => 'live',
-                'summary' => 'Lip-sync any video to a new audio track. Useful for dubbing and localisation.',
-                'license' => 'Non-commercial (see repository)', 'source' => 'https://github.com/Rudrabha/Wav2Lip',
-                'image' => '', 'ports' => ['7860/http'], 'min_vram_gb' => 8, 'consent_required' => true,
-                'tags' => ['lip sync', 'video', 'dubbing'], 'featured' => false,
-            ],
-            [
-                'id' => 'comfyui', 'name' => 'ComfyUI', 'category' => 'image',
-                'summary' => 'Node-based image and video generation. Build pipelines with Stable Diffusion, Flux and more.',
-                'license' => 'GPL-3.0', 'source' => 'https://github.com/comfyanonymous/ComfyUI',
-                'image' => 'runpod/comfyui:1.3.3-comfyuiv0.30.0-cuda12.8', 'ports' => ['8188/http'], 'min_vram_gb' => 8, 'consent_required' => false,
-                'tags' => ['image', 'workflows', 'video'], 'featured' => true,
-            ],
-            [
-                'id' => 'sd-webui', 'name' => 'Stable Diffusion WebUI', 'category' => 'image',
-                'summary' => 'The classic browser interface for Stable Diffusion: text-to-image, img2img, upscaling and extensions.',
-                'license' => 'AGPL-3.0', 'source' => 'https://github.com/AUTOMATIC1111/stable-diffusion-webui',
-                'image' => 'runpod/stable-diffusion:web-ui-10.2.1', 'ports' => ['3001/http'], 'min_vram_gb' => 8, 'consent_required' => false,
-                'tags' => ['text-to-image', 'extensions'], 'featured' => false,
-            ],
-            [
-                'id' => 'whisper', 'name' => 'Whisper Speech-to-Text', 'category' => 'speech',
-                'summary' => 'Accurate multilingual transcription and translation of audio and video files.',
-                'license' => 'MIT', 'source' => 'https://github.com/openai/whisper',
-                'image' => 'fedirz/faster-whisper-server:latest-cuda', 'ports' => ['8000/http'], 'min_vram_gb' => 6, 'consent_required' => false,
-                'tags' => ['transcription', 'multilingual'], 'featured' => false,
-            ],
-            [
-                'id' => 'xtts', 'name' => 'Coqui XTTS Voice Cloning', 'category' => 'voice',
-                'summary' => 'Text-to-speech with voice cloning from a short sample. Supports multiple languages.',
-                'license' => 'MPL-2.0', 'source' => 'https://github.com/coqui-ai/TTS',
-                'image' => 'artfromthemachine/xtts_api_server:latest', 'ports' => ['8020/http'], 'min_vram_gb' => 8, 'consent_required' => true,
-                'tags' => ['text-to-speech', 'voice clone'], 'featured' => false,
-            ],
-            [
-                'id' => 'ollama', 'name' => 'Ollama LLM Server', 'category' => 'llm',
-                'summary' => 'Run open-weight language models like Llama, Qwen and Mistral behind a simple local API.',
-                'license' => 'MIT', 'source' => 'https://github.com/ollama/ollama',
-                'image' => 'ollama/ollama:latest', 'ports' => ['11434/http'], 'min_vram_gb' => 8, 'consent_required' => false,
-                'tags' => ['chat', 'API'], 'featured' => true,
-            ],
-            [
-                'id' => 'jupyter-pytorch', 'name' => 'PyTorch + Jupyter', 'category' => 'dev',
-                'summary' => 'A ready development environment with CUDA, PyTorch and JupyterLab for training and experiments.',
-                'license' => 'BSD-3-Clause', 'source' => 'https://pytorch.org',
-                'image' => 'runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04', 'ports' => ['8888/http', '22/tcp'], 'min_vram_gb' => 8, 'consent_required' => false,
-                'tags' => ['notebooks', 'training'], 'featured' => false,
-            ],
-        ];
+        return require GPU24_DIR . 'includes/models-catalog.php';
+    }
+
+    /**
+     * After a plugin update: add catalogue models that a saved market does not
+     * have yet, and give saved models the deploy settings they are missing.
+     */
+    public static function merge_defaults()
+    {
+        $stored = get_option(self::OPTION);
+        if (!is_array($stored) || !$stored) {
+            return;
+        }
+        $defaults = [];
+        foreach (self::defaults() as $d) {
+            $defaults[$d['id']] = $d;
+        }
+        $seen = [];
+        foreach ($stored as $i => $m) {
+            $id = (string) ($m['id'] ?? '');
+            $seen[$id] = true;
+            if (!isset($defaults[$id])) {
+                continue;
+            }
+            $d = $defaults[$id];
+            if (trim((string) ($m['image'] ?? '')) === '' || $m['image'] === $d['image']) {
+                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args'] as $k) {
+                    if (empty($m[$k])) {
+                        $stored[$i][$k] = $d[$k];
+                    }
+                }
+            }
+        }
+        foreach ($defaults as $id => $d) {
+            if (!isset($seen[$id])) {
+                $stored[] = $d;
+            }
+        }
+        update_option(self::OPTION, array_map([__CLASS__, 'normalise'], $stored), false);
     }
 
     public static function all()
@@ -141,7 +97,31 @@ class GPU24_Models
             'featured'         => !empty($m['featured']),
             'steps'            => array_slice(array_map('sanitize_text_field', (array) ($m['steps'] ?? [])), 0, 8),
             'gpu_note'         => sanitize_text_field((string) ($m['gpu_note'] ?? '')),
+            'disk'             => max(0, min(1000, (int) ($m['disk'] ?? 0))),
+            'volume'           => max(0, min(2000, (int) ($m['volume'] ?? 0))),
+            'volume_path'      => preg_match('#^/[\w./-]{1,120}$#', (string) ($m['volume_path'] ?? '')) ? (string) $m['volume_path'] : '/workspace',
+            'env'              => self::clean_env($m['env'] ?? []),
+            'args'             => array_slice(array_values(array_map('strval', array_filter((array) ($m['args'] ?? []), 'is_scalar'))), 0, 40),
         ];
+    }
+
+    private static function clean_env($env)
+    {
+        $out = [];
+        foreach ((array) $env as $k => $v) {
+            if (is_string($k) && preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}$/', $k) && is_scalar($v)) {
+                $out[$k] = substr((string) $v, 0, 2000);
+            }
+        }
+        return array_slice($out, 0, 40, true);
+    }
+
+    /** Model as shown to customers: deploy internals stay on the server. */
+    public static function public_view($m)
+    {
+        $m['has_password'] = strpos(wp_json_encode($m['env']), '{{password}}') !== false;
+        unset($m['env'], $m['args']);
+        return $m;
     }
 
     public static function find($id)

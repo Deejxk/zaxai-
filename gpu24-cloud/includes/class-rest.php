@@ -201,6 +201,8 @@ class GPU24_REST
             'status'      => $row->status,
             'image'       => $row->image,
             'connect'     => $connect,
+            'volume_gb'   => (int) ($row->volume_gb ?? 0),
+            'password'    => (string) ($row->secret ?? ''),
             'created_at'  => $row->created_at,
         ];
     }
@@ -261,10 +263,21 @@ class GPU24_REST
         }
 
         $image = trim((string) ($p['image'] ?? ''));
-        if (!in_array($image, GPU24_Cloud::allowed_images($s), true)) {
-            return self::error('gpu24_invalid', 'Choose an image from the list.');
+        $from_market = false;
+        if (!empty($p['model_id'])) {
+            // Model Market deploy: image, ports, disk, storage and settings come from the model.
+            $model = GPU24_Models::find(sanitize_key((string) $p['model_id']));
+            if (!$model || $model['image'] === '') {
+                return self::error('gpu24_invalid', 'That model is not available.', 404);
+            }
+            $image = $model['image'];
+            $from_market = true;
+        } else {
+            if (!in_array($image, GPU24_Cloud::allowed_images($s), true)) {
+                return self::error('gpu24_invalid', 'Choose an image from the list.');
+            }
+            $model = GPU24_Models::find_by_image($image);
         }
-        $model = GPU24_Models::find_by_image($image);
         if ($model && $model['consent_required'] && empty($p['consent'])) {
             return self::error('gpu24_consent', 'Confirm the acceptable-use terms before deploying this model.', 400);
         }
@@ -272,6 +285,23 @@ class GPU24_REST
         $name = substr(sanitize_text_field((string) ($p['name'] ?? '')) ?: 'gpu24-pod', 0, 64);
         $disk = max(20, min((int) $s['container_disk_max'], (int) ($p['container_disk'] ?? 50)));
         $vol = max(0, min((int) $s['volume_max'], (int) ($p['volume'] ?? 20)));
+
+        $env = [];
+        $secret = '';
+        if ($from_market) {
+            if ($model['disk'] > 0) {
+                $disk = max(10, $model['disk']);
+            }
+            $vol = $model['volume'];
+            $p['ports'] = $model['ports'];
+            foreach ($model['env'] as $k => $v) {
+                if (strpos($v, '{{password}}') !== false) {
+                    $secret = $secret ?: wp_generate_password(16, false);
+                    $v = str_replace('{{password}}', $secret, $v);
+                }
+                $env[$k] = $v;
+            }
+        }
 
         $ports = [];
         if ($model && empty($p['ports'])) {
@@ -311,11 +341,14 @@ class GPU24_REST
             'cloud' => $cloud,
             'disk'  => $disk,
             'ports' => $ports,
-            'env'   => new stdClass(),
+            'env'   => $env ?: new stdClass(),
         ];
+        if ($from_market && $model['args']) {
+            $create['cmd'] = $model['args'];
+        }
         if ($vol > 0) {
-            // Persistent volume at /workspace (RunPod minimum is 10 GB).
-            $create['mounts'] = ['persistent' => ['size' => max(10, $vol), 'path' => '/workspace']];
+            // Persistent volume (RunPod minimum is 10 GB).
+            $create['mounts'] = ['persistent' => ['size' => max(10, $vol), 'path' => $from_market ? $model['volume_path'] : '/workspace']];
         }
         $pod = GPU24_Cloud::client()->create_pod($create);
         if (is_wp_error($pod)) {
@@ -345,6 +378,7 @@ class GPU24_REST
             'image'          => $image,
             'ports'          => implode(',', $ports),
             'volume_gb'      => $vol > 0 ? max(10, $vol) : 0,
+            'secret'         => $secret,
             'created_at'     => $now,
             'last_billed_at' => $now,
         ]);
@@ -693,6 +727,9 @@ class GPU24_REST
         if (is_wp_error($list)) {
             return $list;
         }
+        if (!empty($request['raw'])) {
+            return rest_ensure_response(['templates' => $list]);
+        }
         $out = [];
         foreach ((array) $list as $t) {
             // kind=serverless lists worker images for endpoints; the default lists pod images.
@@ -735,7 +772,7 @@ class GPU24_REST
             }));
         }
         return rest_ensure_response([
-            'models'     => $models,
+            'models'     => array_map(['GPU24_Models', 'public_view'], $models),
             'categories' => GPU24_Models::categories(),
         ]);
     }

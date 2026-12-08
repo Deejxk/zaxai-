@@ -615,7 +615,7 @@
       '<section class="g24-market-hero">' +
         '<div><span class="g24-eyebrow">' + ico('spark') + ' Model Market</span>' +
         '<h2>Deploy free AI models in one click</h2>' +
-        '<p>Curated open-source models for voice, live video, image, speech and language. Each one launches on a GPU you choose. You only pay for GPU time.</p>' +
+        '<p>Curated open-source models for image, video, voice, speech, language, training and 3D. Each one launches on a GPU you choose. You only pay for GPU time.</p>' +
         '<div class="g24-market-stats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span>' +
         '<span><b>No</b> licence fees</span><span><b>1-click</b> deploy</span></div></div>' +
         '<div class="g24-market-art">' + heroArt() + '</div>' +
@@ -1265,7 +1265,9 @@
           '<div class="g24-card"><h3>What you need</h3>' +
             '<div class="g24-req"><div>' + ico('cpu') + '<span class="g24-muted">Minimum GPU memory</span><b>' + m.min_vram_gb + ' GB VRAM</b></div>' +
             '<div>' + ico('server') + '<span class="g24-muted">Opens port</span><b>' + esc((m.ports || []).join(', ') || '—') + '</b></div>' +
-            '<div>' + ico('book') + '<span class="g24-muted">Licence</span><b>' + esc(m.license || 'Open source') + '</b></div></div>' +
+            '<div>' + ico('book') + '<span class="g24-muted">Licence</span><b>' + esc(m.license || 'Open source') + '</b></div>' +
+            (m.volume > 0 ? '<div>' + ico('inbox') + '<span class="g24-muted">Saved storage</span><b>' + Math.max(10, m.volume) + ' GB</b></div>' : '') + '</div>' +
+            (m.has_password ? '<p class="g24-muted" style="margin-top:12px">A private password is created for this workspace. You will find it on the pod page.</p>' : '') +
             (m.gpu_note ? '<p class="g24-muted" style="margin-top:12px">' + esc(m.gpu_note) + '</p>' : '') +
             (rec ? '<p class="g24-rec">' + ico('spark') + ' Recommended: <b>' + esc(rec.name) + '</b> from ' + hourly(rec.secure_kobo) + '</p>' : '') +
           '</div>' +
@@ -1281,8 +1283,9 @@
           '<div class="g24-charges" id="ml-charges">' +
             '<div><span>Model installation</span><b class="ok-text">Free</b></div>' +
             '<div><span>GPU rental</span><b id="ml-rate">—</b></div>' +
+            (m.volume > 0 ? '<div><span>Storage (' + Math.max(10, m.volume) + ' GB)</span><b id="ml-store">—</b></div>' : '') +
             '<div><span>Covered by your wallet</span><b id="ml-hours">—</b></div>' +
-            '<p>You only pay for GPU time while the pod runs. Stopped pods are not billed. No platform fee on top of the rental.</p>' +
+            '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Your files stay saved when you stop the pod, for a small storage fee, until you terminate it.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
           '</div>' +
           (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ml-consent"> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
           '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>' +
@@ -1299,7 +1302,12 @@
     var count = Math.max(1, Math.min(8, parseInt(document.getElementById('ml-count').value, 10) || 1));
     var unit = Number(cloud === 'COMMUNITY' ? opt.dataset.community : opt.dataset.secure);
     var rate = unit * count;
+    var mm = modelById(document.getElementById('ml-launch').dataset.id);
+    var store = mm && mm.volume > 0 ? Math.ceil(Math.max(10, mm.volume) * (state.me.volume_kobo_gb_hour || 0)) : 0;
+    var st = document.getElementById('ml-store');
+    if (st) st.textContent = hourly(store);
     document.getElementById('ml-rate').textContent = rate ? hourly(rate) : 'Not available for this cloud';
+    if (rate) rate += store;
     document.getElementById('ml-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
     var btn = document.getElementById('ml-launch');
     if (btn && modelById(btn.dataset.id) && modelById(btn.dataset.id).image) {
@@ -1321,7 +1329,7 @@
       gpu_id: document.getElementById('ml-gpu').value,
       gpu_count: parseInt(document.getElementById('ml-count').value, 10) || 1,
       cloud_type: document.getElementById('ml-cloud').value,
-      image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
+      model_id: m.id, image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
     } }).then(function (pod) {
       toast(m.name + ' is installing');
       state.me = null;
@@ -1399,7 +1407,12 @@
             '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
             '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
             '<div class="g24-row"><div class="grow g24-muted">Ports</div><span>' + esc((p.connect || []).map(function (c) { return c.port + '/' + c.proto; }).join(', ') || '—') + '</span></div>' +
+            (p.password ? '<div class="g24-row"><div class="grow g24-muted">Workspace password</div><code>' + esc(p.password) + '</code></div>' : '') +
           '</div></div>' +
+          ((p.connect || []).filter(function (c) { return c.url; }).length > 1 ? '<div class="g24-card"><h3>More tools on this pod</h3><div class="g24-list">' +
+            (p.connect || []).filter(function (c) { return c.url; }).slice(1).map(function (c) {
+              return '<div class="g24-row"><div class="grow">Port ' + c.port + '</div><a class="g24-btn ghost sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open</a></div>';
+            }).join('') + '</div></div>' : '') +
           '<div class="g24-card"><h3>Charges</h3>' + podCharges(p) + '</div>' +
         '</aside>' +
       '</div></div>';
@@ -1534,7 +1547,7 @@
     if (btn) { btn.disabled = true; btn.innerHTML = 'Installing…'; }
     api('pods', { method: 'POST', body: {
       gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
-      image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
+      model_id: m.id, image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
     } }).then(function (pod) {
       state.me = null;
       chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. I will keep you posted in the pod view.' });
