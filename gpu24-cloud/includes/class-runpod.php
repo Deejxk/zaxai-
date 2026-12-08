@@ -57,7 +57,19 @@ class GPU24_RunPod
         $data = json_decode($raw, true);
 
         if ($code >= 400) {
-            $message = is_array($data) && !empty($data['error']) ? (string) $data['error'] : 'RunPod returned HTTP ' . $code . '.';
+            $message = 'RunPod returned HTTP ' . $code . '.';
+            if (is_array($data)) {
+                if (!empty($data['detail'])) {
+                    $message = (string) $data['detail'];
+                } elseif (!empty($data['error']) && is_string($data['error'])) {
+                    $message = $data['error'];
+                } elseif (!empty($data['title'])) {
+                    $message = (string) $data['title'];
+                }
+                if (!empty($data['errors']) && is_array($data['errors'])) {
+                    $message .= ' (' . implode('; ', array_map('strval', array_slice($data['errors'], 0, 3))) . ')';
+                }
+            }
             $status  = $code === 404 ? 404 : 502;
             return new WP_Error('gpu24_runpod', $message, ['status' => $status]);
         }

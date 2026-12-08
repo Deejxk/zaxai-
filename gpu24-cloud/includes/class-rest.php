@@ -354,6 +354,7 @@ class GPU24_REST
             if (is_wp_error($res)) {
                 return $res;
             }
+            GPU24_Billing::settle($row);
             $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null], ['id' => $row->id]);
         }
         return rest_ensure_response(self::format_pod(self::find_pod($row->pod_id)));
@@ -370,6 +371,7 @@ class GPU24_REST
             return $res;
         }
         global $wpdb;
+        GPU24_Billing::settle($row);
         $wpdb->update($wpdb->prefix . 'gpu24_pods', ['status' => 'TERMINATED', 'last_billed_at' => null], ['id' => $row->id]);
         return rest_ensure_response(['deleted' => true, 'id' => $row->pod_id]);
     }

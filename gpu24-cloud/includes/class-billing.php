@@ -56,6 +56,19 @@ class GPU24_Billing
         return $new;
     }
 
+    /** Charge the runtime since the last billing point. Called when a running pod is stopped or terminated. */
+    public static function settle($row)
+    {
+        if (!$row || $row->status !== 'RUNNING' || empty($row->last_billed_at)) {
+            return;
+        }
+        $elapsed = max(0, time() - strtotime($row->last_billed_at . ' UTC'));
+        $charge  = (int) ceil($row->rate_cents * $elapsed / 3600);
+        if ($charge > 0) {
+            self::adjust($row->user_id, -$charge, 'usage', 'Pod ' . $row->pod_id . ' runtime');
+        }
+    }
+
     public static function tick()
     {
         global $wpdb;
