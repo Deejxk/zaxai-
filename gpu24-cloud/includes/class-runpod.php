@@ -174,9 +174,9 @@ class GPU24_RunPod
     {
         $data = $this->request('GET', '/billing/serverless', [
             'serverlessId' => rawurlencode($id),
-            'bucketSize'   => 'day',
-            'startTime'    => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $from_ts)),
-            'endTime'      => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $to_ts)),
+            'bucketSize'   => 'hour',
+            'startTime'    => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $from_ts - ($from_ts % 3600))),
+            'endTime'      => rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $to_ts - ($to_ts % 3600) + 3600)),
         ]);
         if (is_wp_error($data)) {
             return $data;
@@ -197,6 +197,12 @@ class GPU24_RunPod
     public function endpoint_job($id, $job)
     {
         return $this->request('GET', self::RUN . '/' . rawurlencode($id) . '/status/' . rawurlencode($job));
+    }
+
+    /** Raw serverless billing records, for admin diagnostics. */
+    public function serverless_billing($query)
+    {
+        return $this->request('GET', '/billing/serverless', $query);
     }
 
     public function endpoint_workers($id)

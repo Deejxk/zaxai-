@@ -25,7 +25,7 @@ class GPU24_Endpoints
      */
     public static function bill()
     {
-        $users = get_users(['meta_key' => self::META, 'fields' => 'ID']);
+        $users = get_users(['meta_key' => self::STATE, 'fields' => 'ID']);
         if (!$users) {
             return;
         }
@@ -35,8 +35,15 @@ class GPU24_Endpoints
             $uid = (int) $uid;
             $state = self::state($uid);
             $changed = false;
-            foreach (self::owned($uid) as $id) {
+            foreach (array_unique(array_merge(self::owned($uid), array_keys($state))) as $id) {
+                $id = (string) $id;
                 $st = $state[$id] ?? ['since' => $now, 'billed_usd' => 0.0];
+                // RunPod publishes billing records late, so deleted endpoints stay in the loop for six hours.
+                if (!empty($st['deleted_at']) && $now - (int) $st['deleted_at'] > 6 * HOUR_IN_SECONDS) {
+                    unset($state[$id]);
+                    $changed = true;
+                    continue;
+                }
                 $total = $client->endpoint_billed_usd($id, (int) $st['since'], $now);
                 if (is_wp_error($total)) {
                     continue; // try again on the next tick
@@ -46,7 +53,7 @@ class GPU24_Endpoints
                     $kobo = GPU24_Cloud::sell_kobo($delta);
                     $balance = GPU24_Billing::adjust($uid, -$kobo, 'usage', 'Endpoint ' . $id . ' usage');
                     $st['billed_usd'] = $total;
-                    if ($balance <= 0) {
+                    if ($balance <= 0 && empty($st['deleted_at'])) {
                         $client->update_endpoint($id, ['workers' => ['min' => 0, 'max' => 0]]);
                     }
                 }
@@ -181,6 +188,19 @@ class GPU24_Endpoints
         $workers = $client->endpoint_workers($id);
         $out = self::format($e);
         $out['workers'] = is_wp_error($workers) ? [] : $workers;
+        // Usage RunPod has billed for this endpoint so far, at the customer price.
+        $st = self::state(get_current_user_id())[$id] ?? null;
+        $usd = $client->endpoint_billed_usd($id, $st ? (int) $st['since'] : time() - DAY_IN_SECONDS, time());
+        $out['usage_kobo'] = is_wp_error($usd) ? null : ($usd > 0 ? GPU24_Cloud::sell_kobo($usd) : 0);
+        if (current_user_can('manage_options')) {
+            $out['usage_usd'] = is_wp_error($usd) ? null : $usd;
+            $out['usage_error'] = is_wp_error($usd) ? $usd->get_error_message() : null;
+            $out['charged_usd'] = $st ? (float) $st['billed_usd'] : null;
+            if (!empty($request['debug'])) {
+                $out['debug_all'] = $client->serverless_billing(['bucketSize' => 'hour', 'lastN' => 6]);
+                $out['debug_one'] = $client->serverless_billing(['bucketSize' => 'hour', 'lastN' => 6, 'serverlessId' => rawurlencode($id)]);
+            }
+        }
         return rest_ensure_response($out);
     }
 
@@ -223,6 +243,11 @@ class GPU24_Endpoints
             return $res;
         }
         update_user_meta($uid, self::META, array_values(array_diff(self::owned($uid), [$id])));
+        $state = self::state($uid);
+        if (isset($state[$id])) {
+            $state[$id]['deleted_at'] = time();
+            update_user_meta($uid, self::STATE, $state);
+        }
         return rest_ensure_response(['deleted' => true]);
     }
 
