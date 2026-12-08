@@ -688,3 +688,8 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
   .g24-filters .g24-count { margin-left: 0; width: 100%; }
   .g24-search { max-width: none; }
 }
+.g24-price-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.g24-price-grid > div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.g24-price-grid span { font-size: 12px; }
+.g24-price-grid b { font-size: 14px; white-space: nowrap; }
+.g24-gpu-card .g24-btn { width: 100%; justify-content: center; }
