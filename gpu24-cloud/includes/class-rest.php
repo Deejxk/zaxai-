@@ -102,6 +102,7 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_settings_get'], 'permission_callback' => $a],
             ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_save'], 'permission_callback' => $a],
         ]);
+        register_rest_route($ns, '/admin/templates', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_templates'], 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/settings/test', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => $a]);
     }
 
@@ -642,6 +643,39 @@ class GPU24_REST
             delete_transient('gpu24_catalog');
         }
         return self::admin_settings_get();
+    }
+
+    /** Search RunPod's template catalogue so an admin can pick a Docker image for a market model. */
+    public static function admin_templates(WP_REST_Request $request)
+    {
+        $source = in_array($request['source'], ['official', 'verified', 'community'], true) ? $request['source'] : 'official';
+        $query = ['source' => $source, 'limit' => 25];
+        $search = sanitize_text_field((string) $request['search']);
+        if ($search !== '') {
+            $query['search'] = rawurlencode($search);
+        }
+        $list = GPU24_Cloud::client()->list_templates($query);
+        if (is_wp_error($list)) {
+            return $list;
+        }
+        $out = [];
+        foreach ((array) $list as $t) {
+            if (!empty($t['serverless']) || empty($t['image'])) {
+                continue;
+            }
+            $out[] = [
+                'id'          => (string) ($t['id'] ?? ''),
+                'name'        => (string) ($t['name'] ?? ''),
+                'image'       => (string) $t['image'],
+                'ports'       => $t['ports'] ?? [],
+                'disk'        => $t['disk'] ?? null,
+                'category'    => $t['category'] ?? null,
+                'reliability' => $t['health']['reliability'] ?? null,
+                'deployers'   => $t['stats']['deployers'] ?? null,
+                'min_vram_gb' => $t['gpuCompatibility']['minVramInGb'] ?? null,
+            ];
+        }
+        return rest_ensure_response(['templates' => $out]);
     }
 
     public static function admin_settings_test()
