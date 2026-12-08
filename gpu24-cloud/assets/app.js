@@ -584,7 +584,7 @@
     return '<article class="g24-card g24-model lift" data-model="' + esc(m.id) + '">' +
       '<div class="g24-model-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
       '<div class="g24-model-badges"><span class="g24-free">Free</span>' + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div></div>' +
-      '<h3>' + esc(m.name) + '</h3>' +
+      '<h3><a class="g24-model-link" href="#/market/' + esc(m.id) + '">' + esc(m.name) + '</a></h3>' +
       '<div class="g24-muted g24-cat">' + esc(cats[m.category] || m.category) + ' · ' + esc(m.license || 'Open source') + '</div>' +
       '<p class="g24-summary">' + esc(m.summary) + '</p>' +
       '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
@@ -593,7 +593,7 @@
       '<div class="g24-model-foot">' +
         (ready ? '<span class="g24-pill ok">Ready to deploy</span>' : '<span class="g24-pill warn">Setup needed</span>') +
         '<div class="g24-actions">' +
-          (m.source ? '<a class="g24-btn ghost sm" href="' + esc(m.source) + '" target="_blank" rel="noopener">' + ico('external') + 'Source</a>' : '') +
+          '<a class="g24-btn ghost sm" href="#/market/' + esc(m.id) + '">' + ico('book') + 'Read more</a>' +
           '<button class="g24-btn sm" type="button" data-action="deploy-model" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled title="Admin has not added the Docker image yet"') + '>' + ico('rocket') + 'Deploy</button>' +
         '</div></div>' +
     '</article>';
@@ -1262,6 +1262,11 @@
         '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div></div></section>' +
       '<div class="g24-workspace-grid">' +
         '<div class="g24-stack">' +
+          (m.about ? '<div class="g24-card"><h3>About ' + esc(m.name) + '</h3><p class="g24-about">' + esc(m.about) + '</p>' +
+            (m.source ? '<a class="g24-btn ghost sm" style="margin-top:12px" href="' + esc(m.source) + '" target="_blank" rel="noopener">' + ico('external') + 'Project page</a>' : '') + '</div>' : '') +
+          (m.uses && m.uses.length ? '<div class="g24-card"><h3>What you can do with it</h3><ul class="g24-uses">' + m.uses.map(function (u) { return '<li>' + ico('check') + '<span>' + esc(u) + '</span></li>'; }).join('') + '</ul></div>' : '') +
+          '<div class="g24-card"><h3>How to use it</h3><ol class="g24-steps-list">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' +
+          (m.tips && m.tips.length ? '<div class="g24-card"><h3>Good to know</h3><ul class="g24-tips">' + m.tips.map(function (u) { return '<li>' + esc(u) + '</li>'; }).join('') + '</ul></div>' : '') +
           '<div class="g24-card"><h3>What you need</h3>' +
             '<div class="g24-req"><div>' + ico('cpu') + '<span class="g24-muted">Minimum GPU memory</span><b>' + m.min_vram_gb + ' GB VRAM</b></div>' +
             '<div>' + ico('server') + '<span class="g24-muted">Opens port</span><b>' + esc((m.ports || []).join(', ') || '—') + '</b></div>' +
@@ -1271,7 +1276,6 @@
             (m.gpu_note ? '<p class="g24-muted" style="margin-top:12px">' + esc(m.gpu_note) + '</p>' : '') +
             (rec ? '<p class="g24-rec">' + ico('spark') + ' Recommended: <b>' + esc(rec.name) + '</b> from ' + hourly(rec.secure_kobo) + '</p>' : '') +
           '</div>' +
-          '<div class="g24-card"><h3>How it works</h3><ol class="g24-steps-list">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' +
           '<div class="g24-card"><h3>GPUs for this model</h3><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>GPU</th><th>Memory</th><th>Secure</th><th>Community</th><th>Fit</th></tr></thead><tbody>' + gpuRows + '</tbody></table></div></div>' +
         '</div>' +
         '<aside class="g24-stack"><div class="g24-card g24-launch">' +
@@ -1288,7 +1292,8 @@
             '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Your files stay saved when you stop the pod, for a small storage fee, until you terminate it.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
           '</div>' +
           (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ml-consent"> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
-          '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>' +
+          (C.loggedIn ? '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>'
+            : '<a class="g24-btn g24-btn-xl" id="ml-launch" data-id="' + esc(m.id) + '" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>') +
           '<p class="g24-hint" style="text-align:center;margin-top:10px">Launches in about a minute. We set everything up for you.</p>' +
         '</div></aside>' +
       '</div></div>';
@@ -1303,15 +1308,16 @@
     var unit = Number(cloud === 'COMMUNITY' ? opt.dataset.community : opt.dataset.secure);
     var rate = unit * count;
     var mm = modelById(document.getElementById('ml-launch').dataset.id);
-    var store = mm && mm.volume > 0 ? Math.ceil(Math.max(10, mm.volume) * (state.me.volume_kobo_gb_hour || 0)) : 0;
+    var me = state.me || { balance_kobo: 0, volume_kobo_gb_hour: 0 };
+    var store = mm && mm.volume > 0 ? Math.ceil(Math.max(10, mm.volume) * (me.volume_kobo_gb_hour || 0)) : 0;
     var st = document.getElementById('ml-store');
     if (st) st.textContent = hourly(store);
     document.getElementById('ml-rate').textContent = rate ? hourly(rate) : 'Not available for this cloud';
     if (rate) rate += store;
-    document.getElementById('ml-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
+    document.getElementById('ml-hours').textContent = rate && state.me ? (Math.floor(me.balance_kobo / rate) + ' h') : '—';
     var btn = document.getElementById('ml-launch');
     if (btn && modelById(btn.dataset.id) && modelById(btn.dataset.id).image) {
-      btn.disabled = !rate || state.me.balance_kobo < rate;
+      if (C.loggedIn) btn.disabled = !rate || me.balance_kobo < rate;
     }
   }
 
@@ -1634,7 +1640,7 @@
     if (!route) return go(defaultRoute(C.start === 'admin' ? 'admin' : state.mode));
     if (isAdminRoute(route) && !C.isAdmin) return go(defaultRoute('user'));
     state.mode = isAdminRoute(route) ? 'admin' : 'user';
-    if (!C.loggedIn && route !== 'market' && route !== 'catalog') return renderGuestGate();
+    if (!C.loggedIn && route !== 'market' && route !== 'catalog' && route.indexOf('market/') !== 0) return renderGuestGate();
 
     renderChrome(route);
     view.innerHTML = skeleton(4);

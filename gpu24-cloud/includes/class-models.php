@@ -56,7 +56,7 @@ class GPU24_Models
             }
             $d = $defaults[$id];
             if (trim((string) ($m['image'] ?? '')) === '' || $m['image'] === $d['image']) {
-                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args'] as $k) {
+                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args', 'about', 'uses', 'steps', 'tips'] as $k) {
                     if (empty($m[$k])) {
                         $stored[$i][$k] = $d[$k];
                     }
@@ -97,6 +97,9 @@ class GPU24_Models
             'featured'         => !empty($m['featured']),
             'steps'            => array_slice(array_map('sanitize_text_field', (array) ($m['steps'] ?? [])), 0, 8),
             'gpu_note'         => sanitize_text_field((string) ($m['gpu_note'] ?? '')),
+            'about'            => substr(sanitize_textarea_field((string) ($m['about'] ?? '')), 0, 1500),
+            'uses'             => array_slice(array_map('sanitize_text_field', (array) ($m['uses'] ?? [])), 0, 8),
+            'tips'             => array_slice(array_map('sanitize_text_field', (array) ($m['tips'] ?? [])), 0, 6),
             'disk'             => max(0, min(1000, (int) ($m['disk'] ?? 0))),
             'volume'           => max(0, min(2000, (int) ($m['volume'] ?? 0))),
             'volume_path'      => preg_match('#^/[\w./-]{1,120}$#', (string) ($m['volume_path'] ?? '')) ? (string) $m['volume_path'] : '/workspace',
