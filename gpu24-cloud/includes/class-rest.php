@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * REST API under /wp-json/gpu24/v1. Used by the console and by customers
- * (Authorization: Bearer g24_live_...).
+ * (Authorization: Bearer g24_live_...). All money is integer kobo.
  */
 class GPU24_REST
 {
@@ -40,58 +40,61 @@ class GPU24_REST
     public static function routes()
     {
         $ns = self::NS;
+        $u = [__CLASS__, 'user_ok'];
+        $a = [__CLASS__, 'admin_ok'];
 
-        register_rest_route($ns, '/me', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'me'], 'permission_callback' => [__CLASS__, 'user_ok'],
-        ]);
-        register_rest_route($ns, '/gpus', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'gpus'], 'permission_callback' => '__return_true',
-        ]);
+        register_rest_route($ns, '/me', ['methods' => 'GET', 'callback' => [__CLASS__, 'me'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/gpus', ['methods' => 'GET', 'callback' => [__CLASS__, 'gpus'], 'permission_callback' => '__return_true']);
+
         register_rest_route($ns, '/pods', [
-            ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_index'], 'permission_callback' => [__CLASS__, 'user_ok']],
-            ['methods' => 'POST', 'callback' => [__CLASS__, 'pods_store'], 'permission_callback' => [__CLASS__, 'user_ok']],
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_index'], 'permission_callback' => $u],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'pods_store'], 'permission_callback' => $u],
         ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)', [
-            ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_show'], 'permission_callback' => [__CLASS__, 'user_ok']],
-            ['methods' => 'DELETE', 'callback' => [__CLASS__, 'pods_destroy'], 'permission_callback' => [__CLASS__, 'user_ok']],
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_show'], 'permission_callback' => $u],
+            ['methods' => 'DELETE', 'callback' => [__CLASS__, 'pods_destroy'], 'permission_callback' => $u],
         ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/(?P<action>start|stop)', [
-            'methods' => 'POST', 'callback' => [__CLASS__, 'pods_action'], 'permission_callback' => [__CLASS__, 'user_ok'],
-        ]);
-        register_rest_route($ns, '/transactions', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'transactions'], 'permission_callback' => [__CLASS__, 'user_ok'],
-        ]);
-        register_rest_route($ns, '/keys', [
-            ['methods' => 'GET', 'callback' => [__CLASS__, 'keys_index'], 'permission_callback' => [__CLASS__, 'user_ok']],
-            ['methods' => 'POST', 'callback' => [__CLASS__, 'keys_store'], 'permission_callback' => [__CLASS__, 'user_ok']],
-        ]);
-        register_rest_route($ns, '/keys/(?P<id>[a-f0-9]{16})', [
-            'methods' => 'DELETE', 'callback' => [__CLASS__, 'keys_destroy'], 'permission_callback' => [__CLASS__, 'user_ok'],
+            'methods' => 'POST', 'callback' => [__CLASS__, 'pods_action'], 'permission_callback' => $u,
         ]);
 
+        register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/admin/models', [
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_models_get'], 'permission_callback' => $a],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_models_save'], 'permission_callback' => $a],
+        ]);
+        register_rest_route($ns, '/transactions', ['methods' => 'GET', 'callback' => [__CLASS__, 'transactions'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/analytics', ['methods' => 'GET', 'callback' => [__CLASS__, 'analytics_me'], 'permission_callback' => $u]);
+
+        register_rest_route($ns, '/deposits', [
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'deposits_index'], 'permission_callback' => $u],
+        ]);
+        register_rest_route($ns, '/deposits/manual', ['methods' => 'POST', 'callback' => [__CLASS__, 'deposit_manual'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/deposits/flutterwave', ['methods' => 'POST', 'callback' => [__CLASS__, 'deposit_flutterwave'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/deposits/flutterwave/verify', ['methods' => 'POST', 'callback' => [__CLASS__, 'deposit_verify'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/flutterwave/webhook', ['methods' => 'POST', 'callback' => ['GPU24_Deposits', 'webhook'], 'permission_callback' => '__return_true']);
+
+        register_rest_route($ns, '/keys', [
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'keys_index'], 'permission_callback' => $u],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'keys_store'], 'permission_callback' => $u],
+        ]);
+        register_rest_route($ns, '/keys/(?P<id>[a-f0-9]{16})', ['methods' => 'DELETE', 'callback' => [__CLASS__, 'keys_destroy'], 'permission_callback' => $u]);
+
         // Admin
-        register_rest_route($ns, '/admin/overview', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'admin_overview'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
-        register_rest_route($ns, '/admin/users', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'admin_users'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
-        register_rest_route($ns, '/admin/users/(?P<id>\d+)/credit', [
-            'methods' => 'POST', 'callback' => [__CLASS__, 'admin_credit'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
-        register_rest_route($ns, '/admin/pods', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'admin_pods'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
-        register_rest_route($ns, '/admin/transactions', [
-            'methods' => 'GET', 'callback' => [__CLASS__, 'admin_transactions'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
+        register_rest_route($ns, '/admin/overview', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_overview'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/analytics', ['methods' => 'GET', 'callback' => [__CLASS__, 'analytics_admin'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/users', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_users'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/users/(?P<id>\d+)/credit', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_credit'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/deposits', ['methods' => 'GET', 'callback' => [__CLASS__, 'deposits_admin'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/deposits/(?P<id>\d+)/(?P<decision>approve|reject)', ['methods' => 'POST', 'callback' => [__CLASS__, 'deposit_decide'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/pods', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_pods'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/transactions', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_transactions'], 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/settings', [
-            ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_settings_get'], 'permission_callback' => [__CLASS__, 'admin_ok']],
-            ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_save'], 'permission_callback' => [__CLASS__, 'admin_ok']],
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_settings_get'], 'permission_callback' => $a],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_save'], 'permission_callback' => $a],
         ]);
-        register_rest_route($ns, '/admin/settings/test', [
-            'methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => [__CLASS__, 'admin_ok'],
-        ]);
+        register_rest_route($ns, '/admin/settings/test', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => $a]);
     }
 
     /* ---------- Account ---------- */
@@ -99,17 +102,23 @@ class GPU24_REST
     public static function me()
     {
         $user = wp_get_current_user();
-        $s    = GPU24_Cloud::settings();
+        $s = GPU24_Cloud::settings();
         return rest_ensure_response([
-            'id'            => (int) $user->ID,
-            'name'          => $user->display_name,
-            'email'         => $user->user_email,
-            'is_admin'      => current_user_can('manage_options'),
-            'balance_cents' => GPU24_Billing::balance($user->ID),
-            'images'        => GPU24_Cloud::images($s),
-            'company'       => $s['company'],
-            'support_email' => $s['support_email'],
-            'api_key_count' => count(GPU24_Auth::get_keys($user->ID)),
+            'id'                 => (int) $user->ID,
+            'name'               => $user->display_name,
+            'email'              => $user->user_email,
+            'is_admin'           => current_user_can('manage_options'),
+            'balance_kobo'       => GPU24_Billing::balance($user->ID),
+            'currency'           => 'NGN',
+            'images'             => GPU24_Cloud::images($s),
+            'company'            => $s['company'],
+            'support_email'      => $s['support_email'],
+            'whatsapp'           => $s['whatsapp'],
+            'deposit_min_kobo'   => GPU24_Deposits::min_kobo(),
+            'bank_accounts'      => GPU24_Cloud::bank_accounts($s),
+            'flutterwave'        => GPU24_Deposits::flw_enabled(),
+            'assistant'          => GPU24_Assistant::enabled(),
+            'api_key_count'      => count(GPU24_Auth::get_keys($user->ID)),
         ]);
     }
 
@@ -122,19 +131,19 @@ class GPU24_REST
         $is_admin = current_user_can('manage_options');
         $items = array_map(function ($gpu) use ($is_admin) {
             $item = [
-                'id'              => $gpu['id'],
-                'name'            => $gpu['name'],
-                'memory_gb'       => $gpu['memory_gb'],
-                'secure_cents'    => $gpu['secure_cents'],
-                'community_cents' => $gpu['community_cents'],
+                'id'             => $gpu['id'],
+                'name'           => $gpu['name'],
+                'memory_gb'      => $gpu['memory_gb'],
+                'secure_kobo'    => $gpu['secure_kobo'],
+                'community_kobo' => $gpu['community_kobo'],
             ];
             if ($is_admin) {
-                $item['raw_secure'] = $gpu['raw_secure'];
-                $item['raw_community'] = $gpu['raw_community'];
+                $item['raw_secure_usd'] = $gpu['raw_secure'];
+                $item['raw_community_usd'] = $gpu['raw_community'];
             }
             return $item;
         }, $catalog);
-        return rest_ensure_response(['gpus' => $items]);
+        return rest_ensure_response(['gpus' => $items, 'usd_ngn_rate' => $is_admin ? (float) GPU24_Cloud::settings()['usd_ngn_rate'] : null]);
     }
 
     /* ---------- Pods ---------- */
@@ -142,14 +151,12 @@ class GPU24_REST
     private static function find_pod($pod_id)
     {
         global $wpdb;
-        $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id
-        ));
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id));
         if (!$row) {
             return self::error('gpu24_not_found', 'Pod not found.', 404);
         }
         if ((int) $row->user_id !== get_current_user_id() && !current_user_can('manage_options')) {
-            return self::error('gpu24_forbidden', 'Pod not found.', 404);
+            return self::error('gpu24_not_found', 'Pod not found.', 404);
         }
         return $row;
     }
@@ -167,18 +174,18 @@ class GPU24_REST
             ];
         }
         return [
-            'id'            => $row->pod_id,
-            'name'          => $row->name,
-            'user_id'       => (int) $row->user_id,
-            'gpu_id'        => $row->gpu_id,
-            'gpu_name'      => $row->gpu_name,
-            'gpu_count'     => (int) $row->gpu_count,
-            'cloud_type'    => $row->cloud_type,
-            'rate_cents'    => (int) $row->rate_cents,
-            'status'        => $row->status,
-            'image'         => $row->image,
-            'connect'       => $connect,
-            'created_at'    => $row->created_at,
+            'id'          => $row->pod_id,
+            'name'        => $row->name,
+            'user_id'     => (int) $row->user_id,
+            'gpu_id'      => $row->gpu_id,
+            'gpu_name'    => $row->gpu_name,
+            'gpu_count'   => (int) $row->gpu_count,
+            'cloud_type'  => $row->cloud_type,
+            'rate_kobo'   => (int) $row->rate_cents,
+            'status'      => $row->status,
+            'image'       => $row->image,
+            'connect'     => $connect,
+            'created_at'  => $row->created_at,
         ];
     }
 
@@ -190,8 +197,7 @@ class GPU24_REST
             $rows = $wpdb->get_results("SELECT * FROM {$table} ORDER BY created_at DESC LIMIT 200");
         } else {
             $rows = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM {$table} WHERE user_id = %d ORDER BY created_at DESC LIMIT 200", get_current_user_id()
-            ));
+                "SELECT * FROM {$table} WHERE user_id = %d ORDER BY created_at DESC LIMIT 200", get_current_user_id()));
         }
         return rest_ensure_response(['pods' => array_map([__CLASS__, 'format_pod'], $rows)]);
     }
@@ -203,13 +209,13 @@ class GPU24_REST
             return $row;
         }
         $remote = GPU24_Cloud::client()->get_pod($row->pod_id);
-        $extra  = [];
+        $extra = [];
         if (!is_wp_error($remote)) {
             $extra = [
-                'public_ip'    => $remote['publicIp'] ?? null,
-                'port_mappings'=> $remote['portMappings'] ?? null,
-                'cost_per_hr'  => $remote['costPerHr'] ?? null,
-                'uptime_s'     => $remote['uptimeSeconds'] ?? null,
+                'public_ip'     => $remote['publicIp'] ?? null,
+                'port_mappings' => $remote['portMappings'] ?? null,
+                'cost_usd_hr'   => $remote['costPerHr'] ?? null,
+                'uptime_s'      => $remote['uptimeSeconds'] ?? null,
             ];
             $status = strtoupper((string) ($remote['desiredStatus'] ?? $row->status));
             if ($status !== $row->status) {
@@ -218,6 +224,11 @@ class GPU24_REST
                 $row->status = $status;
             }
         }
+        global $wpdb;
+        $spent = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COALESCE(SUM(-amount_cents),0) FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d AND type = 'usage' AND note = %s",
+            $row->user_id, 'Pod ' . $row->pod_id . ' runtime'));
+        $extra['spent_kobo'] = $spent;
         return rest_ensure_response(array_merge(self::format_pod($row), $extra));
     }
 
@@ -227,22 +238,29 @@ class GPU24_REST
         $s = GPU24_Cloud::settings();
 
         $gpu_id = sanitize_text_field((string) ($p['gpu_id'] ?? ''));
-        $count  = max(1, min(8, (int) ($p['gpu_count'] ?? 1)));
-        $cloud  = strtoupper((string) ($p['cloud_type'] ?? 'SECURE'));
+        $count = max(1, min(8, (int) ($p['gpu_count'] ?? 1)));
+        $cloud = strtoupper((string) ($p['cloud_type'] ?? 'SECURE'));
         if (!in_array($cloud, ['SECURE', 'COMMUNITY'], true)) {
             return self::error('gpu24_invalid', 'Choose a valid cloud type.');
         }
 
         $image = trim((string) ($p['image'] ?? ''));
-        if (!in_array($image, GPU24_Cloud::images($s), true)) {
+        if (!in_array($image, GPU24_Cloud::allowed_images($s), true)) {
             return self::error('gpu24_invalid', 'Choose an image from the list.');
+        }
+        $model = GPU24_Models::find_by_image($image);
+        if ($model && $model['consent_required'] && empty($p['consent'])) {
+            return self::error('gpu24_consent', 'Confirm the acceptable-use terms before deploying this model.', 400);
         }
 
         $name = substr(sanitize_text_field((string) ($p['name'] ?? '')) ?: 'gpu24-pod', 0, 64);
         $disk = max(20, min((int) $s['container_disk_max'], (int) ($p['container_disk'] ?? 50)));
-        $vol  = max(0, min((int) $s['volume_max'], (int) ($p['volume'] ?? 20)));
+        $vol = max(0, min((int) $s['volume_max'], (int) ($p['volume'] ?? 20)));
 
         $ports = [];
+        if ($model && empty($p['ports'])) {
+            $p['ports'] = $model['ports'];
+        }
         foreach ((array) ($p['ports'] ?? []) as $port) {
             $port = sanitize_text_field((string) $port);
             if (preg_match('#^\d{2,5}/(http|tcp)$#', $port)) {
@@ -259,18 +277,14 @@ class GPU24_REST
             return self::error('gpu24_invalid', 'That GPU is not available in this cloud right now.', 404);
         }
 
-        $rate = $gpu['sell_cents'] * $count;
-        $uid  = get_current_user_id();
+        $rate = $gpu['sell_kobo'] * $count;
+        $uid = get_current_user_id();
         if (GPU24_Billing::balance($uid) < $rate) {
-            return self::error(
-                'gpu24_insufficient_funds',
-                sprintf('Insufficient balance. One hour of this configuration costs $%0.2f. Add credit first.', $rate / 100),
-                402
-            );
+            return self::error('gpu24_insufficient_funds',
+                sprintf('Insufficient balance. One hour of this setup costs ₦%s. Add funds first.', number_format($rate / 100, 2)), 402);
         }
 
-        $client = GPU24_Cloud::client();
-        $pod = $client->create_pod([
+        $pod = GPU24_Cloud::client()->create_pod([
             'name'              => $name,
             'imageName'         => $image,
             'gpuTypeIds'        => [$gpu_id],
@@ -307,8 +321,7 @@ class GPU24_REST
             'last_billed_at' => $now,
         ]);
 
-        $row = self::find_pod((string) $pod['id']);
-        return rest_ensure_response(self::format_pod($row));
+        return rest_ensure_response(self::format_pod(self::find_pod((string) $pod['id'])));
     }
 
     public static function pods_action(WP_REST_Request $request)
@@ -318,12 +331,12 @@ class GPU24_REST
             return $row;
         }
         global $wpdb;
-        $table  = $wpdb->prefix . 'gpu24_pods';
+        $table = $wpdb->prefix . 'gpu24_pods';
         $client = GPU24_Cloud::client();
 
         if ($request['action'] === 'start') {
             if (GPU24_Billing::balance($row->user_id) < (int) $row->rate_cents) {
-                return self::error('gpu24_insufficient_funds', 'Add credit before starting this pod.', 402);
+                return self::error('gpu24_insufficient_funds', 'Add funds before starting this pod.', 402);
             }
             $res = $client->start_pod($row->pod_id);
             if (is_wp_error($res)) {
@@ -337,7 +350,6 @@ class GPU24_REST
             }
             $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null], ['id' => $row->id]);
         }
-
         return rest_ensure_response(self::format_pod(self::find_pod($row->pod_id)));
     }
 
@@ -356,14 +368,14 @@ class GPU24_REST
         return rest_ensure_response(['deleted' => true, 'id' => $row->pod_id]);
     }
 
-    /* ---------- Billing ---------- */
+    /* ---------- Ledger, analytics, deposits ---------- */
 
     private static function format_tx($r)
     {
         return [
             'id'           => (int) $r->id,
             'user_id'      => (int) $r->user_id,
-            'amount_cents' => (int) $r->amount_cents,
+            'amount_kobo'  => (int) $r->amount_cents,
             'type'         => $r->type,
             'note'         => $r->note,
             'created_at'   => $r->created_at,
@@ -374,10 +386,86 @@ class GPU24_REST
     {
         global $wpdb;
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 100",
-            get_current_user_id()
-        ));
+            "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 100", get_current_user_id()));
         return rest_ensure_response(['transactions' => array_map([__CLASS__, 'format_tx'], $rows)]);
+    }
+
+    public static function analytics_me(WP_REST_Request $request)
+    {
+        return rest_ensure_response(GPU24_Analytics::customer(get_current_user_id(), $request->get_param('range') ?: 30));
+    }
+
+    public static function analytics_admin(WP_REST_Request $request)
+    {
+        return rest_ensure_response(GPU24_Analytics::admin($request->get_param('range') ?: 30));
+    }
+
+    public static function deposits_index()
+    {
+        return rest_ensure_response(['deposits' => GPU24_Deposits::list_for(get_current_user_id())]);
+    }
+
+    public static function deposits_admin(WP_REST_Request $request)
+    {
+        $status = sanitize_key((string) $request->get_param('status'));
+        return rest_ensure_response(['deposits' => GPU24_Deposits::list_for(null, $status)]);
+    }
+
+    public static function deposit_manual(WP_REST_Request $request)
+    {
+        $p = self::body($request);
+        $naira = (float) ($p['amount_naira'] ?? 0);
+        if ($naira <= 0) {
+            return self::error('gpu24_invalid', 'Enter the amount you transferred.');
+        }
+        $sender = trim((string) ($p['sender_name'] ?? ''));
+        if ($sender === '') {
+            return self::error('gpu24_invalid', 'Enter the account name you transferred from.');
+        }
+        $row = GPU24_Deposits::create_manual(get_current_user_id(), (int) round($naira * 100),
+            (string) ($p['bank'] ?? ''), $sender, (string) ($p['reference'] ?? ''));
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $settings = GPU24_Cloud::settings();
+        return rest_ensure_response([
+            'deposit'  => GPU24_Deposits::format($row),
+            'whatsapp' => $settings['whatsapp'],
+        ]);
+    }
+
+    public static function deposit_flutterwave(WP_REST_Request $request)
+    {
+        $p = self::body($request);
+        $naira = (float) ($p['amount_naira'] ?? 0);
+        if ($naira <= 0) {
+            return self::error('gpu24_invalid', 'Enter an amount.');
+        }
+        $res = GPU24_Deposits::create_flutterwave(get_current_user_id(), (int) round($naira * 100));
+        return is_wp_error($res) ? $res : rest_ensure_response($res);
+    }
+
+    public static function deposit_verify(WP_REST_Request $request)
+    {
+        $tx_ref = sanitize_text_field((string) (self::body($request)['tx_ref'] ?? ''));
+        if ($tx_ref === '') {
+            return self::error('gpu24_invalid', 'Missing transaction reference.');
+        }
+        $row = GPU24_Deposits::verify_flutterwave($tx_ref);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        if ((int) $row['user_id'] !== get_current_user_id() && !current_user_can('manage_options')) {
+            return self::error('gpu24_not_found', 'Deposit not found.', 404);
+        }
+        return rest_ensure_response(['deposit' => $row]);
+    }
+
+    public static function deposit_decide(WP_REST_Request $request)
+    {
+        $status = $request['decision'] === 'approve' ? 'paid' : 'rejected';
+        $res = GPU24_Deposits::decide((int) $request['id'], $status, get_current_user_id());
+        return is_wp_error($res) ? $res : rest_ensure_response(['deposit' => $res]);
     }
 
     /* ---------- API keys ---------- */
@@ -392,8 +480,7 @@ class GPU24_REST
 
     public static function keys_store(WP_REST_Request $request)
     {
-        $p = self::body($request);
-        $label = trim((string) ($p['label'] ?? ''));
+        $label = trim((string) (self::body($request)['label'] ?? ''));
         if ($label === '') {
             return self::error('gpu24_invalid', 'Give the key a label.');
         }
@@ -417,18 +504,10 @@ class GPU24_REST
     {
         global $wpdb;
         $t = $wpdb->prefix . 'gpu24_transactions';
-        $counts = count_users();
-        $running = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}gpu24_pods WHERE status = 'RUNNING'");
-        $liabilities = (int) $wpdb->get_var("SELECT COALESCE(SUM(CAST(meta_value AS SIGNED)),0) FROM {$wpdb->usermeta} WHERE meta_key = 'gpu24_balance_cents'");
-        $revenue = (int) $wpdb->get_var("SELECT COALESCE(-SUM(amount_cents),0) FROM {$t} WHERE type = 'usage' AND created_at >= (UTC_TIMESTAMP() - INTERVAL 30 DAY)");
         $recent = $wpdb->get_results("SELECT * FROM {$t} ORDER BY created_at DESC LIMIT 10");
-
         return rest_ensure_response([
-            'users'             => (int) ($counts['total_users'] ?? 0),
-            'running_pods'      => $running,
-            'liability_cents'   => $liabilities,
-            'revenue_30d_cents' => $revenue,
-            'recent'            => array_map([__CLASS__, 'format_tx'], $recent),
+            'recent' => array_map([__CLASS__, 'format_tx'], $recent),
+            'pending_deposits' => GPU24_Deposits::list_for(null, 'pending', 50),
         ]);
     }
 
@@ -439,12 +518,12 @@ class GPU24_REST
         $counts = $wpdb->get_results("SELECT user_id, COUNT(*) AS n FROM {$wpdb->prefix}gpu24_pods WHERE status = 'RUNNING' GROUP BY user_id", OBJECT_K);
         $out = array_map(function ($u) use ($counts) {
             return [
-                'id'            => (int) $u->ID,
-                'name'          => $u->display_name,
-                'email'         => $u->user_email,
-                'balance_cents' => GPU24_Billing::balance($u->ID),
-                'running_pods'  => isset($counts[$u->ID]) ? (int) $counts[$u->ID]->n : 0,
-                'registered'    => $u->user_registered,
+                'id'           => (int) $u->ID,
+                'name'         => $u->display_name,
+                'email'        => $u->user_email,
+                'balance_kobo' => GPU24_Billing::balance($u->ID),
+                'running_pods' => isset($counts[$u->ID]) ? (int) $counts[$u->ID]->n : 0,
+                'registered'   => $u->user_registered,
             ];
         }, $users);
         return rest_ensure_response(['users' => $out]);
@@ -457,12 +536,12 @@ class GPU24_REST
         if (!$user) {
             return self::error('gpu24_not_found', 'User not found.', 404);
         }
-        $amount = (int) ($p['amount_cents'] ?? 0);
-        if ($amount === 0 || abs($amount) > 1000000) {
-            return self::error('gpu24_invalid', 'Enter a non-zero amount up to $10,000.');
+        $kobo = (int) round(((float) ($p['amount_naira'] ?? 0)) * 100);
+        if ($kobo === 0 || abs($kobo) > 100000000) {
+            return self::error('gpu24_invalid', 'Enter a non-zero amount up to ₦1,000,000.');
         }
-        $balance = GPU24_Billing::adjust($user->ID, $amount, 'credit', (string) ($p['note'] ?? 'Admin adjustment'));
-        return rest_ensure_response(['balance_cents' => $balance]);
+        $balance = GPU24_Billing::adjust($user->ID, $kobo, 'credit', (string) ($p['note'] ?? 'Admin adjustment'));
+        return rest_ensure_response(['balance_kobo' => $balance]);
     }
 
     public static function admin_pods()
@@ -481,11 +560,20 @@ class GPU24_REST
     {
         $s = GPU24_Cloud::settings();
         $key = (string) $s['api_key'];
+        $flw = (string) $s['flw_secret_key'];
         return rest_ensure_response([
             'api_key_masked'     => $key !== '' ? substr($key, 0, 4) . str_repeat('•', 12) . substr($key, -4) : '',
+            'flw_secret_masked'  => $flw !== '' ? substr($flw, 0, 8) . str_repeat('•', 10) : '',
+            'flw_public_key'     => (string) $s['flw_public_key'],
+            'flw_webhook_set'    => $s['flw_webhook_hash'] !== '',
+            'ai_key_masked'      => $s['anthropic_key'] !== '' ? substr($s['anthropic_key'], 0, 7) . str_repeat('•', 10) : '',
             'markup_percent'     => (float) $s['markup_percent'],
+            'usd_ngn_rate'       => (float) $s['usd_ngn_rate'],
             'images'             => (string) $s['images'],
+            'bank_accounts'      => (string) $s['bank_accounts'],
+            'deposit_min_naira'  => (int) $s['deposit_min_naira'],
             'support_email'      => (string) $s['support_email'],
+            'whatsapp'           => (string) $s['whatsapp'],
             'company'            => (string) $s['company'],
             'container_disk_max' => (int) $s['container_disk_max'],
             'volume_max'         => (int) $s['volume_max'],
@@ -496,23 +584,46 @@ class GPU24_REST
     {
         $p = self::body($request);
         $s = GPU24_Cloud::settings();
+        $clear_catalog = false;
 
-        if (isset($p['api_key']) && trim((string) $p['api_key']) !== '') {
-            $s['api_key'] = trim((string) $p['api_key']);
-            delete_transient('gpu24_catalog');
-        }
-        if (isset($p['markup_percent'])) {
-            $s['markup_percent'] = max(0, min(500, (float) $p['markup_percent']));
-            delete_transient('gpu24_catalog');
-        }
-        if (isset($p['images'])) {
-            $s['images'] = sanitize_textarea_field((string) $p['images']);
+        $text = ['company' => 'sanitize_text_field', 'whatsapp' => 'sanitize_text_field', 'flw_public_key' => 'sanitize_text_field'];
+        foreach ($text as $k => $fn) {
+            if (isset($p[$k])) {
+                $s[$k] = $fn((string) $p[$k]);
+            }
         }
         if (isset($p['support_email'])) {
             $s['support_email'] = sanitize_email((string) $p['support_email']);
         }
-        if (isset($p['company'])) {
-            $s['company'] = sanitize_text_field((string) $p['company']);
+        if (isset($p['api_key']) && trim((string) $p['api_key']) !== '') {
+            $s['api_key'] = trim((string) $p['api_key']);
+            $clear_catalog = true;
+        }
+        if (isset($p['anthropic_key']) && trim((string) $p['anthropic_key']) !== '') {
+            $s['anthropic_key'] = trim((string) $p['anthropic_key']);
+        }
+        if (isset($p['flw_secret_key']) && trim((string) $p['flw_secret_key']) !== '') {
+            $s['flw_secret_key'] = trim((string) $p['flw_secret_key']);
+        }
+        if (isset($p['flw_webhook_hash']) && trim((string) $p['flw_webhook_hash']) !== '') {
+            $s['flw_webhook_hash'] = trim((string) $p['flw_webhook_hash']);
+        }
+        if (isset($p['markup_percent'])) {
+            $s['markup_percent'] = max(0, min(500, (float) $p['markup_percent']));
+            $clear_catalog = true;
+        }
+        if (isset($p['usd_ngn_rate'])) {
+            $s['usd_ngn_rate'] = max(1, min(100000, (float) $p['usd_ngn_rate']));
+            $clear_catalog = true;
+        }
+        if (isset($p['images'])) {
+            $s['images'] = sanitize_textarea_field((string) $p['images']);
+        }
+        if (isset($p['bank_accounts'])) {
+            $s['bank_accounts'] = sanitize_textarea_field((string) $p['bank_accounts']);
+        }
+        if (isset($p['deposit_min_naira'])) {
+            $s['deposit_min_naira'] = max(100, min(10000000, (int) $p['deposit_min_naira']));
         }
         if (isset($p['container_disk_max'])) {
             $s['container_disk_max'] = max(20, min(1000, (int) $p['container_disk_max']));
@@ -522,16 +633,57 @@ class GPU24_REST
         }
 
         update_option('gpu24_settings', $s, false);
+        if ($clear_catalog) {
+            delete_transient('gpu24_catalog');
+        }
         return self::admin_settings_get();
     }
 
     public static function admin_settings_test()
     {
-        delete_transient('gpu24_catalog');
         $catalog = GPU24_Cloud::catalog(true);
         if (is_wp_error($catalog)) {
             return $catalog;
         }
         return rest_ensure_response(['ok' => true, 'gpu_types' => count($catalog)]);
+    }
+
+    /* ---------- Model Market ---------- */
+
+    public static function models_index()
+    {
+        return rest_ensure_response([
+            'models'     => GPU24_Models::all(),
+            'categories' => GPU24_Models::categories(),
+        ]);
+    }
+
+    public static function admin_models_get()
+    {
+        return rest_ensure_response([
+            'models'     => GPU24_Models::all(),
+            'categories' => GPU24_Models::categories(),
+            'json'       => wp_json_encode(GPU24_Models::all(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ]);
+    }
+
+    public static function admin_models_save(WP_REST_Request $request)
+    {
+        $items = self::body($request)['models'] ?? null;
+        if (!is_array($items)) {
+            return self::error('gpu24_invalid', 'Send a "models" array.');
+        }
+        $res = GPU24_Models::save($items);
+        return is_wp_error($res) ? $res : self::admin_models_get();
+    }
+
+    public static function assistant_chat(WP_REST_Request $request)
+    {
+        $messages = self::body($request)['messages'] ?? [];
+        if (!is_array($messages)) {
+            return self::error('gpu24_invalid', 'Send a list of messages.');
+        }
+        $res = GPU24_Assistant::chat($messages);
+        return is_wp_error($res) ? $res : rest_ensure_response($res);
     }
 }

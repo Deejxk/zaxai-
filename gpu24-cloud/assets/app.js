@@ -1,0 +1,1846 @@
+/* GPU24 Cloud console — v1.1 (vanilla JS, no build step) */
+(function () {
+  'use strict';
+
+  var C = window.GPU24 || {};
+  var root = document.getElementById('g24');
+  var view = document.getElementById('g24-view');
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var state = { mode: 'user', me: null, gpus: null, models: null, token: 0, uid: 0 };
+
+  /* ---------- Formatting ---------- */
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function naira(kobo, dec) {
+    var v = Number(kobo || 0) / 100;
+    var d = dec === 0 ? 0 : 2;
+    return '₦' + v.toLocaleString('en-NG', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function hourly(kobo) { return naira(kobo) + '/hr'; }
+  function dateStr(s, short) {
+    if (!s) return '—';
+    var iso = String(s).replace(' ', 'T') + (String(s).indexOf('Z') > -1 ? '' : 'Z');
+    var d = new Date(iso);
+    if (isNaN(d)) return s;
+    return short
+      ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+      : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function pct(a, b) { return b ? Math.round((a / b) * 100) : 0; }
+
+  /* ---------- Icons & illustrations ---------- */
+
+  var ICONS = {
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v0a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/>',
+    cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+    rocket: '<path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1z"/><path d="m12 15-3-3a22 22 0 0 1 2-4A13 13 0 0 1 22 2c0 3-.8 7.5-6 11a22 22 0 0 1-4 2z"/>',
+    server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
+    wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="16.5" cy="13.5" r="1"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m10.9 12.1 8.6-8.6M18 5l3 3M15 8l3 3"/>',
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    life: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="m4.9 4.9 4.2 4.2M14.8 14.8l4.2 4.2M14.8 9.2l4.2-4.2M4.9 19.1l4.2-4.2"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+    tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><circle cx="7" cy="7" r="1.5"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+    menu: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    shieldcheck: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+    video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4z"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+    waves: '<path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 18c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/>',
+    brain: '<path d="M9 3a3 3 0 0 0-3 3v1a3 3 0 0 0-2 5 3 3 0 0 0 2 5v1a3 3 0 0 0 6 0V3z"/><path d="M15 3a3 3 0 0 1 3 3v1a3 3 0 0 1 2 5 3 3 0 0 1-2 5v1a3 3 0 0 1-6 0"/>',
+    code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+    bank: '<path d="M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-7 10 7z"/>',
+    spark: '<path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3"/>',
+    chevron: '<path d="M9 18l6-6-6-6"/>',
+    send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
+  };
+  var CAT_ICON = { voice: 'mic', live: 'video', image: 'image', speech: 'waves', llm: 'brain', dev: 'code' };
+
+  function ico(name, cls) {
+    return '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  function heroArt() {
+    return '<svg class="g24-hero-art" viewBox="0 0 320 190" aria-hidden="true">' +
+      '<defs><linearGradient id="g24hg" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity=".55"/></linearGradient></defs>' +
+      '<path class="flow" d="M28 140 C 70 140 70 98 104 98" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path class="flow" d="M216 98 C 250 98 250 60 292 60" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<g class="float">' +
+        '<rect x="104" y="40" width="112" height="112" rx="16" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.55)" stroke-width="1.5"/>' +
+        '<rect x="116" y="56" width="88" height="18" rx="5" fill="rgba(255,255,255,.22)"/>' +
+        '<rect x="116" y="80" width="88" height="18" rx="5" fill="rgba(255,255,255,.22)"/>' +
+        '<rect x="116" y="104" width="88" height="18" rx="5" fill="rgba(255,255,255,.22)"/>' +
+        '<circle class="led" cx="190" cy="65" r="4" fill="#6ee7b7"/><circle class="led l2" cx="190" cy="89" r="4" fill="#6ee7b7"/><circle class="led l3" cx="190" cy="113" r="4" fill="#fde68a"/>' +
+        '<rect x="122" y="62" width="40" height="6" rx="3" fill="rgba(255,255,255,.7)"/><rect x="122" y="86" width="56" height="6" rx="3" fill="rgba(255,255,255,.7)"/><rect x="122" y="110" width="28" height="6" rx="3" fill="rgba(255,255,255,.7)"/>' +
+      '</g>' +
+      '<g class="float" style="animation-delay:.6s"><rect x="18" y="104" width="54" height="50" rx="12" fill="rgba(255,255,255,.18)" stroke="rgba(255,255,255,.5)"/><circle cx="45" cy="129" r="10" fill="url(#g24hg)"/></g>' +
+      '<g class="float" style="animation-delay:1.1s"><rect x="250" y="30" width="54" height="50" rx="12" fill="rgba(255,255,255,.18)" stroke="rgba(255,255,255,.5)"/><path d="M262 58h30M262 46h18" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>' +
+      '<circle class="coin" cx="290" cy="150" r="13" fill="#fbbf24"/><text class="coin c2" x="290" y="155" text-anchor="middle" font-size="15" font-weight="800" fill="#7c2d12">₦</text>' +
+      '<circle class="spark" cx="70" cy="40" r="3" fill="#fff"/><circle class="spark" style="animation-delay:1s" cx="262" cy="170" r="2.5" fill="#fff"/>' +
+      '</svg>';
+  }
+
+  function emptyArt() {
+    return '<svg class="g24-empty-art" viewBox="0 0 140 110" aria-hidden="true">' +
+      '<ellipse cx="70" cy="100" rx="46" ry="6" fill="var(--border)"/>' +
+      '<g class="bob"><rect x="34" y="26" width="72" height="56" rx="12" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>' +
+      '<path d="M48 54h44M48 66h26" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/></g>' +
+      '<path class="dash" d="M106 22 C 122 4 128 18 116 30" fill="none" stroke="var(--accent)" stroke-width="2"/>' +
+      '</svg>';
+  }
+
+  /* ---------- Charts (SVG, animated) ---------- */
+
+  var chartSeq = 0;
+  function chartBox(series) {
+    var vals = series.map(function (s) { return s.value; });
+    var max = Math.max.apply(null, vals.concat([1]));
+    return { max: max, n: series.length };
+  }
+  function axisLabels(series, W, H, P) {
+    if (!series.length) return '';
+    var first = dateStr(series[0].date + ' 00:00:00', true);
+    var last = dateStr(series[series.length - 1].date + ' 00:00:00', true);
+    return '<text class="axis" x="' + P + '" y="' + (H - 4) + '">' + esc(first) + '</text>' +
+      '<text class="axis" x="' + (W - P) + '" y="' + (H - 4) + '" text-anchor="end">' + esc(last) + '</text>';
+  }
+
+  function areaChart(series, opts) {
+    opts = opts || {};
+    var W = 600, H = 220, P = 26, id = 'g24a' + (++chartSeq);
+    var b = chartBox(series);
+    var pts = series.map(function (s, i) {
+      return [P + (W - 2 * P) * (b.n > 1 ? i / (b.n - 1) : 0), H - 22 - (H - 40) * (s.value / b.max)];
+    });
+    var d = 'M' + pts.map(function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' L');
+    var area = d + ' L' + (W - P) + ' ' + (H - 22) + ' L' + P + ' ' + (H - 22) + ' Z';
+    var grid = '';
+    for (var g = 0; g <= 3; g++) {
+      var y = 20 + (H - 42) * (g / 3);
+      grid += '<line class="grid-line" x1="' + P + '" x2="' + (W - P) + '" y1="' + y + '" y2="' + y + '"/>';
+    }
+    var last = pts[pts.length - 1] || [W - P, H - 22];
+    return '<svg class="g24-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(opts.label || 'Chart') + '">' +
+      '<defs><linearGradient id="' + id + '" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + (opts.color || 'var(--accent)') + '" stop-opacity=".32"/><stop offset="1" stop-color="' + (opts.color || 'var(--accent)') + '" stop-opacity="0"/></linearGradient></defs>' +
+      grid +
+      '<path class="g24-area" d="' + area + '" fill="url(#' + id + ')"/>' +
+      '<path class="g24-line" pathLength="1" d="' + d + '" style="stroke:' + (opts.color || 'var(--accent)') + '"/>' +
+      '<circle class="g24-dot" cx="' + last[0] + '" cy="' + last[1] + '" r="5"/>' +
+      axisLabels(series, W, H, P) + '</svg>';
+  }
+
+  function barChart(series, opts) {
+    opts = opts || {};
+    var W = 600, H = 220, P = 26;
+    var b = chartBox(series);
+    var slot = (W - 2 * P) / Math.max(1, b.n);
+    var bw = Math.max(3, slot * 0.66);
+    var bars = series.map(function (s, i) {
+      var h = (H - 42) * (s.value / b.max);
+      var x = P + slot * i + (slot - bw) / 2;
+      return '<rect class="g24-bar' + (opts.alt ? ' alt' : '') + '" x="' + x.toFixed(1) + '" y="' + (H - 22 - h).toFixed(1) +
+        '" width="' + bw.toFixed(1) + '" height="' + Math.max(0, h).toFixed(1) + '" rx="3" style="animation-delay:' + (i * 22) + 'ms"><title>' +
+        esc(dateStr(s.date + ' 00:00:00', true)) + ': ' + esc(opts.fmt ? opts.fmt(s.value) : s.value) + '</title></rect>';
+    }).join('');
+    return '<svg class="g24-chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(opts.label || 'Bar chart') + '">' +
+      '<line class="grid-line" x1="' + P + '" x2="' + (W - P) + '" y1="' + (H - 22) + '" y2="' + (H - 22) + '"/>' +
+      bars + axisLabels(series, W, H, P) + '</svg>';
+  }
+
+  var PALETTE = ['#4f46e5', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+  function donut(items) {
+    var total = items.reduce(function (s, i) { return s + i.pods; }, 0);
+    if (!total) return '<div class="g24-muted" style="padding:30px 0;text-align:center">No pods yet</div>';
+    var r = 42, circ = 2 * Math.PI * r;
+    var off = 0;
+    var segs = items.map(function (it, i) {
+      var frac = it.pods / total;
+      var seg = '<circle class="g24-donut-seg" data-pct="' + (frac * 100).toFixed(2) + '" data-off="' + (off * 100).toFixed(2) +
+        '" cx="60" cy="60" r="' + r + '" fill="none" stroke="' + PALETTE[i % PALETTE.length] + '" stroke-width="16" transform="rotate(-90 60 60)" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="' + (-off * 100).toFixed(2) + '"/>';
+      off += frac;
+      return seg;
+    }).join('');
+    var legend = items.map(function (it, i) {
+      return '<div><i style="background:' + PALETTE[i % PALETTE.length] + '"></i><span class="grow">' + esc(it.name) + '</span><b>' + it.pods + '</b></div>';
+    }).join('');
+    return '<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Pods by GPU">' + segs +
+      '<text x="60" y="58" text-anchor="middle" font-size="18" font-weight="800" fill="var(--text)">' + total + '</text>' +
+      '<text x="60" y="74" text-anchor="middle" font-size="9" fill="var(--muted)">pods</text></svg>' +
+      '<div class="g24-legend grow" style="min-width:160px">' + legend + '</div></div>';
+  }
+  function animateDonut(scope) {
+    scope.querySelectorAll('.g24-donut-seg').forEach(function (el) {
+      requestAnimationFrame(function () {
+        el.setAttribute('stroke-dasharray', el.dataset.pct + ' 100');
+      });
+    });
+  }
+
+  function animateCounts(scope) {
+    scope.querySelectorAll('[data-count]').forEach(function (el) {
+      var to = Number(el.dataset.count) || 0;
+      var kind = el.dataset.fmt || 'int';
+      var fmt = function (v) { return kind === 'naira' ? naira(v) : Math.round(v).toLocaleString('en-NG'); };
+      if (reduceMotion) { el.textContent = fmt(to); return; }
+      var t0 = null;
+      function step(ts) {
+        if (!t0) t0 = ts;
+        var p = Math.min(1, (ts - t0) / 900);
+        el.textContent = fmt(to * (1 - Math.pow(1 - p, 3)));
+        if (p < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    });
+  }
+
+  /* ---------- API ---------- */
+
+  function api(path, opts) {
+    opts = opts || {};
+    var url = C.restUrl.replace(/\/$/, '') + '/' + path.replace(/^\//, '');
+    return fetch(url, {
+      method: opts.method || 'GET',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': C.nonce },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var err = new Error(data.message || 'Request failed (' + res.status + ')');
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  /* ---------- Feedback & modal ---------- */
+
+  function toast(msg, type) {
+    var box = document.getElementById('g24-toasts');
+    var el = document.createElement('div');
+    el.className = 'g24-toast' + (type === 'err' ? ' err' : '');
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(function () { el.remove(); }, 4200);
+  }
+
+  function openModal(opts) {
+    var wrap = document.getElementById('g24-modal');
+    wrap.innerHTML =
+      '<div class="g24-modal-box' + (opts.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="g24-modal-title">' +
+      '<header><h3 id="g24-modal-title">' + esc(opts.title) + '</h3>' +
+      '<button class="g24-icon-btn" type="button" data-action="close-modal" aria-label="Close">✕</button></header>' +
+      (opts.noForm ? '<div class="g24-modal-body">' + opts.body + '</div>' +
+        '<div class="g24-modal-actions">' + (opts.actions || '<button class="g24-btn" type="button" data-action="close-modal">Done</button>') + '</div>' :
+      '<form id="g24-modal-form" novalidate><div class="g24-modal-body">' + opts.body + '</div><div class="g24-modal-err" role="alert"></div>' +
+      '<div class="g24-modal-actions"><button class="g24-btn ghost" type="button" data-action="close-modal">Cancel</button>' +
+      '<button class="g24-btn" type="submit" id="g24-modal-submit">' + esc(opts.submit || 'Save') + '</button></div></form>') +
+      '</div>';
+    wrap.hidden = false;
+    if (opts.noForm) { if (opts.after) opts.after(wrap); return; }
+    var form = document.getElementById('g24-modal-form');
+    var errEl = form.querySelector('.g24-modal-err');
+    var btn = document.getElementById('g24-modal-submit');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      errEl.textContent = '';
+      btn.disabled = true;
+      Promise.resolve(opts.onSubmit(new FormData(form), form))
+        .then(function (keepOpen) { if (keepOpen !== true) closeModal(); })
+        .catch(function (err) { errEl.textContent = err.message; })
+        .then(function () { btn.disabled = false; });
+    });
+    if (opts.after) opts.after(form);
+    var first = form.querySelector('input,select,textarea');
+    if (first) first.focus();
+  }
+  function closeModal() {
+    var wrap = document.getElementById('g24-modal');
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+  }
+
+  /* ---------- Navigation ---------- */
+
+  var USER_NAV = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
+    { id: 'market', label: 'Model Market', icon: 'store' },
+    { id: 'assistant', label: 'AI Assistant', icon: 'spark' },
+    { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' },
+    { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
+    { id: 'pods', label: 'My Pods', icon: 'server' },
+    { id: 'analytics', label: 'Analytics', icon: 'chart' },
+    { id: 'billing', label: 'Wallet & Deposits', icon: 'wallet' },
+    { id: 'api-keys', label: 'API Keys', icon: 'key' },
+    { id: 'docs', label: 'API Docs', icon: 'book' },
+    { id: 'support', label: 'Support', icon: 'life' },
+    { id: 'settings', label: 'Settings', icon: 'gear' },
+  ];
+  var USER_TABS = [
+    { id: 'dashboard', label: 'Home', icon: 'grid' },
+    { id: 'market', label: 'Market', icon: 'store' },
+    { id: 'assistant', label: 'Assistant', icon: 'spark' },
+    { id: 'pods', label: 'Pods', icon: 'server' },
+    { id: 'more', label: 'More', icon: 'menu' },
+  ];
+  var ADMIN_NAV = [
+    { id: 'admin', label: 'Overview', icon: 'shield' },
+    { id: 'admin/analytics', label: 'Analytics', icon: 'chart' },
+    { id: 'admin/deposits', label: 'Deposits', icon: 'inbox', badge: true },
+    { id: 'admin/users', label: 'Users', icon: 'users' },
+    { id: 'admin/pods', label: 'All pods', icon: 'server' },
+    { id: 'admin/transactions', label: 'Transactions', icon: 'list' },
+    { id: 'admin/models', label: 'Model Market', icon: 'store' },
+    { id: 'admin/pricing', label: 'Pricing', icon: 'tag' },
+    { id: 'admin/settings', label: 'Settings', icon: 'gear' },
+  ];
+  var ADMIN_TABS = [
+    { id: 'admin', label: 'Overview', icon: 'shield' },
+    { id: 'admin/deposits', label: 'Deposits', icon: 'inbox', badge: true },
+    { id: 'admin/users', label: 'Users', icon: 'users' },
+    { id: 'admin/models', label: 'Models', icon: 'store' },
+    { id: 'admin/settings', label: 'Settings', icon: 'gear' },
+  ];
+
+  var TITLES = {
+    dashboard: ['Dashboard', 'Your GPU usage and spending at a glance'],
+    market: ['Model Market', 'Free, open-source AI models ready to deploy'],
+    assistant: ['AI Assistant', 'Describe what you need, by text or voice'],
+    catalog: ['GPU Catalog', 'Live GPU availability and hourly pricing in naira'],
+    deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
+    pods: ['My Pods', 'Start, stop and connect to your pods'],
+    analytics: ['Analytics', 'Spending, deposits and usage over time'],
+    billing: ['Wallet & Deposits', 'Fund your account by card, transfer or bank'],
+    'api-keys': ['API Keys', 'Control GPUs from your own code'],
+    docs: ['API Docs', 'Endpoints, authentication and examples'],
+    support: ['Support', 'Help centre and contact'],
+    settings: ['Settings', 'Your account'],
+    more: ['More', 'Everything else in your console'],
+    admin: ['Admin overview', 'Platform health, revenue and pending deposits'],
+    'admin/analytics': ['Platform analytics', 'Revenue, deposits and signups'],
+    'admin/deposits': ['Deposits', 'Approve manual bank transfers and review payments'],
+    'admin/users': ['Users', 'Accounts and wallet balances'],
+    'admin/pods': ['All pods', 'Every pod on the platform'],
+    'admin/transactions': ['Transactions', 'Ledger of every credit and charge'],
+    'admin/models': ['Model Market', 'Manage the free models customers can deploy'],
+    'admin/pricing': ['Pricing', 'RunPod cost versus the naira price customers pay'],
+    'admin/settings': ['Platform settings', 'Payments, RunPod, bank accounts and limits'],
+  };
+
+  function defaultRoute(mode) {
+    if (mode === 'admin') return 'admin';
+    return C.loggedIn ? 'dashboard' : 'market';
+  }
+  function isAdminRoute(r) { return r === 'admin' || r.indexOf('admin/') === 0; }
+  function currentRoute() {
+    return (location.hash || '').replace(/^#\/?/, '').split('?')[0].replace(/\/$/, '');
+  }
+  function currentQuery(name) {
+    var q = (location.hash || '').split('?')[1] || '';
+    var m = new RegExp('(?:^|&)' + name + '=([^&]*)').exec(q);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function go(route) { location.hash = '#/' + route; }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('g24_theme', theme); } catch (e) {}
+    var btn = document.getElementById('g24-theme');
+    var next = theme === 'dark' ? 'light' : 'dark';
+    btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+    btn.title = 'Switch to ' + next + ' mode';
+  }
+  function toggleTheme() {
+    setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  }
+  function toggleMode() {
+    state.mode = state.mode === 'admin' ? 'user' : 'admin';
+    go(defaultRoute(state.mode));
+  }
+
+  function pendingBadge() {
+    if (!state.pending) return '';
+    return '<span class="g24-badge" aria-label="' + state.pending + ' pending">' + state.pending + '</span>';
+  }
+
+  function renderChrome(route) {
+    root.setAttribute('data-mode', state.mode);
+
+    var nav = document.getElementById('g24-nav');
+    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' }]);
+    nav.innerHTML = items.map(function (it) {
+      var active = route === it.id || (it.id === 'pods' && route.indexOf('pods/') === 0);
+      var badge = it.badge && state.pending ? pendingBadge() : '';
+      return '<a href="#/' + it.id + '"' + (active ? ' aria-current="page"' : '') + '>' + ico(it.icon) + '<span class="grow">' + esc(it.label) + '</span>' + badge + '</a>';
+    }).join('');
+
+    var tabs = state.mode === 'admin' ? ADMIN_TABS : (C.loggedIn ? USER_TABS : [{ id: 'market', label: 'Market', icon: 'store' }, { id: 'catalog', label: 'GPUs', icon: 'cpu' }]);
+    document.getElementById('g24-tabbar').innerHTML = tabs.map(function (t) {
+      var active = route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0);
+      var badge = t.badge && state.pending ? '<span class="g24-badge">' + state.pending + '</span>' : '';
+      return '<a class="g24-tab" href="#/' + t.id + '"' + (active ? ' aria-current="page"' : '') + '><span class="pill-ico">' + ico(t.icon) + badge + '</span><span>' + esc(t.label) + '</span></a>';
+    }).join('');
+
+    var title = TITLES[route] || (route.indexOf('pods/') === 0 ? ['Pod details', 'Connection, status and billing'] : ['Console', '']);
+    document.getElementById('g24-title').textContent = title[0];
+    document.getElementById('g24-sub').textContent = title[1];
+    document.title = title[0] + ' · ' + (C.company || 'GPU24') + ' Cloud';
+
+    var sw = document.getElementById('g24-switch');
+    if (C.isAdmin) {
+      sw.hidden = false;
+      var label = state.mode === 'admin' ? 'User panel' : 'Admin panel';
+      document.getElementById('g24-switch-label').textContent = label;
+      sw.setAttribute('aria-label', 'Switch to ' + label.toLowerCase());
+      sw.title = 'Switch to ' + label.toLowerCase();
+    } else {
+      sw.hidden = true;
+    }
+
+    var userBox = document.getElementById('g24-user');
+    if (C.loggedIn && C.user) {
+      userBox.innerHTML = '<button class="g24-avatar" type="button" data-action="user-menu" aria-haspopup="true" aria-label="Account menu">' +
+        esc((C.user.name || '?').charAt(0).toUpperCase()) + '</button>';
+    } else {
+      userBox.innerHTML = '<a class="g24-btn sm ghost" href="' + esc(C.loginUrl) + '">Sign in</a> <a class="g24-btn sm" href="' + esc(C.registerUrl) + '">Create account</a>';
+    }
+
+    var foot = document.getElementById('g24-side-foot');
+    if (C.loggedIn && state.me) {
+      foot.innerHTML = 'Wallet balance<br><b>' + naira(state.me.balance_kobo) + '</b><br><span>Support: ' + esc(C.supportEmail || '') + '</span>';
+    } else {
+      foot.innerHTML = 'Pay as you go in naira. Hourly billing, no commitments.';
+    }
+  }
+
+  /* ---------- Shared view helpers ---------- */
+
+  function pageHead(title, sub, actions) {
+    return '<div class="g24-page-head"><div><h2>' + esc(title) + '</h2>' + (sub ? '<p>' + esc(sub) + '</p>' : '') +
+      '</div><div class="g24-actions">' + (actions || '') + '</div></div>';
+  }
+  function emptyState(title, text, action) {
+    return '<div class="g24-empty">' + emptyArt() + '<b>' + esc(title) + '</b><div>' + esc(text) + '</div>' +
+      (action ? '<div style="margin-top:14px">' + action + '</div>' : '') + '</div>';
+  }
+  function skeleton(n) {
+    var s = '';
+    for (var i = 0; i < (n || 4); i++) s += '<div class="g24-skel" style="height:' + (70 + (i % 3) * 18) + 'px"></div>';
+    return '<div class="g24-enter"><div class="g24-skel-grid" style="margin-bottom:14px">' + s.slice(0, 0) +
+      '<div class="g24-skel" style="height:110px"></div><div class="g24-skel" style="height:110px"></div><div class="g24-skel" style="height:110px"></div></div>' +
+      '<div class="g24-skel" style="height:260px"></div></div>';
+  }
+
+  function statusPill(status) {
+    var s = String(status || '').toUpperCase();
+    if (s === 'RUNNING') return '<span class="g24-pill ok">Running</span>';
+    if (s === 'PENDING') return '<span class="g24-pill warn">Starting</span>';
+    if (s === 'STOPPED_LOW_BALANCE') return '<span class="g24-pill danger">Stopped · low balance</span>';
+    if (s === 'TERMINATED') return '<span class="g24-pill danger">Terminated</span>';
+    if (s === 'EXITED') return '<span class="g24-pill">Stopped</span>';
+    return '<span class="g24-pill">' + esc(s || 'Unknown') + '</span>';
+  }
+  function depositPill(status) {
+    var map = { paid: 'Credited', pending: 'Awaiting confirmation', rejected: 'Rejected', failed: 'Failed' };
+    return '<span class="g24-pill ' + esc(status) + '">' + esc(map[status] || status) + '</span>';
+  }
+  function txLabel(type) {
+    return { usage: 'GPU usage', credit: 'Admin credit', deposit: 'Deposit', refund: 'Refund' }[type] || type;
+  }
+
+  function txRows(list) {
+    if (!list.length) return emptyState('No transactions yet', 'Deposits and usage will appear here.');
+    return '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Date</th><th>Type</th><th>Note</th><th style="text-align:right">Amount</th></tr></thead><tbody>' +
+      list.map(function (t) {
+        var pos = t.amount_kobo >= 0;
+        return '<tr><td>' + esc(dateStr(t.created_at)) + '</td><td>' + esc(txLabel(t.type)) + '</td><td class="g24-muted">' + esc(t.note) +
+          '</td><td style="text-align:right;font-weight:700;color:' + (pos ? 'var(--ok)' : 'var(--text)') + '">' + (pos ? '+' : '−') + naira(Math.abs(t.amount_kobo)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function lowBalanceBanner() {
+    if (!state.me || state.me.balance_kobo >= 50000) return '';
+    return '<div class="g24-banner"><span style="color:var(--text)">Your wallet is running low. Top up so your pods keep running.</span>' +
+      '<a class="g24-btn sm" style="margin-left:auto" href="#/billing">Add funds</a></div>';
+  }
+
+  function podRow(p) {
+    return '<div class="g24-row"><div class="grow"><a href="#/pods/' + esc(p.id) + '" class="g24-link"><strong>' + esc(p.name) + '</strong></a>' +
+      '<div class="g24-muted">' + p.gpu_count + '× ' + esc(p.gpu_name || p.gpu_id) + ' · ' + esc(p.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + ' · ' + hourly(p.rate_kobo) + '</div></div>' +
+      statusPill(p.status) + '</div>';
+  }
+
+  function podButtons(p) {
+    var st = String(p.status).toUpperCase();
+    var out = '';
+    if (st === 'RUNNING' || st === 'PENDING') {
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" aria-label="Stop pod">' + ico('stop') + 'Stop</button>';
+    } else if (st !== 'TERMINATED') {
+      out += '<button class="g24-btn sm" type="button" data-action="pod-start" data-id="' + esc(p.id) + '" aria-label="Start pod">' + ico('play') + 'Start</button>';
+    }
+    if (st !== 'TERMINATED') {
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-terminate" data-id="' + esc(p.id) + '" aria-label="Terminate pod">' + ico('trash') + '</button>';
+    }
+    return out;
+  }
+
+  /* ---------- Views: customer ---------- */
+
+  async function viewDashboard() {
+    var results = await Promise.all([api('pods'), api('analytics?range=30'), api('deposits')]);
+    var pods = results[0].pods || [];
+    var an = results[1];
+    var running = pods.filter(function (p) { return p.status === 'RUNNING'; });
+    var burn = running.reduce(function (s, p) { return s + p.rate_kobo; }, 0);
+    var hoursLeft = burn > 0 ? Math.floor(state.me.balance_kobo / burn) : null;
+    var spent30 = an.totals.spent_kobo;
+
+    return '<div class="g24-enter">' +
+      '<section class="g24-hero"><div>' +
+        '<p style="opacity:.85;font-weight:600">Welcome back, ' + esc(C.user ? C.user.name : '') + '</p>' +
+        '<h2>Your GPU wallet</h2>' +
+        '<div class="g24-hero-bal" data-count="' + state.me.balance_kobo + '" data-fmt="naira">' + naira(state.me.balance_kobo) + '</div>' +
+        '<p>' + (hoursLeft !== null ? 'About ' + hoursLeft + ' hours left at your current burn rate.' : 'No pods running. Deploy a model or a GPU to start.') + '</p>' +
+        '<div class="g24-actions" style="margin-top:16px"><a class="g24-btn" href="#/billing">' + ico('wallet') + 'Add funds</a>' +
+        '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Browse models</a></div>' +
+      '</div>' + heroArt() + '</section>' +
+      lowBalanceBanner() +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' +
+        statCard('Running pods', running.length, 'int', 'of ' + pods.length + ' total', 'server') +
+        statCard('Spent (30 days)', spent30, 'naira', 'GPU usage', 'chart') +
+        statCard('Deposited (30 days)', an.totals.deposited_kobo, 'naira', 'Credited to wallet', 'wallet') +
+        statCard('Est. monthly cost', burn * 730, 'naira', 'At current usage', 'rocket') +
+      '</div>' +
+      '<div class="g24-grid two">' +
+        '<div class="g24-card"><h3>Spending · last 30 days</h3>' + areaChart(an.spend, { label: 'Daily spend in naira' }) + '</div>' +
+        '<div class="g24-card"><h3>Pods by GPU</h3>' + donut(an.by_gpu) + '</div>' +
+      '</div>' +
+      '<div class="g24-grid two" style="margin-top:14px">' +
+        '<div class="g24-card"><h3>Recent pods <a href="#/pods" class="g24-muted" style="font-weight:500">View all</a></h3>' +
+          (pods.length ? '<div class="g24-list">' + pods.slice(0, 5).map(podRow).join('') + '</div>' :
+            emptyState('No pods yet', 'Deploy a model from the market in one click.', '<a class="g24-btn" href="#/market">Open Model Market</a>')) + '</div>' +
+        '<div class="g24-card lift"><h3>Free models, ready to run</h3>' +
+          '<p class="g24-muted" style="margin-bottom:14px">Voice changers, live face swap, image generation, speech-to-text and more. No licence fees: you only pay for GPU time.</p>' +
+          '<div class="g24-chips">' + ['Voice changer', 'Live face swap', 'ComfyUI', 'Whisper', 'Ollama'].map(function (c) { return '<span class="g24-chip">' + esc(c) + '</span>'; }).join('') + '</div>' +
+          '<a class="g24-btn" style="margin-top:16px" href="#/market">Explore the market</a></div>' +
+      '</div></div>';
+  }
+
+  function statCard(label, value, fmt, sub, icon) {
+    return '<div class="g24-card g24-stat lift"><div class="g24-stat-ico">' + ico(icon) + '</div><span>' + esc(label) + '</span>' +
+      '<b data-count="' + value + '" data-fmt="' + fmt + '">' + (fmt === 'naira' ? naira(value) : value) + '</b><small>' + esc(sub) + '</small></div>';
+  }
+
+  async function ensureGpus() {
+    if (!state.gpus) {
+      var data = await api('gpus');
+      state.gpus = data.gpus || [];
+    }
+    return state.gpus;
+  }
+  async function ensureModels() {
+    if (!state.models) {
+      var data = await api('models');
+      state.models = data;
+    }
+    return state.models;
+  }
+
+  /* Model Market */
+  var modelFilter = { cat: 'all', q: '' };
+
+  function modelCard(m, cats) {
+    var ready = !!m.image;
+    var icon = CAT_ICON[m.category] || 'code';
+    return '<article class="g24-card g24-model lift" data-model="' + esc(m.id) + '">' +
+      '<div class="g24-model-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
+      '<div class="g24-model-badges"><span class="g24-free">Free</span>' + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div></div>' +
+      '<h3>' + esc(m.name) + '</h3>' +
+      '<div class="g24-muted g24-cat">' + esc(cats[m.category] || m.category) + ' · ' + esc(m.license || 'Open source') + '</div>' +
+      '<p class="g24-summary">' + esc(m.summary) + '</p>' +
+      '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
+      '<div class="g24-model-meta"><span>' + ico('cpu') + ' Min ' + m.min_vram_gb + ' GB VRAM</span>' +
+      '<span>' + ico('server') + ' ' + esc((m.ports[0] || '').split('/')[0] || '—') + ' port</span></div>' +
+      '<div class="g24-model-foot">' +
+        (ready ? '<span class="g24-pill ok">Ready to deploy</span>' : '<span class="g24-pill warn">Setup needed</span>') +
+        '<div class="g24-actions">' +
+          (m.source ? '<a class="g24-btn ghost sm" href="' + esc(m.source) + '" target="_blank" rel="noopener">' + ico('external') + 'Source</a>' : '') +
+          '<button class="g24-btn sm" type="button" data-action="deploy-model" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled title="Admin has not added the Docker image yet"') + '>' + ico('rocket') + 'Deploy</button>' +
+        '</div></div>' +
+    '</article>';
+  }
+
+  function marketGrid(models, cats) {
+    if (!models.length) return emptyState('No models match', 'Try another category or search term.');
+    return '<div class="g24-grid cards g24-models" id="g24-model-grid">' + models.map(function (m) { return modelCard(m, cats); }).join('') + '</div>';
+  }
+
+  async function viewMarket() {
+    var data = await ensureModels();
+    var models = data.models || [];
+    var cats = data.categories || {};
+    var featured = models.filter(function (m) { return m.featured; });
+    var chips = [['all', 'All models']].concat(Object.keys(cats).map(function (k) { return [k, cats[k]]; }));
+
+    return '<div class="g24-enter">' +
+      '<section class="g24-market-hero">' +
+        '<div><span class="g24-eyebrow">' + ico('spark') + ' Model Market</span>' +
+        '<h2>Deploy free AI models in one click</h2>' +
+        '<p>Curated open-source models for voice, live video, image, speech and language. Each one launches on a GPU you choose. You only pay for GPU time.</p>' +
+        '<div class="g24-market-stats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span>' +
+        '<span><b>No</b> licence fees</span><span><b>1-click</b> deploy</span></div></div>' +
+        '<div class="g24-market-art">' + heroArt() + '</div>' +
+      '</section>' +
+      '<div class="g24-toolbar">' +
+        '<div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="g24-model-search" placeholder="Search models, tags or uses" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
+        '<div class="g24-cats" role="group" aria-label="Filter by category">' +
+          chips.map(function (c) {
+            return '<button type="button" class="g24-cat-btn" data-action="cat" data-cat="' + esc(c[0]) + '" aria-pressed="' + (modelFilter.cat === c[0]) + '">' + esc(c[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
+      (modelFilter.cat === 'all' && !modelFilter.q && featured.length ? '<h3 class="g24-section">Featured</h3><div class="g24-grid cards">' + featured.map(function (m) { return modelCard(m, cats); }).join('') + '</div><h3 class="g24-section">All models</h3>' : '') +
+      '<div id="g24-model-list">' + marketGrid(filterModels(models), cats) + '</div>' +
+      '<div class="g24-policy">' + ico('shieldcheck') + '<div><b>Responsible use.</b> Models marked "Consent required" (face swap, voice cloning, lip sync) may only be used with the consent of everyone whose face or voice is involved. Label synthetic media and follow local law. Misuse leads to suspension.</div></div>' +
+    '</div>';
+  }
+
+  function filterModels(models) {
+    var q = modelFilter.q.toLowerCase();
+    return models.filter(function (m) {
+      if (modelFilter.cat !== 'all' && m.category !== modelFilter.cat) return false;
+      if (!q) return true;
+      return (m.name + ' ' + m.summary + ' ' + m.tags.join(' ')).toLowerCase().indexOf(q) > -1;
+    });
+  }
+
+  function refreshMarket() {
+    if (!state.models) return;
+    var list = document.getElementById('g24-model-list');
+    if (list) {
+      list.innerHTML = marketGrid(filterModels(state.models.models), state.models.categories);
+    }
+    document.querySelectorAll('.g24-cat-btn').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.cat === modelFilter.cat));
+    });
+  }
+
+  function openDeployModel(id) {
+    var m = (state.models && state.models.models || []).find(function (x) { return x.id === id; });
+    if (!m) return toast('Model not found', 'err');
+    ensureGpus().then(function (gpus) {
+      var opts = gpus.map(function (g) {
+        var fits = g.memory_gb >= m.min_vram_gb;
+        return '<option value="' + esc(g.id) + '" data-secure="' + (g.secure_kobo || 0) + '" data-community="' + (g.community_kobo || 0) + '">' +
+          esc(g.name) + ' · ' + g.memory_gb + ' GB' + (fits ? '' : ' (below recommended)') + '</option>';
+      }).join('');
+      openModal({
+        title: 'Deploy ' + m.name,
+        wide: true,
+        submit: 'Deploy model',
+        body:
+          '<div class="g24-deploy-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(m.summary) + '</div></div></div>' +
+          '<div class="g24-form-grid">' +
+            '<div class="g24-field"><label for="dm-gpu">GPU</label><select class="g24-select" id="dm-gpu" name="gpu_id">' + opts + '</select></div>' +
+            '<div class="g24-field"><label for="dm-count">GPUs</label><input class="g24-input" id="dm-count" name="gpu_count" type="number" min="1" max="8" value="1"></div>' +
+          '</div>' +
+          '<div class="g24-form-grid">' +
+            '<div class="g24-field"><label for="dm-name">Pod name</label><input class="g24-input" id="dm-name" name="name" maxlength="64" value="' + esc(m.id) + '"></div>' +
+            '<div class="g24-field"><span class="g24-label">Cloud</span><div class="g24-seg-row">' +
+              '<label><input type="radio" name="cloud_type" value="SECURE" checked> Secure</label>' +
+              '<label><input type="radio" name="cloud_type" value="COMMUNITY"> Community</label></div></div>' +
+          '</div>' +
+          '<div class="g24-estimate-inline"><span>Hourly rate</span><b id="dm-rate">—</b><span>Covered for</span><b id="dm-hours">—</b></div>' +
+          (m.consent_required ? '<label class="g24-consent"><input type="checkbox" name="consent" required> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
+          '<p class="g24-hint">Ports opened: ' + esc(m.ports.join(', ')) + '. Billing starts when the pod is running.</p>',
+        after: function (form) {
+          var update = function () {
+            var sel = form.gpu_id;
+            var opt = sel.options[sel.selectedIndex];
+            var cloud = form.querySelector('input[name="cloud_type"]:checked').value;
+            var unit = Number(cloud === 'COMMUNITY' ? opt.dataset.community : opt.dataset.secure);
+            var count = Math.max(1, Math.min(8, parseInt(form.gpu_count.value, 10) || 1));
+            var rate = unit * count;
+            document.getElementById('dm-rate').textContent = rate ? hourly(rate) : 'Unavailable for this cloud';
+            document.getElementById('dm-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
+            var btn = document.getElementById('g24-modal-submit');
+            if (btn) btn.disabled = !rate || state.me.balance_kobo < rate;
+          };
+          form.addEventListener('change', update);
+          form.addEventListener('input', update);
+          update();
+        },
+        onSubmit: function (fd) {
+          if (m.consent_required && !fd.get('consent')) throw new Error('Please confirm the consent and acceptable-use terms.');
+          var body = {
+            gpu_id: fd.get('gpu_id'),
+            gpu_count: parseInt(fd.get('gpu_count'), 10) || 1,
+            cloud_type: fd.get('cloud_type'),
+            image: m.image,
+            name: (fd.get('name') || m.id).trim(),
+            ports: m.ports,
+            consent: !!fd.get('consent'),
+          };
+          return api('pods', { method: 'POST', body: body }).then(function (pod) {
+            toast(m.name + ' is launching');
+            state.me = null;
+            go('pods/' + pod.id);
+          });
+        },
+      });
+    });
+  }
+
+  /* Catalogue, deploy, pods */
+
+  async function viewCatalog() {
+    var gpus = await ensureGpus();
+    var body = gpus.length
+      ? '<div class="g24-grid cards">' + gpus.map(function (g) {
+          var cta = C.loggedIn ? '<a class="g24-btn" href="#/deploy?gpu=' + encodeURIComponent(g.id) + '">Deploy</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>';
+          return '<div class="g24-card lift g24-gpu-card"><div class="g24-row" style="padding:0;border:0"><div class="grow"><h3 style="margin:0">' + esc(g.name) + '</h3><div class="g24-muted">' + g.memory_gb + ' GB VRAM</div></div><span class="g24-chip">GPU</span></div>' +
+            '<div class="g24-price-grid"><div><span class="g24-muted">Secure cloud</span><b>' + (g.secure_kobo ? hourly(g.secure_kobo) : '—') + '</b></div>' +
+            '<div><span class="g24-muted">Community</span><b>' + (g.community_kobo ? hourly(g.community_kobo) : '—') + '</b></div></div>' + cta + '</div>';
+        }).join('') + '</div>'
+      : emptyState('Catalogue unavailable', 'GPU pricing could not be loaded. Please try again shortly.');
+    return '<div class="g24-enter">' + pageHead('GPU Catalog', 'Hourly prices per GPU, in naira, including platform fees.') + body + '</div>';
+  }
+
+  async function viewDeploy() {
+    if (!C.loggedIn) return emptyState('Sign in to deploy', 'Create an account or sign in to launch a GPU pod.', '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in</a>');
+    var gpus = await ensureGpus();
+    var preset = currentQuery('gpu');
+    var gpuOptions = gpus.map(function (g) {
+      return '<option value="' + esc(g.id) + '"' + (g.id === preset ? ' selected' : '') + '>' + esc(g.name) + ' · ' + g.memory_gb + ' GB</option>';
+    }).join('');
+    var imageOptions = state.me.images.map(function (i) { return '<option value="' + esc(i) + '">' + esc(i) + '</option>'; }).join('');
+    return '<div class="g24-enter">' + pageHead('Deploy GPU', 'Choose hardware, a template and ports. Billing starts when the pod is running.') +
+      '<form id="g24-deploy" class="g24-grid two" novalidate><div class="g24-card">' +
+        '<div class="g24-field"><label for="d-gpu">GPU type</label><select class="g24-select" id="d-gpu" name="gpu_id">' + gpuOptions + '</select></div>' +
+        '<div class="g24-form-grid"><div class="g24-field"><label for="d-count">GPUs</label><input class="g24-input" id="d-count" name="gpu_count" type="number" min="1" max="8" value="1"></div>' +
+        '<div class="g24-field"><label for="d-name">Pod name</label><input class="g24-input" id="d-name" name="name" maxlength="64" value="my-gpu-pod"></div></div>' +
+        '<div class="g24-field"><span class="g24-label">Cloud type</span><div class="g24-choice">' +
+          '<label><input type="radio" name="cloud_type" value="SECURE" checked><b>Secure cloud</b><span class="g24-muted">Data-centre grade, higher uptime</span></label>' +
+          '<label><input type="radio" name="cloud_type" value="COMMUNITY"><b>Community</b><span class="g24-muted">Lower price, community hosts</span></label></div></div>' +
+        '<div class="g24-field"><label for="d-image">Template</label><select class="g24-select" id="d-image" name="image">' + imageOptions + '</select></div>' +
+        '<div class="g24-form-grid"><div class="g24-field"><label for="d-disk">Container disk (GB)</label><input class="g24-input" id="d-disk" name="container_disk" type="number" min="20" value="50"></div>' +
+        '<div class="g24-field"><label for="d-vol">Persistent volume (GB)</label><input class="g24-input" id="d-vol" name="volume" type="number" min="0" value="20"></div></div>' +
+        '<div class="g24-field"><span class="g24-label">Exposed ports</span><div class="g24-choice">' +
+          [['8888/http', 'Jupyter'], ['22/tcp', 'SSH'], ['7860/http', 'Gradio'], ['8188/http', 'ComfyUI']].map(function (p) {
+            return '<label><input type="checkbox" name="ports" value="' + p[0] + '"' + (p[0] === '8888/http' ? ' checked' : '') + '><b>' + p[1] + '</b><span class="g24-muted">' + p[0] + '</span></label>';
+          }).join('') + '</div></div>' +
+      '</div><div class="g24-card g24-estimate"><h3>Estimate</h3>' +
+        '<dl><dt>Hourly rate</dt><dd id="e-rate">—</dd><dt>Wallet balance</dt><dd>' + naira(state.me.balance_kobo) + '</dd><dt>Covered for</dt><dd id="e-hours">—</dd></dl>' +
+        '<p class="g24-muted" style="margin-bottom:14px">Charged every 5 minutes while the pod runs. Stopped pods are not billed.</p>' +
+        '<button class="g24-btn" type="submit" id="d-submit" style="width:100%">Deploy pod</button><div class="g24-modal-err" id="d-err" role="alert"></div>' +
+      '</div></form></div>';
+  }
+
+  function updateEstimate() {
+    var form = document.getElementById('g24-deploy');
+    if (!form) return;
+    var gpu = (state.gpus || []).find(function (g) { return g.id === form.gpu_id.value; });
+    var cloud = form.querySelector('input[name="cloud_type"]:checked').value;
+    var count = Math.max(1, Math.min(8, parseInt(form.gpu_count.value, 10) || 1));
+    var unit = gpu ? (cloud === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo) : null;
+    var rate = unit ? unit * count : null;
+    document.getElementById('e-rate').textContent = rate ? hourly(rate) : 'Unavailable for this cloud';
+    document.getElementById('e-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
+    document.getElementById('d-submit').disabled = !rate || state.me.balance_kobo < rate;
+  }
+
+  async function viewPods() {
+    var data = await api('pods');
+    var pods = data.pods || [];
+    var body = pods.length
+      ? '<div class="g24-card"><div class="g24-list">' + pods.map(function (p) {
+          return '<div class="g24-row"><div class="grow"><a href="#/pods/' + esc(p.id) + '" class="g24-link"><strong>' + esc(p.name) + '</strong></a>' +
+            '<div class="g24-muted">' + p.gpu_count + '× ' + esc(p.gpu_name || p.gpu_id) + ' · ' + hourly(p.rate_kobo) + ' · ' + esc(dateStr(p.created_at, true)) + '</div></div>' +
+            statusPill(p.status) + '<div class="g24-actions">' + podButtons(p) + '</div></div>';
+        }).join('') + '</div></div>'
+      : emptyState('No pods yet', 'Deploy a model or a GPU to see it here.', '<a class="g24-btn" href="#/market">Open Model Market</a>');
+    return '<div class="g24-enter">' + pageHead('My Pods', 'Start, stop and connect to your pods.', '<a class="g24-btn" href="#/market">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
+  }
+
+  async function viewPod(id) {
+    var p = await api('pods/' + encodeURIComponent(id));
+    var connect = (p.connect || []).map(function (c) {
+      if (c.url) return '<div class="g24-row"><div class="grow"><strong>Port ' + c.port + ' · web</strong><div class="g24-muted">' + esc(c.url) + '</div></div><a class="g24-btn ghost sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open</a></div>';
+      return '<div class="g24-row"><div class="grow"><strong>Port ' + c.port + ' · TCP</strong><div class="g24-muted">Connection details are in the RunPod console</div></div></div>';
+    }).join('') || '<div class="g24-muted">No ports exposed.</div>';
+    return '<div class="g24-enter">' + pageHead(p.name, p.gpu_count + '× ' + (p.gpu_name || p.gpu_id) + ' · ' + (p.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure'), '<div class="g24-actions">' + podButtons(p) + '</div>') +
+      '<div class="g24-grid two"><div class="g24-card"><h3>Connect</h3>' + connect + '</div>' +
+      '<div class="g24-card"><h3>Details</h3><div class="g24-list">' +
+        '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Rate</div><b>' + hourly(p.rate_kobo) + '</b></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Image</div><span style="text-align:right;word-break:break-all" class="g24-muted">' + esc(p.image) + '</span></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
+      '</div></div></div></div>';
+  }
+
+  /* Analytics (customer) */
+  var userRange = 30;
+  async function viewAnalytics() {
+    var an = await api('analytics?range=' + userRange);
+    return '<div class="g24-enter">' + pageHead('Analytics', 'Your spending, deposits and GPU usage.',
+        rangeSeg(userRange, 'user')) +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' +
+        statCard('Total spent', an.totals.spent_kobo, 'naira', 'Last ' + userRange + ' days', 'chart') +
+        statCard('Total deposited', an.totals.deposited_kobo, 'naira', 'Last ' + userRange + ' days', 'wallet') +
+        statCard('Running pods', an.totals.running_pods, 'int', 'Right now', 'server') +
+      '</div>' +
+      '<div class="g24-grid two">' +
+        '<div class="g24-card"><h3>Daily spend</h3>' + areaChart(an.spend, { label: 'Daily spend in naira' }) + '</div>' +
+        '<div class="g24-card"><h3>Pods by GPU</h3>' + donut(an.by_gpu) + '</div>' +
+      '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><h3>Daily deposits</h3>' + barChart(an.deposits, { label: 'Daily deposits', alt: true, fmt: naira }) + '</div></div>';
+  }
+
+  function rangeSeg(current, scope) {
+    return '<div class="g24-seg" role="group" aria-label="Date range">' + [7, 30, 90].map(function (r) {
+      return '<button type="button" data-action="range" data-range="' + r + '" data-scope="' + scope + '" aria-pressed="' + (current === r) + '">' + r + 'd</button>';
+    }).join('') + '</div>';
+  }
+
+  /* Wallet & deposits */
+  async function viewBilling() {
+    var data = await Promise.all([api('transactions'), api('deposits')]);
+    var txs = data[0].transactions || [];
+    var deps = data[1].deposits || [];
+    var banks = state.me.bank_accounts || [];
+    var hasFlw = state.me.flutterwave;
+
+    var bankHtml = banks.length ? banks.map(function (b, i) {
+      return '<div class="g24-bank"><div class="grow"><b>' + esc(b.bank) + '</b><div class="g24-muted">' + esc(b.name) + '</div><code>' + esc(b.number) + '</code></div>' +
+        '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(b.number) + '">' + ico('copy') + ' Copy</button></div>';
+    }).join('') : '<div class="g24-muted">Bank details are being set up. Contact support to top up.</div>';
+
+    return '<div class="g24-enter">' + pageHead('Wallet & Deposits', 'Fund your account in naira. Credits appear as soon as your payment is confirmed.') +
+      '<section class="g24-hero" style="margin-bottom:16px"><div><p style="opacity:.85;font-weight:600">Available balance</p>' +
+        '<div class="g24-hero-bal" data-count="' + state.me.balance_kobo + '" data-fmt="naira">' + naira(state.me.balance_kobo) + '</div>' +
+        '<p>Usage is deducted every 5 minutes while pods run. Pods stop automatically when the balance reaches zero.</p></div>' + heroArt() + '</section>' +
+      lowBalanceBanner() +
+      '<div class="g24-methods">' +
+        '<div class="g24-card g24-method lift"><div class="g24-stat-ico">' + ico('shieldcheck') + '</div><span class="g24-tag">Instant</span><h4>Pay by card or transfer</h4>' +
+          '<p class="g24-muted">Secure checkout by Flutterwave. Your wallet is credited automatically after payment.</p>' +
+          (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open" style="margin-top:auto">Pay with Flutterwave</button>' : '<button class="g24-btn ghost" type="button" disabled style="margin-top:auto">Not available yet</button>') +
+        '</div>' +
+        '<div class="g24-card g24-method lift"><div class="g24-stat-ico">' + ico('bank') + '</div><span class="g24-tag" style="background:var(--accent-soft);color:var(--accent)">Bank transfer</span><h4>Transfer to our account</h4>' +
+          '<p class="g24-muted">Transfer to one of the accounts below, then submit your payment details. We confirm and credit your wallet.</p>' + bankHtml +
+          '<button class="g24-btn ghost" type="button" data-action="manual-open" style="margin-top:auto">I have sent the transfer</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="g24-grid two" style="margin-top:14px">' +
+        '<div class="g24-card"><h3>Deposits</h3>' + (deps.length ? '<div class="g24-list">' + deps.map(function (d) {
+          return '<div class="g24-row"><div class="grow"><strong>' + naira(d.amount_kobo) + '</strong><div class="g24-muted">' + (d.method === 'manual' ? 'Bank transfer' : 'Flutterwave') + ' · ' + esc(dateStr(d.created_at, true)) + (d.reference ? ' · ref ' + esc(d.reference) : '') + '</div></div>' + depositPill(d.status) + '</div>';
+        }).join('') + '</div>' : emptyState('No deposits yet', 'Your top-ups will show here.')) + '</div>' +
+        '<div class="g24-card"><h3>Transactions</h3>' + txRows(txs) + '</div>' +
+      '</div></div>';
+  }
+
+  function openFlutterwave() {
+    var min = state.me.deposit_min_kobo / 100;
+    openModal({
+      title: 'Pay with Flutterwave',
+      submit: 'Continue to payment',
+      body: '<p class="g24-muted" style="margin-bottom:12px">Pay by card, bank transfer or USSD. You will be redirected to a secure checkout and back to your wallet.</p>' +
+        '<div class="g24-chips" style="margin-bottom:12px">' + [5000, 10000, 25000, 50000].map(function (a) {
+          return '<button type="button" class="g24-chip-btn" data-action="amount" data-target="flw-amt" data-value="' + a + '">' + naira(a * 100, 0) + '</button>';
+        }).join('') + '</div>' +
+        '<div class="g24-field"><label for="flw-amt">Amount (₦)</label><input class="g24-input" id="flw-amt" name="amount" type="number" min="' + min + '" step="100" required placeholder="' + min + '"><span class="g24-hint">Minimum ' + naira(state.me.deposit_min_kobo, 0) + '</span></div>',
+      onSubmit: function (fd) {
+        var naira_amt = parseFloat(fd.get('amount'));
+        if (!naira_amt || naira_amt < min) throw new Error('Enter at least ₦' + min.toLocaleString('en-NG') + '.');
+        return api('deposits/flutterwave', { method: 'POST', body: { amount_naira: naira_amt } }).then(function (res) {
+          if (!res.link) throw new Error('Checkout could not be started. Please try again.');
+          window.location.href = res.link;
+          return true;
+        });
+      },
+    });
+  }
+
+  function openManual() {
+    var banks = state.me.bank_accounts || [];
+    var min = state.me.deposit_min_kobo / 100;
+    openModal({
+      title: 'Record your bank transfer',
+      submit: 'Submit for confirmation',
+      body: '<p class="g24-muted" style="margin-bottom:12px">Enter the details of the transfer you made. We will match it and credit your wallet, usually within minutes during business hours.</p>' +
+        '<div class="g24-form-grid">' +
+          '<div class="g24-field"><label for="m-amt">Amount sent (₦)</label><input class="g24-input" id="m-amt" name="amount" type="number" min="' + min + '" step="100" required></div>' +
+          '<div class="g24-field"><label for="m-bank">Your bank</label><input class="g24-input" id="m-bank" name="bank" maxlength="120" placeholder="e.g. GTBank" required></div>' +
+          '<div class="g24-field"><label for="m-sender">Account name you paid from</label><input class="g24-input" id="m-sender" name="sender_name" maxlength="120" required></div>' +
+          '<div class="g24-field"><label for="m-ref">Transfer reference (optional)</label><input class="g24-input" id="m-ref" name="reference" maxlength="120"></div>' +
+        '</div>' +
+        '<p class="g24-hint">Sending to: ' + banks.map(function (b) { return esc(b.bank) + ' ' + esc(b.number); }).join(' · ') + '</p>',
+      onSubmit: function (fd) {
+        var amt = parseFloat(fd.get('amount'));
+        if (!amt || amt < min) throw new Error('Minimum deposit is ₦' + min.toLocaleString('en-NG') + '.');
+        return api('deposits/manual', { method: 'POST', body: {
+          amount_naira: amt, bank: fd.get('bank'), sender_name: fd.get('sender_name'), reference: fd.get('reference') || '',
+        } }).then(function (res) {
+          openSubmitted(res);
+          state.me = null;
+          render();
+        });
+      },
+    });
+  }
+
+  function openSubmitted(res) {
+    var d = res.deposit;
+    var wa = res.whatsapp ? '<a class="g24-btn" target="_blank" rel="noopener" href="https://wa.me/' + String(res.whatsapp).replace(/\D/g, '') +
+      '?text=' + encodeURIComponent('Hi, I just sent a bank transfer of ' + naira(d.amount_kobo) + '. Reference: ' + d.tx_ref + '. Please confirm and top up my GPU24 wallet.') + '">Send proof on WhatsApp</a>' : '';
+    openModal({
+      title: 'Deposit submitted',
+      noForm: true,
+      body: '<div style="text-align:center"><div class="g24-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>' +
+        '<h3 style="margin-bottom:6px">We have your ' + naira(d.amount_kobo) + ' transfer details</h3>' +
+        '<p class="g24-muted">Reference <b>' + esc(d.tx_ref) + '</b>. Send your transfer receipt to speed up confirmation.</p></div>',
+      actions: wa + '<button class="g24-btn ghost" type="button" data-action="close-modal">Done</button>',
+    });
+  }
+
+  /* Admin deposits & analytics */
+
+  var depFilter = 'pending';
+  async function viewAdminDeposits() {
+    var d = await api('admin/deposits?status=' + (depFilter === 'all' ? '' : depFilter));
+    var list = d.deposits || [];
+    var seg = ['pending', 'paid', 'rejected', 'all'].map(function (s) {
+      var label = { pending: 'Awaiting', paid: 'Credited', rejected: 'Rejected', all: 'All' }[s];
+      return '<button type="button" data-action="dep-filter" data-filter="' + s + '" aria-pressed="' + (depFilter === s) + '">' + label + '</button>';
+    }).join('');
+    var rows = list.length ? '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>When</th><th>Customer</th><th>Method</th><th>Amount</th><th>Details</th><th>Status</th><th></th></tr></thead><tbody>' +
+      list.map(function (x) {
+        var actions = x.status === 'pending'
+          ? '<button class="g24-btn sm" type="button" data-action="dep-approve" data-id="' + x.id + '">' + ico('check') + 'Approve</button> <button class="g24-btn ghost sm" type="button" data-action="dep-reject" data-id="' + x.id + '">Reject</button>'
+          : '';
+        return '<tr><td>' + esc(dateStr(x.created_at, true)) + '</td><td><strong>' + esc(x.user_name || '—') + '</strong><div class="g24-muted">' + esc(x.user_email || '') + '</div></td>' +
+          '<td>' + (x.method === 'manual' ? 'Bank transfer' : 'Flutterwave') + '</td><td><b>' + naira(x.amount_kobo) + '</b></td>' +
+          '<td class="g24-muted">' + esc([x.bank, x.sender_name, x.reference, x.tx_ref].filter(Boolean).join(' · ')) + '</td>' +
+          '<td>' + depositPill(x.status) + '</td><td style="text-align:right"><div class="g24-actions" style="justify-content:flex-end">' + actions + '</div></td></tr>';
+      }).join('') + '</tbody></table></div>' : emptyState('Nothing here', depFilter === 'pending' ? 'No deposits are waiting for confirmation.' : 'No deposits in this view.');
+    return '<div class="g24-enter">' + pageHead('Deposits', 'Confirm manual bank transfers and review Flutterwave payments.', '<div class="g24-seg">' + seg + '</div>') +
+      '<div class="g24-card">' + rows + '</div></div>';
+  }
+
+  async function viewAdminOverview() {
+    var d = await Promise.all([api('admin/analytics?range=30'), api('admin/overview')]);
+    var an = d[0];
+    var pending = d[1].pending_deposits || [];
+    var t = an.totals;
+    return '<div class="g24-enter">' + pageHead('Admin overview', 'Platform health, revenue and deposits waiting for you.') +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' +
+        statCard('Users', t.users, 'int', 'Registered', 'users') +
+        statCard('Running pods', t.running_pods, 'int', 'Right now', 'server') +
+        statCard('Revenue (30 days)', t.revenue_kobo, 'naira', 'GPU usage', 'chart') +
+        statCard('Awaiting deposits', t.pending_deposits, 'int', 'Need your approval', 'inbox') +
+      '</div>' +
+      '<div class="g24-grid two">' +
+        '<div class="g24-card"><h3>Revenue · 30 days</h3>' + areaChart(an.revenue, { label: 'Daily revenue', color: '#10b981' }) + '</div>' +
+        '<div class="g24-card"><h3>Running pods by GPU</h3>' + donut(an.by_gpu) + '</div>' +
+      '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><h3>Deposits waiting for confirmation <a class="g24-muted" href="#/admin/deposits" style="font-weight:500">Open queue</a></h3>' +
+        (pending.length ? '<div class="g24-list">' + pending.slice(0, 6).map(function (x) {
+          return '<div class="g24-row"><div class="grow"><strong>' + esc(x.user_name || 'Customer') + '</strong><div class="g24-muted">' + naira(x.amount_kobo) + ' · ' + esc(x.sender_name || x.method) + ' · ' + esc(dateStr(x.created_at, true)) + '</div></div>' +
+            '<button class="g24-btn sm" type="button" data-action="dep-approve" data-id="' + x.id + '">' + ico('check') + 'Approve</button></div>';
+        }).join('') + '</div>' : emptyState('All caught up', 'No deposits are waiting.')) + '</div></div>';
+  }
+
+  var adminRange = 30;
+  async function viewAdminAnalytics() {
+    var an = await api('admin/analytics?range=' + adminRange);
+    var t = an.totals;
+    return '<div class="g24-enter">' + pageHead('Platform analytics', 'Revenue, deposits and new signups.', rangeSeg(adminRange, 'admin')) +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' +
+        statCard('Revenue', t.revenue_kobo, 'naira', 'Last ' + adminRange + ' days', 'chart') +
+        statCard('Deposits credited', t.deposits_kobo, 'naira', 'Last ' + adminRange + ' days', 'wallet') +
+        statCard('Customer liability', t.liability_kobo, 'naira', 'Unspent wallet balances', 'bank') +
+      '</div>' +
+      '<div class="g24-grid two">' +
+        '<div class="g24-card"><h3>Revenue</h3>' + areaChart(an.revenue, { label: 'Revenue', color: '#10b981' }) + '</div>' +
+        '<div class="g24-card"><h3>New signups</h3>' + barChart(an.signups, { label: 'New signups' }) + '</div>' +
+      '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><h3>Deposits credited</h3>' + barChart(an.deposits, { label: 'Deposits', alt: true, fmt: naira }) + '</div></div>';
+  }
+
+  async function viewAdminUsers() {
+    var d = await api('admin/users');
+    var users = d.users || [];
+    var rows = users.length ? '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>User</th><th>Email</th><th>Running</th><th>Wallet</th><th></th></tr></thead><tbody>' +
+      users.map(function (u) {
+        return '<tr><td><strong>' + esc(u.name) + '</strong></td><td class="g24-muted">' + esc(u.email) + '</td><td>' + u.running_pods + '</td><td><b>' + naira(u.balance_kobo) + '</b></td>' +
+          '<td style="text-align:right"><button class="g24-btn ghost sm" type="button" data-action="credit" data-id="' + u.id + '" data-name="' + esc(u.name) + '">Adjust wallet</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : emptyState('No users yet', 'Customers will appear here after they sign up.');
+    return '<div class="g24-enter">' + pageHead('Users', 'Accounts and wallet balances.') + '<div class="g24-card">' + rows + '</div></div>';
+  }
+
+  async function viewAdminPods() {
+    var d = await api('pods?scope=all');
+    var pods = d.pods || [];
+    var rows = pods.length ? '<div class="g24-list">' + pods.map(function (p) {
+      return '<div class="g24-row"><div class="grow"><strong>' + esc(p.name) + '</strong><div class="g24-muted">User #' + p.user_id + ' · ' + p.gpu_count + '× ' + esc(p.gpu_name || p.gpu_id) + ' · ' + hourly(p.rate_kobo) + '</div></div>' +
+        statusPill(p.status) + '<div class="g24-actions">' + podButtons(p) + '</div></div>';
+    }).join('') + '</div>' : emptyState('No pods', 'Pods launched by customers will appear here.');
+    return '<div class="g24-enter">' + pageHead('All pods', 'Every pod on the platform.') + '<div class="g24-card">' + rows + '</div></div>';
+  }
+
+  async function viewAdminTransactions() {
+    var d = await api('admin/transactions');
+    return '<div class="g24-enter">' + pageHead('Transactions', 'Every deposit, usage charge and adjustment.') + '<div class="g24-card">' + txRows(d.transactions || []) + '</div></div>';
+  }
+
+  async function viewAdminModels() {
+    var d = await api('admin/models');
+    var models = d.models || [];
+    var cats = d.categories || {};
+    var ready = models.filter(function (m) { return m.image; }).length;
+    var rows = models.map(function (m) {
+      return '<tr><td><strong>' + esc(m.name) + '</strong><div class="g24-muted">' + esc(m.id) + '</div></td><td>' + esc(cats[m.category] || m.category) + '</td>' +
+        '<td class="g24-muted">' + (m.image ? '<code>' + esc(m.image) + '</code>' : '<span class="g24-pill warn">Image missing</span>') + '</td>' +
+        '<td>' + (m.consent_required ? 'Yes' : 'No') + '</td></tr>';
+    }).join('');
+    return '<div class="g24-enter">' + pageHead('Model Market', 'Set the Docker image and settings for each free model. Models without an image show "Setup needed".') +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' + statCard('Models', models.length, 'int', 'In the market', 'store') + statCard('Ready to deploy', ready, 'int', 'Have an image', 'check') + statCard('Setup needed', models.length - ready, 'int', 'Missing an image', 'spark') + '</div>' +
+      '<div class="g24-card" style="margin-bottom:14px"><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Model</th><th>Category</th><th>Docker image</th><th>Consent</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<div class="g24-card"><h3>Catalogue editor (JSON)</h3><p class="g24-muted" style="margin-bottom:10px">Fields: id, name, category (voice, live, image, speech, llm, dev), summary, license, source, image, ports (e.g. "7860/http"), min_vram_gb, consent_required, tags, featured.</p>' +
+        '<form id="g24-models-form" novalidate><textarea class="g24-textarea code" id="mk-json" name="json" rows="18" spellcheck="false">' + esc(d.json) + '</textarea>' +
+        '<div class="g24-actions" style="margin-top:12px"><button class="g24-btn" type="submit">Save market</button><button class="g24-btn ghost" type="button" data-action="models-reset">Reset to defaults</button></div>' +
+        '<div class="g24-modal-err" id="mk-err" role="alert"></div></form></div></div>';
+  }
+
+  async function viewAdminPricing() {
+    var gpus = await api('gpus');
+    var s = await api('admin/settings');
+    var rows = (gpus.gpus || []).map(function (g) {
+      return '<tr><td><strong>' + esc(g.name) + '</strong></td><td class="g24-muted">' + (g.raw_secure_usd ? '$' + Number(g.raw_secure_usd).toFixed(3) : '—') + '</td>' +
+        '<td><b>' + (g.secure_kobo ? hourly(g.secure_kobo) : '—') + '</b></td><td class="g24-muted">' + (g.raw_community_usd ? '$' + Number(g.raw_community_usd).toFixed(3) : '—') + '</td>' +
+        '<td><b>' + (g.community_kobo ? hourly(g.community_kobo) : '—') + '</b></td></tr>';
+    }).join('');
+    return '<div class="g24-enter">' + pageHead('Pricing', 'Customer price = RunPod cost (USD) × exchange rate × (1 + markup).') +
+      '<div class="g24-card" style="margin-bottom:14px"><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>GPU</th><th>RunPod secure (USD/hr)</th><th>Customer secure (₦/hr)</th><th>RunPod community (USD/hr)</th><th>Customer community (₦/hr)</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<div class="g24-card"><h3>Rate and markup</h3><form id="g24-pricing" novalidate>' +
+        '<div class="g24-form-grid"><div class="g24-field"><label for="p-rate">USD → NGN rate</label><input class="g24-input" id="p-rate" name="usd_ngn_rate" type="number" min="1" step="1" value="' + esc(s.usd_ngn_rate) + '"></div>' +
+        '<div class="g24-field"><label for="p-markup">Markup (%)</label><input class="g24-input" id="p-markup" name="markup_percent" type="number" min="0" max="500" value="' + esc(s.markup_percent) + '"></div></div>' +
+        '<p class="g24-hint" style="margin-bottom:12px">Update the rate when the naira moves. Prices refresh within a few minutes.</p>' +
+        '<button class="g24-btn" type="submit">Save pricing</button></form></div></div>';
+  }
+
+  async function viewAdminSettings() {
+    var s = await api('admin/settings');
+    var hook = C.restUrl.replace(/\/$/, '') + '/flutterwave/webhook';
+    return '<div class="g24-enter">' + pageHead('Platform settings', 'Payments, RunPod, bank accounts and limits.') +
+      '<form id="g24-settings" novalidate><div class="g24-grid two">' +
+        '<div class="g24-card"><h3>Bank transfer</h3>' +
+          '<div class="g24-field"><label for="s-banks">Bank accounts</label><textarea class="g24-textarea" id="s-banks" name="bank_accounts" rows="4" placeholder="Bank | Account name | Account number">' + esc(s.bank_accounts) + '</textarea><span class="g24-hint">One per line: Bank | Account name | Account number</span></div>' +
+          '<div class="g24-form-grid"><div class="g24-field"><label for="s-min">Minimum deposit (₦)</label><input class="g24-input" id="s-min" name="deposit_min_naira" type="number" value="' + esc(s.deposit_min_naira) + '"></div>' +
+          '<div class="g24-field"><label for="s-wa">WhatsApp number</label><input class="g24-input" id="s-wa" name="whatsapp" placeholder="2348012345678" value="' + esc(s.whatsapp) + '"></div></div>' +
+        '</div>' +
+        '<div class="g24-card"><h3>Flutterwave</h3>' +
+          '<div class="g24-field"><label for="s-fpk">Public key</label><input class="g24-input" id="s-fpk" name="flw_public_key" value="' + esc(s.flw_public_key) + '"></div>' +
+          '<div class="g24-field"><label for="s-fsk">Secret key</label><input class="g24-input" id="s-fsk" name="flw_secret_key" type="password" autocomplete="off" placeholder="' + esc(s.flw_secret_masked || 'FLWSECK-…') + '"><span class="g24-hint">Leave blank to keep the saved key.</span></div>' +
+          '<div class="g24-field"><label for="s-fwh">Webhook secret hash</label><input class="g24-input" id="s-fwh" name="flw_webhook_hash" type="password" autocomplete="off" placeholder="' + (s.flw_webhook_set ? 'Saved · enter to replace' : 'Set in Flutterwave dashboard') + '"></div>' +
+          '<div class="g24-field"><span class="g24-label">Webhook URL</span><div class="g24-secret" style="font-size:12px">' + esc(hook) + '</div><span class="g24-hint">Add this URL in your Flutterwave dashboard, with the same secret hash.</span></div>' +
+        '</div>' +
+        '<div class="g24-card"><h3>RunPod</h3>' +
+          '<div class="g24-field"><label for="s-key">RunPod API key</label><input class="g24-input" id="s-key" name="api_key" type="password" autocomplete="off" placeholder="' + esc(s.api_key_masked || 'Paste API key') + '"></div>' +
+          '<div class="g24-form-grid"><div class="g24-field"><label for="s-disk">Max disk (GB)</label><input class="g24-input" id="s-disk" name="container_disk_max" type="number" value="' + esc(s.container_disk_max) + '"></div>' +
+          '<div class="g24-field"><label for="s-vol">Max volume (GB)</label><input class="g24-input" id="s-vol" name="volume_max" type="number" value="' + esc(s.volume_max) + '"></div></div>' +
+          '<div class="g24-field"><label for="s-images">Template images</label><textarea class="g24-textarea" id="s-images" name="images" rows="4">' + esc(s.images) + '</textarea></div>' +
+          '<button class="g24-btn ghost" type="button" data-action="test-runpod">Test RunPod connection</button>' +
+        '</div>' +
+        '<div class="g24-card"><h3>AI assistant</h3>' +
+          '<div class="g24-field"><label for="s-ai">Anthropic API key</label><input class="g24-input" id="s-ai" name="anthropic_key" type="password" autocomplete="off" placeholder="' + esc(s.ai_key_masked || 'sk-ant-…') + '"><span class="g24-hint">Used only on the server. Leave blank to keep the saved key.</span></div>' +
+        '</div>' +
+        '<div class="g24-card"><h3>Branding</h3>' +
+          '<div class="g24-field"><label for="s-company">Company name</label><input class="g24-input" id="s-company" name="company" value="' + esc(s.company) + '"></div>' +
+          '<div class="g24-field"><label for="s-support">Support email</label><input class="g24-input" id="s-support" name="support_email" type="email" value="' + esc(s.support_email) + '"></div>' +
+        '</div>' +
+      '</div><div class="g24-actions" style="margin-top:14px"><button class="g24-btn" type="submit">Save settings</button></div></form></div>';
+  }
+
+  /* Customer: API keys, docs, support, settings, more */
+
+  async function viewKeys() {
+    var data = await api('keys');
+    var keys = data.keys || [];
+    var list = keys.length ? '<div class="g24-list">' + keys.map(function (k) {
+      return '<div class="g24-row"><div class="grow"><strong>' + esc(k.label) + '</strong><div class="g24-muted"><code>' + esc(k.prefix) + '…</code> · last used ' + (k.last_used ? esc(dateStr(k.last_used)) : 'never') + '</div></div>' +
+        '<button class="g24-btn ghost sm" type="button" data-action="key-delete" data-id="' + esc(k.id) + '">' + ico('trash') + 'Revoke</button></div>';
+    }).join('') + '</div>' : emptyState('No API keys', 'Create a key to call the GPU24 API from your own code.');
+    return '<div class="g24-enter">' + pageHead('API Keys', 'Keys are shown once. Store them securely.', '<button class="g24-btn" type="button" data-action="key-create">' + ico('plus') + 'New key</button>') +
+      '<div class="g24-card">' + list + '</div></div>';
+  }
+
+  async function viewDocs() {
+    var base = C.restUrl;
+    var rows = [
+      ['GET', '/me', 'Profile and wallet balance (₦)'],
+      ['GET', '/gpus', 'GPU types with hourly prices (₦)'],
+      ['GET', '/models', 'Model Market catalogue'],
+      ['GET', '/pods', 'List your pods'],
+      ['POST', '/pods', 'Deploy a pod (image, gpu_id, gpu_count, cloud_type, ports, consent)'],
+      ['GET', '/pods/{id}', 'Pod status and connection details'],
+      ['POST', '/pods/{id}/start', 'Start a stopped pod'],
+      ['POST', '/pods/{id}/stop', 'Stop a pod'],
+      ['DELETE', '/pods/{id}', 'Terminate a pod'],
+      ['GET', '/analytics?range=30', 'Spend and usage series'],
+      ['GET', '/transactions', 'Wallet ledger'],
+    ];
+    return '<div class="g24-enter">' + pageHead('API Docs', 'Authenticate with a Bearer API key from the API Keys page.') +
+      '<div class="g24-grid two"><div class="g24-card"><h3>Base URL</h3><div class="g24-code">' + esc(base) + '</div>' +
+        '<h3 style="margin-top:18px">Authentication</h3><div class="g24-code">Authorization: Bearer g24_live_…</div></div>' +
+        '<div class="g24-card"><h3>Example</h3><div class="g24-code">curl ' + esc(base) + '/models \\\n  -H "Authorization: Bearer $GPU24_KEY"</div></div></div>' +
+      '<div class="g24-card" style="margin-top:14px"><h3>Endpoints</h3><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead><tbody>' +
+        rows.map(function (r) { return '<tr><td><span class="g24-chip">' + r[0] + '</span></td><td><code>' + esc(r[1]) + '</code></td><td class="g24-muted">' + esc(r[2]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div></div>';
+  }
+
+  async function viewSupport() {
+    var faqs = [
+      ['How do I add funds?', 'Pay instantly by card or transfer with Flutterwave, or transfer to one of our bank accounts and submit the details. Manual deposits are credited once confirmed.'],
+      ['How is GPU usage billed?', 'Usage is deducted from your naira wallet every 5 minutes while a pod runs. Stopped pods are not billed.'],
+      ['What if my wallet runs out?', 'Running pods stop automatically so you never owe more than your balance. Add funds and start them again.'],
+      ['Are the models really free?', 'The models are free and open source, so there are no licence fees from us. You only pay for the GPU time you use.'],
+      ['Where is my data stored?', 'Use the persistent volume for files you want to keep. Container disk is cleared when a pod is terminated.'],
+    ];
+    return '<div class="g24-enter">' + pageHead('Support', 'Answers to common questions, or get in touch.') +
+      '<div class="g24-grid two"><div class="g24-card g24-faq">' + faqs.map(function (f) {
+        return '<details><summary>' + esc(f[0]) + '</summary><p>' + esc(f[1]) + '</p></details>';
+      }).join('') + '</div>' +
+      '<div class="g24-card"><h3>Contact us</h3><p class="g24-muted" style="margin-bottom:14px">We usually reply within one business day.</p>' +
+        '<a class="g24-btn" href="mailto:' + esc(C.supportEmail) + '">Email ' + esc(C.supportEmail) + '</a></div></div></div>';
+  }
+
+  async function viewSettings() {
+    var u = state.me;
+    return '<div class="g24-enter">' + pageHead('Settings', 'Your account details.') +
+      '<div class="g24-grid two"><div class="g24-card"><h3>Profile</h3><div class="g24-list">' +
+        '<div class="g24-row"><div class="grow g24-muted">Name</div><b>' + esc(u.name) + '</b></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Email</div><b>' + esc(u.email) + '</b></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Account ID</div><code>' + esc(u.id) + '</code></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Role</div><span class="g24-pill accent">' + (u.is_admin ? 'Administrator' : 'Customer') + '</span></div>' +
+      '</div></div>' +
+      '<div class="g24-card"><h3>Security</h3><p class="g24-muted" style="margin-bottom:14px">Change your password from the sign-in page.</p>' +
+        '<a class="g24-btn ghost" href="' + esc(C.resetUrl) + '">Reset password</a>' +
+        (C.logoutUrl ? '<div style="margin-top:14px"><a class="g24-btn ghost" href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a></div>' : '') +
+      '</div></div></div>';
+  }
+
+  async function viewMore() {
+    var items = [['catalog', 'GPU Catalog', 'cpu'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
+    return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
+      '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
+        return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
+      }).join('') + '</div></div></div>';
+  }
+
+  /* ---------- v1.2: model workspace, install progress, assistant ---------- */
+
+  function gpuFits(g, m) { return g.memory_gb >= (m.min_vram_gb || 0); }
+  function cheapestFit(gpus, m) {
+    var fits = gpus.filter(function (g) { return gpuFits(g, m) && g.secure_kobo; });
+    fits.sort(function (a, b) { return a.secure_kobo - b.secure_kobo; });
+    return fits[0] || null;
+  }
+  function modelById(id) {
+    return ((state.models && state.models.models) || []).find(function (x) { return x.id === id; }) || null;
+  }
+
+  var DEFAULT_STEPS = [
+    'Pick a GPU with enough memory for this model. We recommend the one shown below.',
+    'Launch. The model installs automatically. Installation is free.',
+    'When the status turns to Ready, open the workspace and start experimenting.',
+    'Stop the pod when you are done. Billing stops as soon as it is stopped.',
+  ];
+
+  async function viewModel(id) {
+    await ensureModels();
+    var gpus = await ensureGpus();
+    var m = modelById(id);
+    if (!m) return emptyState('Model not found', 'It may have been removed from the market.', '<a class="g24-btn" href="#/market">Back to market</a>');
+    var cats = state.models.categories || {};
+    var rec = cheapestFit(gpus, m);
+    var steps = m.steps && m.steps.length ? m.steps : DEFAULT_STEPS;
+    var ready = !!m.image;
+    var gpuRows = gpus.map(function (g) {
+      var fits = gpuFits(g, m);
+      return '<tr' + (fits ? '' : ' class="g24-dim"') + '><td><strong>' + esc(g.name) + '</strong>' + (rec && rec.id === g.id ? ' <span class="g24-pill ok">Recommended</span>' : '') +
+        '</td><td>' + g.memory_gb + ' GB</td><td>' + (g.secure_kobo ? hourly(g.secure_kobo) : '—') + '</td><td>' + (g.community_kobo ? hourly(g.community_kobo) : '—') + '</td>' +
+        '<td>' + (fits ? '<span class="g24-pill ok">Fits</span>' : '<span class="g24-pill warn">Too small</span>') + '</td></tr>';
+    }).join('');
+    var gpuOpts = gpus.filter(function (g) { return g.secure_kobo; }).map(function (g) {
+      return '<option value="' + esc(g.id) + '" data-secure="' + (g.secure_kobo || 0) + '" data-community="' + (g.community_kobo || 0) + '"' + (rec && rec.id === g.id ? ' selected' : '') + '>' +
+        esc(g.name) + ' · ' + g.memory_gb + ' GB' + (gpuFits(g, m) ? '' : ' (too small)') + '</option>';
+    }).join('');
+
+    return '<div class="g24-enter">' +
+      '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Model Market</a>' +
+      '<section class="g24-model-hero"><div class="g24-model-hero-ico">' + ico(CAT_ICON[m.category] || 'code') + '</div>' +
+        '<div class="grow"><div class="g24-model-badges"><span class="g24-free">Free to install</span>' + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div>' +
+        '<h2>' + esc(m.name) + '</h2><p>' + esc(m.summary) + '</p>' +
+        '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div></div></section>' +
+      '<div class="g24-workspace-grid">' +
+        '<div class="g24-stack">' +
+          '<div class="g24-card"><h3>What you need</h3>' +
+            '<div class="g24-req"><div>' + ico('cpu') + '<span class="g24-muted">Minimum GPU memory</span><b>' + m.min_vram_gb + ' GB VRAM</b></div>' +
+            '<div>' + ico('server') + '<span class="g24-muted">Opens port</span><b>' + esc((m.ports || []).join(', ') || '—') + '</b></div>' +
+            '<div>' + ico('book') + '<span class="g24-muted">Licence</span><b>' + esc(m.license || 'Open source') + '</b></div></div>' +
+            (m.gpu_note ? '<p class="g24-muted" style="margin-top:12px">' + esc(m.gpu_note) + '</p>' : '') +
+            (rec ? '<p class="g24-rec">' + ico('spark') + ' Recommended: <b>' + esc(rec.name) + '</b> from ' + hourly(rec.secure_kobo) + '</p>' : '') +
+          '</div>' +
+          '<div class="g24-card"><h3>How it works</h3><ol class="g24-steps-list">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' +
+          '<div class="g24-card"><h3>GPUs for this model</h3><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>GPU</th><th>Memory</th><th>Secure</th><th>Community</th><th>Fit</th></tr></thead><tbody>' + gpuRows + '</tbody></table></div></div>' +
+        '</div>' +
+        '<aside class="g24-stack"><div class="g24-card g24-launch">' +
+          '<h3>Install &amp; launch</h3>' +
+          (ready ? '' : '<div class="g24-banner"><span style="color:var(--text)">This model is being prepared. You can launch it once the admin adds its image.</span></div>') +
+          '<div class="g24-field"><label for="ml-gpu">GPU</label><select class="g24-select" id="ml-gpu">' + gpuOpts + '</select></div>' +
+          '<div class="g24-form-grid"><div class="g24-field"><label for="ml-count">GPUs</label><input class="g24-input" id="ml-count" type="number" min="1" max="8" value="1"></div>' +
+          '<div class="g24-field"><label for="ml-cloud">Cloud</label><select class="g24-select" id="ml-cloud"><option value="SECURE">Secure</option><option value="COMMUNITY">Community</option></select></div></div>' +
+          '<div class="g24-charges" id="ml-charges">' +
+            '<div><span>Model installation</span><b class="ok-text">Free</b></div>' +
+            '<div><span>GPU rental</span><b id="ml-rate">—</b></div>' +
+            '<div><span>Covered by your wallet</span><b id="ml-hours">—</b></div>' +
+            '<p>You only pay for GPU time while the pod runs. Stopped pods are not billed. No platform fee on top of the rental.</p>' +
+          '</div>' +
+          (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ml-consent"> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
+          '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>' +
+          '<p class="g24-hint" style="text-align:center;margin-top:10px">Launches in about a minute. We set everything up for you.</p>' +
+        '</div></aside>' +
+      '</div></div>';
+  }
+
+  function updateModelCharges() {
+    var sel = document.getElementById('ml-gpu');
+    if (!sel) return;
+    var opt = sel.options[sel.selectedIndex];
+    var cloud = document.getElementById('ml-cloud').value;
+    var count = Math.max(1, Math.min(8, parseInt(document.getElementById('ml-count').value, 10) || 1));
+    var unit = Number(cloud === 'COMMUNITY' ? opt.dataset.community : opt.dataset.secure);
+    var rate = unit * count;
+    document.getElementById('ml-rate').textContent = rate ? hourly(rate) : 'Not available for this cloud';
+    document.getElementById('ml-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
+    var btn = document.getElementById('ml-launch');
+    if (btn && modelById(btn.dataset.id) && modelById(btn.dataset.id).image) {
+      btn.disabled = !rate || state.me.balance_kobo < rate;
+    }
+  }
+
+  function launchModel(id) {
+    var m = modelById(id);
+    if (!m) return;
+    var consent = document.getElementById('ml-consent');
+    if (m.consent_required && !(consent && consent.checked)) {
+      return toast('Please confirm the consent and acceptable-use terms first.', 'err');
+    }
+    var btn = document.getElementById('ml-launch');
+    btn.disabled = true;
+    btn.innerHTML = 'Launching…';
+    api('pods', { method: 'POST', body: {
+      gpu_id: document.getElementById('ml-gpu').value,
+      gpu_count: parseInt(document.getElementById('ml-count').value, 10) || 1,
+      cloud_type: document.getElementById('ml-cloud').value,
+      image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
+    } }).then(function (pod) {
+      toast(m.name + ' is installing');
+      state.me = null;
+      go('pods/' + pod.id);
+    }).catch(function (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+      btn.innerHTML = ico('rocket') + 'Install &amp; launch';
+    });
+  }
+
+  /* Pod: install progress, workspace, charges */
+
+  var POD_STAGES = [
+    { key: 'reserve', label: 'Reserving GPU', hint: 'Finding a machine with your GPU' },
+    { key: 'install', label: 'Installing model', hint: 'Downloading and setting up the model (free)' },
+    { key: 'start', label: 'Starting service', hint: 'Starting the workspace' },
+    { key: 'ready', label: 'Ready', hint: 'Open the workspace below' },
+  ];
+
+  function podStage(p) {
+    var st = String(p.status).toUpperCase();
+    var web = (p.connect || []).find(function (c) { return c.url; });
+    if (st === 'RUNNING') return web ? 3 : 2;
+    if (st === 'PENDING') return 1;
+    return -1;
+  }
+
+  function stepper(stage) {
+    return '<ol class="g24-stepper" aria-label="Setup progress">' + POD_STAGES.map(function (s, i) {
+      var cls = stage > i ? 'done' : stage === i ? 'active' : '';
+      return '<li class="' + cls + '"><span class="dot">' + (stage > i ? ico('check') : (i + 1)) + '</span><div><b>' + esc(s.label) + '</b><small>' + esc(s.hint) + '</small></div></li>';
+    }).join('') + '</ol>';
+  }
+
+  function podCharges(p) {
+    var bal = state.me ? state.me.balance_kobo : 0;
+    return '<div class="g24-charges">' +
+      '<div><span>Model installation</span><b class="ok-text">Free</b></div>' +
+      '<div><span>GPU rental</span><b>' + hourly(p.rate_kobo) + '</b></div>' +
+      '<div><span>Spent on this pod</span><b>' + naira(p.spent_kobo || 0) + '</b></div>' +
+      '<div><span>Wallet balance</span><b>' + naira(bal) + '</b></div>' +
+      '<p>Only GPU rental is charged, every 5 minutes while the pod runs. Installation and platform features are free.</p></div>';
+  }
+
+  function workspaceCard(p) {
+    var web = (p.connect || []).find(function (c) { return c.url; });
+    if (!web) return '<div class="g24-card"><h3>Workspace</h3><div class="g24-muted">No web workspace is exposed by this pod. Choose a model with a web port to experiment in the browser.</div></div>';
+    if (String(p.status).toUpperCase() !== 'RUNNING') return '<div class="g24-card g24-workspace-wait"><h3>Workspace</h3><p class="g24-muted">Opens here as soon as the pod is ready.</p></div>';
+    return '<div class="g24-card g24-workspace"><div class="g24-workspace-head"><h3>Workspace</h3><div class="g24-actions">' +
+      '<a class="g24-btn ghost sm" href="' + esc(web.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open in new tab</a></div></div>' +
+      '<div class="g24-frame-wrap"><iframe class="g24-frame" src="' + esc(web.url) + '" title="Model workspace" loading="lazy" allow="microphone; camera; clipboard-read; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>' +
+      '<p class="g24-hint">If the workspace does not load here, some models block embedding. Use "Open in new tab".</p></div>';
+  }
+
+  var podPoll = null;
+  async function viewPodV2(id) {
+    var p = await api('pods/' + encodeURIComponent(id));
+    var stage = podStage(p);
+    if (podPoll) clearTimeout(podPoll);
+    if (stage >= 0 && stage < 3 && String(p.status).toUpperCase() !== 'EXITED') {
+      podPoll = setTimeout(function () { if (currentRoute() === 'pods/' + id) render(); }, 6000);
+    }
+    var header = pageHead(p.name, p.gpu_count + '× ' + (p.gpu_name || p.gpu_id) + ' · ' + (p.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure'),
+      '<div class="g24-actions">' + podButtons(p) + '</div>');
+    var progress = stage >= 0 && stage < 3
+      ? '<div class="g24-card g24-progress"><h3>Setting up your model</h3>' + stepper(stage) + '</div>'
+      : '';
+    return '<div class="g24-enter">' + header + progress +
+      '<div class="g24-workspace-grid">' +
+        '<div class="g24-stack">' + workspaceCard(p) + '</div>' +
+        '<aside class="g24-stack">' +
+          '<div class="g24-card"><h3>Status</h3><div class="g24-list">' +
+            '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
+            '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
+            '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
+            '<div class="g24-row"><div class="grow g24-muted">Ports</div><span>' + esc((p.connect || []).map(function (c) { return c.port + '/' + c.proto; }).join(', ') || '—') + '</span></div>' +
+          '</div></div>' +
+          '<div class="g24-card"><h3>Charges</h3>' + podCharges(p) + '</div>' +
+        '</aside>' +
+      '</div></div>';
+  }
+
+  /* AI assistant */
+
+  var chat = { msgs: [], busy: false, listening: false };
+  try { chat.msgs = JSON.parse(sessionStorage.getItem('g24_chat') || '[]'); } catch (e) { chat.msgs = []; }
+  function saveChat() { try { sessionStorage.setItem('g24_chat', JSON.stringify(chat.msgs.slice(-40))); } catch (e) {} }
+
+  var SUGGESTIONS = [
+    'I want to clone my voice for a podcast',
+    'Set up a live face swap for my stream',
+    'I need to transcribe interview recordings',
+    'Give me an image generator I can use today',
+  ];
+
+  async function viewAssistant() {
+    await ensureModels();
+    await ensureGpus();
+    if (!state.me.assistant) {
+      return '<div class="g24-edge-pad g24-enter">' + pageHead('AI Assistant', 'Tell it what you need. It finds the models and sets them up.') +
+        '<div class="g24-card g24-login">' + emptyArt() + '<h3>Assistant not connected yet</h3><p class="g24-muted" style="margin:8px 0 16px">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p>' +
+        '<a class="g24-btn" href="#/market">Open Model Market</a></div></div>';
+    }
+    return assistantHtml();
+  }
+
+  function assistantHtml() {
+    var bubbles = chat.msgs.length ? chat.msgs.map(bubbleHtml).join('') : welcomeHtml();
+    return '<div class="g24-chat" id="g24-chat">' +
+      '<div class="g24-chat-scroll" id="g24-chat-scroll">' + bubbles + (chat.busy ? typingHtml() : '') + '</div>' +
+      '<form class="g24-composer" id="g24-chat-form" autocomplete="off">' +
+        '<button class="g24-mic' + (chat.listening ? ' on' : '') + '" type="button" data-action="mic" id="g24-mic" aria-label="' + (chat.listening ? 'Stop listening' : 'Speak your request') + '" aria-pressed="' + chat.listening + '">' + ico('mic') + '</button>' +
+        '<textarea class="g24-composer-input" id="g24-chat-input" rows="1" maxlength="2000" placeholder="' + (chat.listening ? 'Listening…' : 'Tell me what you need…') + '" aria-label="Message the assistant"></textarea>' +
+        '<button class="g24-send" type="submit" aria-label="Send" ' + (chat.busy ? 'disabled' : '') + '>' + ico('send') + '</button>' +
+      '</form></div>';
+  }
+
+  function welcomeHtml() {
+    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + ico('spark') + '</div><h2>What do you want to build?</h2>' +
+      '<p class="g24-muted">Type or speak. I will suggest the right free model and GPU, and set it up once you confirm.</p>' +
+      '<div class="g24-suggest">' + SUGGESTIONS.map(function (s) {
+        return '<button type="button" class="g24-suggest-btn" data-action="suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>';
+      }).join('') + '</div></div>';
+  }
+
+  function typingHtml() {
+    return '<div class="g24-bubble bot typing"><span class="avatar">' + ico('spark') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
+  }
+
+  function bubbleHtml(m, i) {
+    var who = m.role === 'user' ? 'me' : 'bot';
+    var body = '<p>' + esc(m.content).replace(/\n/g, '<br>') + '</p>';
+    var card = m.action ? actionCard(m.action, i) : '';
+    if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
+    return '<div class="g24-bubble bot"><span class="avatar">' + ico('spark') + '</span><div class="g24-bubble-body">' + body + card + '</div></div>';
+  }
+
+  function actionCard(a, i) {
+    var m = modelById(a.model_id);
+    if (!m) return '';
+    var gpus = state.gpus || [];
+    var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
+    if (!gpu) return '';
+    var unit = a.cloud_type === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo;
+    var rate = (unit || gpu.secure_kobo || 0) * a.gpu_count;
+    return '<div class="g24-action-card" data-index="' + i + '">' +
+      '<div class="g24-action-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(gpu.name) + ' × ' + a.gpu_count + ' · ' + esc(a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + '</div></div></div>' +
+      '<div class="g24-charges compact"><div><span>Installation</span><b class="ok-text">Free</b></div><div><span>GPU rental</span><b>' + hourly(rate) + '</b></div></div>' +
+      (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ac-consent-' + i + '"> <span>I have consent from everyone involved and accept the acceptable-use policy.</span></label>' : '') +
+      '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl" type="button" data-action="assistant-confirm" data-index="' + i + '"' + (m.image ? '' : ' disabled') + '>' + ico('rocket') + (m.image ? 'Confirm &amp; install' : 'Setup needed') + '</button>' +
+      '<span class="g24-hint">Nothing is launched until you confirm.</span></div></div>';
+  }
+
+  function paintChat(scrollToEnd) {
+    var box = document.getElementById('g24-chat');
+    if (!box) return;
+    var scroller = document.getElementById('g24-chat-scroll');
+    var prevInput = document.getElementById('g24-chat-input');
+    var draft = prevInput ? prevInput.value : '';
+    view.innerHTML = '<div class="g24-edge-pad g24-enter">' + assistantHtml() + '</div>';
+    var input = document.getElementById('g24-chat-input');
+    input.value = draft;
+    fitInput(input);
+    var sc = document.getElementById('g24-chat-scroll');
+    if (scrollToEnd && sc) sc.scrollTop = sc.scrollHeight;
+    void scroller;
+  }
+
+  function fitInput(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  }
+
+  function sendChat(text) {
+    text = (text || '').trim();
+    if (!text || chat.busy) return;
+    chat.msgs.push({ role: 'user', content: text });
+    chat.busy = true;
+    saveChat();
+    paintChat(true);
+    api('assistant', { method: 'POST', body: { messages: chat.msgs.map(function (m) { return { role: m.role, content: m.content }; }) } })
+      .then(function (res) {
+        chat.msgs.push({ role: 'assistant', content: res.reply || 'Here is what I suggest.', action: res.action || null });
+      })
+      .catch(function (e) {
+        chat.msgs.push({ role: 'assistant', content: e.message || 'Something went wrong. Please try again.' });
+      })
+      .then(function () {
+        chat.busy = false;
+        saveChat();
+        paintChat(true);
+      });
+  }
+
+  function confirmAssistantAction(i) {
+    var msg = chat.msgs[i];
+    var a = msg && msg.action;
+    var m = a && modelById(a.model_id);
+    if (!m) return;
+    var box = document.querySelector('.g24-action-card[data-index="' + i + '"]');
+    var consent = document.getElementById('ac-consent-' + i);
+    if (m.consent_required && !(consent && consent.checked)) {
+      return toast('Please confirm the consent and acceptable-use terms first.', 'err');
+    }
+    var gpus = state.gpus || [];
+    var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
+    if (!gpu) return toast('No GPU fits this model right now.', 'err');
+    var btn = box && box.querySelector('button');
+    if (btn) { btn.disabled = true; btn.innerHTML = 'Installing…'; }
+    api('pods', { method: 'POST', body: {
+      gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
+      image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
+    } }).then(function (pod) {
+      state.me = null;
+      chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. I will keep you posted in the pod view.' });
+      saveChat();
+      go('pods/' + pod.id);
+    }).catch(function (e) {
+      toast(e.message, 'err');
+      if (btn) { btn.disabled = false; btn.innerHTML = ico('rocket') + 'Confirm &amp; install'; }
+    });
+  }
+
+  /* Voice input (Web Speech API where the browser supports it) */
+  var recognizer = null;
+  function toggleMic() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return toast('Voice input is not supported in this browser. Please type your request.', 'err');
+    if (chat.listening && recognizer) { recognizer.stop(); return; }
+    recognizer = new SR();
+    recognizer.lang = 'en-US';
+    recognizer.interimResults = true;
+    recognizer.continuous = false;
+    var base = (document.getElementById('g24-chat-input') || {}).value || '';
+    recognizer.onresult = function (ev) {
+      var text = '';
+      for (var i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
+      var input = document.getElementById('g24-chat-input');
+      if (input) { input.value = (base ? base + ' ' : '') + text; fitInput(input); }
+    };
+    recognizer.onend = function () { chat.listening = false; var b = document.getElementById('g24-mic'); if (b) b.classList.remove('on'); toggleLabel(); };
+    recognizer.onerror = function () { chat.listening = false; toast('Could not hear you. Check microphone permission and try again.', 'err'); toggleLabel(); };
+    chat.listening = true;
+    recognizer.start();
+    toggleLabel();
+  }
+  function toggleLabel() {
+    var b = document.getElementById('g24-mic');
+    if (!b) return;
+    b.classList.toggle('on', chat.listening);
+    b.setAttribute('aria-pressed', String(chat.listening));
+    var input = document.getElementById('g24-chat-input');
+    if (input) input.placeholder = chat.listening ? 'Listening… tap the mic to stop' : 'Tell me what you need…';
+  }
+
+  /* ---------- Router ---------- */
+
+  var ROUTES = {
+    dashboard: viewDashboard, market: viewMarket, assistant: viewAssistant, catalog: viewCatalog, deploy: viewDeploy, pods: viewPods,
+    analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
+    settings: viewSettings, more: viewMore,
+    admin: viewAdminOverview, 'admin/analytics': viewAdminAnalytics, 'admin/deposits': viewAdminDeposits,
+    'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions,
+    'admin/models': viewAdminModels, 'admin/pricing': viewAdminPricing, 'admin/settings': viewAdminSettings,
+  };
+
+  function resolve(route) {
+    if (route.indexOf('pods/') === 0) return function () { return viewPodV2(route.slice(5)); };
+    if (route.indexOf('market/') === 0) return function () { return viewModel(route.slice(7)); };
+    return ROUTES[route] || null;
+  }
+
+  async function loadMe() {
+    if (C.loggedIn && !state.me) {
+      state.me = await api('me');
+    }
+    if (C.isAdmin) {
+      try {
+        var d = await api('admin/deposits?status=pending');
+        state.pending = (d.deposits || []).length;
+      } catch (e) { state.pending = 0; }
+    }
+  }
+
+  async function render() {
+    var token = ++state.token;
+    var route = currentRoute();
+
+    if (!route) return go(defaultRoute(state.mode));
+    if (isAdminRoute(route) && !C.isAdmin) return go(defaultRoute('user'));
+    state.mode = isAdminRoute(route) ? 'admin' : 'user';
+    if (!C.loggedIn && route !== 'market' && route !== 'catalog') return renderGuestGate();
+
+    renderChrome(route);
+    view.innerHTML = skeleton(4);
+
+    var fn = resolve(route);
+    if (!fn) {
+      view.innerHTML = emptyState('Page not found', 'This section does not exist.', '<a class="g24-btn" href="#/' + defaultRoute(state.mode) + '">Go home</a>');
+      return;
+    }
+    try {
+      await loadMe();
+      var html = await fn();
+      if (token !== state.token) return;
+      view.innerHTML = html;
+      renderChrome(route);
+      afterRender(route);
+      view.focus({ preventScroll: true });
+    } catch (err) {
+      if (token !== state.token) return;
+      view.innerHTML = emptyState('Something went wrong', err.message || 'Please try again.', '<button class="g24-btn ghost" type="button" data-action="reload">Retry</button>');
+    }
+  }
+
+  function afterRender(route) {
+    animateCounts(view);
+    animateDonut(view);
+    if (route === 'deploy') updateEstimate();
+    view.classList.toggle('g24-edge', route === 'assistant');
+    if (route.indexOf('market/') === 0) {
+      var ids = ['ml-gpu', 'ml-count', 'ml-cloud'];
+      ids.forEach(function (x) { var el = document.getElementById(x); if (el) { el.addEventListener('change', updateModelCharges); el.addEventListener('input', updateModelCharges); } });
+      updateModelCharges();
+    }
+    if (route === 'assistant') {
+      var f = document.getElementById('g24-chat-form');
+      var ta = document.getElementById('g24-chat-input');
+      if (f && ta) {
+        fitInput(ta);
+        ta.addEventListener('input', function () { fitInput(ta); });
+        ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
+        f.addEventListener('submit', function (e) { e.preventDefault(); var v = ta.value; ta.value = ''; sendChat(v); });
+        var sc = document.getElementById('g24-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
+      }
+    }
+    if (route === 'market') {
+      var s = document.getElementById('g24-model-search');
+      if (s) s.addEventListener('input', function () { modelFilter.q = s.value; refreshMarket(); });
+    }
+    if (route === 'admin/models') {
+      var f = document.getElementById('g24-models-form');
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var err = document.getElementById('mk-err');
+        err.textContent = '';
+        var parsed;
+        try { parsed = JSON.parse(f.json.value); } catch (ex) { err.textContent = 'Invalid JSON: ' + ex.message; return; }
+        if (!Array.isArray(parsed)) { err.textContent = 'The catalogue must be a JSON array.'; return; }
+        api('admin/models', { method: 'POST', body: { models: parsed } })
+          .then(function () { state.models = null; toast('Model Market saved'); render(); })
+          .catch(function (ex) { err.textContent = ex.message; });
+      });
+    }
+  }
+
+  function renderGuestGate() {
+    renderChrome('catalog');
+    view.innerHTML = '<div class="g24-card g24-login g24-enter">' + emptyArt() +
+      '<h2 style="margin-bottom:8px">Sign in to continue</h2>' +
+      '<p class="g24-muted" style="margin-bottom:18px">Create a free account to deploy GPUs and models.</p>' +
+      '<div class="g24-actions" style="justify-content:center"><a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in</a>' +
+      '<a class="g24-btn ghost" href="' + esc(C.registerUrl) + '">Create account</a></div></div>';
+  }
+
+  /* ---------- Events ---------- */
+
+  var actions = {
+    'toggle-theme': function () { toggleTheme(); },
+    'toggle-mode': function () { toggleMode(); },
+    'close-modal': function () { closeModal(); },
+    'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
+    'user-menu': function (el) {
+      var existing = document.querySelector('.g24-user-menu');
+      if (existing) { existing.remove(); return; }
+      var menu = document.createElement('div');
+      menu.className = 'g24-user-menu';
+      menu.innerHTML = '<div class="who"><b>' + esc(C.user.name) + '</b><span class="g24-muted">' + esc(C.user.email) + '</span></div>' +
+        '<a href="#/settings">' + ico('gear') + 'Settings</a><a href="#/api-keys">' + ico('key') + 'API keys</a>' +
+        (C.logoutUrl ? '<a href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a>' : '');
+      el.parentNode.appendChild(menu);
+    },
+    'cat': function (el) { modelFilter.cat = el.dataset.cat; refreshMarket(); },
+    'deploy-model': function (el) { go('market/' + el.dataset.id); },
+    'model-launch': function (el) { launchModel(el.dataset.id); },
+    'assistant-confirm': function (el) { confirmAssistantAction(Number(el.dataset.index)); },
+    'mic': function () { toggleMic(); },
+    'suggest': function (el) { sendChat(el.dataset.text); },
+    'range': function (el) {
+      if (el.dataset.scope === 'admin') adminRange = Number(el.dataset.range); else userRange = Number(el.dataset.range);
+      render();
+    },
+    'dep-filter': function (el) { depFilter = el.dataset.filter; render(); },
+    'dep-approve': function (el) { decideDeposit(el.dataset.id, 'approve'); },
+    'dep-reject': function (el) { decideDeposit(el.dataset.id, 'reject'); },
+    'flw-open': function () { openFlutterwave(); },
+    'manual-open': function () { openManual(); },
+    'amount': function (el) {
+      var input = document.getElementById(el.dataset.target);
+      if (input) input.value = el.dataset.value;
+    },
+    'copy': function (el) {
+      var text = el.dataset.copy;
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Account number copied'); });
+      el.innerHTML = ico('check') + ' Copied';
+      setTimeout(function () { el.innerHTML = ico('copy') + ' Copy'; }, 1600);
+    },
+    'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
+    'pod-stop': function (el) { podAction(el.dataset.id, 'stop'); },
+    'pod-terminate': function (el) {
+      openModal({
+        title: 'Terminate pod?',
+        body: '<p class="g24-muted">This permanently deletes the pod and its container disk. Persistent volumes are kept.</p>',
+        submit: 'Terminate',
+        onSubmit: function () {
+          return api('pods/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' }).then(function () {
+            toast('Pod terminated'); state.me = null; render();
+          });
+        },
+      });
+    },
+    'key-create': function () {
+      openModal({
+        title: 'New API key',
+        body: '<div class="g24-field"><label for="k-label">Label</label><input class="g24-input" id="k-label" name="label" maxlength="60" required placeholder="e.g. training-script"></div>',
+        submit: 'Create key',
+        onSubmit: function (fd) {
+          return api('keys', { method: 'POST', body: { label: fd.get('label') } }).then(function (res) {
+            openModal({
+              title: 'Your new API key',
+              body: '<p class="g24-muted" style="margin-bottom:10px">Copy it now. You will not be able to see it again.</p><div class="g24-secret">' + esc(res.key) + '</div>',
+              noForm: true,
+            });
+            render();
+          });
+        },
+      });
+    },
+    'key-delete': function (el) {
+      if (!confirm('Revoke this API key? Apps using it will stop working.')) return;
+      api('keys/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' })
+        .then(function () { toast('API key revoked'); render(); })
+        .catch(function (e) { toast(e.message, 'err'); });
+    },
+    'credit': function (el) {
+      openModal({
+        title: 'Adjust wallet · ' + el.dataset.name,
+        body: '<div class="g24-field"><label for="c-amt">Amount in ₦ (negative to deduct)</label><input class="g24-input" id="c-amt" name="amount" type="number" step="100" required placeholder="5000"></div>' +
+          '<div class="g24-field"><label for="c-note">Note</label><input class="g24-input" id="c-note" name="note" maxlength="200" placeholder="Reason"></div>',
+        submit: 'Apply',
+        onSubmit: function (fd) {
+          var amt = parseFloat(fd.get('amount'));
+          if (!amt) throw new Error('Enter a non-zero amount.');
+          return api('admin/users/' + el.dataset.id + '/credit', { method: 'POST', body: { amount_naira: amt, note: fd.get('note') || 'Admin adjustment' } })
+            .then(function () { toast('Wallet updated'); state.me = null; render(); });
+        },
+      });
+    },
+    'models-reset': function () {
+      if (!confirm('Reset the Model Market to the default catalogue?')) return;
+      api('admin/models', { method: 'POST', body: { models: [] } }).then(function () { state.models = null; toast('Reset'); render(); }).catch(function (e) { toast(e.message, 'err'); });
+    },
+    'test-runpod': function () {
+      api('admin/settings/test', { method: 'POST' })
+        .then(function (r) { toast('RunPod connected · ' + r.gpu_types + ' GPU types'); })
+        .catch(function (e) { toast(e.message, 'err'); });
+    },
+  };
+
+  function decideDeposit(id, decision) {
+    var verb = decision === 'approve' ? 'approve and credit this deposit' : 'reject this deposit';
+    if (!confirm('Are you sure you want to ' + verb + '?')) return;
+    api('admin/deposits/' + id + '/' + decision, { method: 'POST' })
+      .then(function () { toast(decision === 'approve' ? 'Deposit credited' : 'Deposit rejected'); state.me = null; render(); })
+      .catch(function (e) { toast(e.message, 'err'); });
+  }
+
+  function podAction(id, action) {
+    api('pods/' + encodeURIComponent(id) + '/' + action, { method: 'POST' })
+      .then(function () { toast(action === 'start' ? 'Pod starting' : 'Pod stopped'); state.me = null; render(); })
+      .catch(function (e) { toast(e.message, 'err'); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-action]');
+    if (el && actions[el.dataset.action] && !el.disabled) {
+      e.preventDefault();
+      actions[el.dataset.action](el);
+      return;
+    }
+    if (!e.target.closest('.g24-user')) {
+      var menu = document.querySelector('.g24-user-menu');
+      if (menu) menu.remove();
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      closeModal();
+      var menu = document.querySelector('.g24-user-menu');
+      if (menu) menu.remove();
+    }
+  });
+  document.getElementById('g24-modal').addEventListener('click', function (e) {
+    if (e.target.id === 'g24-modal') closeModal();
+  });
+
+  view.addEventListener('submit', function (e) {
+    if (e.target.id === 'g24-deploy') { e.preventDefault(); deploy(e.target); }
+    if (e.target.id === 'g24-pricing') {
+      e.preventDefault();
+      saveSettings({ usd_ngn_rate: e.target.usd_ngn_rate.value, markup_percent: e.target.markup_percent.value }, 'Pricing saved');
+    }
+    if (e.target.id === 'g24-settings') {
+      e.preventDefault();
+      var body = {};
+      new FormData(e.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+      saveSettings(body, 'Settings saved');
+    }
+  });
+
+  view.addEventListener('change', function (e) {
+    if (e.target.closest && e.target.closest('#g24-deploy')) updateEstimate();
+  });
+
+  function deploy(form) {
+    var btn = document.getElementById('d-submit');
+    var err = document.getElementById('d-err');
+    err.textContent = '';
+    var ports = Array.prototype.map.call(form.querySelectorAll('input[name="ports"]:checked'), function (x) { return x.value; });
+    btn.disabled = true;
+    btn.textContent = 'Deploying…';
+    api('pods', { method: 'POST', body: {
+      gpu_id: form.gpu_id.value,
+      gpu_count: parseInt(form.gpu_count.value, 10) || 1,
+      cloud_type: form.querySelector('input[name="cloud_type"]:checked').value,
+      image: form.image.value,
+      name: form.name.value.trim() || 'gpu24-pod',
+      container_disk: parseInt(form.container_disk.value, 10) || 50,
+      volume: parseInt(form.volume.value, 10) || 0,
+      ports: ports,
+    } }).then(function (pod) {
+      toast('Pod created');
+      state.me = null;
+      go('pods/' + pod.id);
+    }).catch(function (e) {
+      err.textContent = e.message;
+      btn.disabled = false;
+      btn.textContent = 'Deploy pod';
+    });
+  }
+
+  function saveSettings(body, okMsg) {
+    api('admin/settings', { method: 'POST', body: body })
+      .then(function () { state.gpus = null; state.models = null; state.me = null; toast(okMsg); render(); })
+      .catch(function (e) { toast(e.message, 'err'); });
+  }
+
+  /* ---------- Boot ---------- */
+
+  window.addEventListener('hashchange', render);
+
+  function handleFlutterwaveReturn() {
+    var q = new URLSearchParams(window.location.search);
+    var txRef = q.get('tx_ref');
+    if (!txRef) return false;
+    history.replaceState(null, '', window.location.pathname + '#/billing');
+    api('deposits/flutterwave/verify', { method: 'POST', body: { tx_ref: txRef } })
+      .then(function () { toast('Payment confirmed. Your wallet has been credited.'); state.me = null; render(); })
+      .catch(function (e) { toast(e.message, 'err'); render(); });
+    return true;
+  }
+
+  setTheme(document.documentElement.getAttribute('data-theme') || 'light');
+  if (!handleFlutterwaveReturn()) render();
+})();

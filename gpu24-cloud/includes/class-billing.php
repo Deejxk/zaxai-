@@ -94,7 +94,7 @@ class GPU24_Billing
 
                 if ($balance <= 0) {
                     $client->stop_pod($row->pod_id);
-                    $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null, 'status' => 'STOPPED_LOW_BALANCE'], ['id' => $row->id]);
+                    $wpdb->update($table, ['status' => 'STOPPED_LOW_BALANCE', 'last_billed_at' => null], ['id' => $row->id]);
                 }
             }
         }

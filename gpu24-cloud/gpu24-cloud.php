@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
- * Description:       GPU cloud console powered by the RunPod API. Separate user and admin panels (outside wp-admin), billing, and a customer REST API.
- * Version:           1.0.0
+ * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
+ * Version:           1.1.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,17 +15,25 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '1.0.0');
+define('GPU24_VERSION', '1.1.0');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
 
 require_once GPU24_DIR . 'includes/class-runpod.php';
 require_once GPU24_DIR . 'includes/class-billing.php';
+require_once GPU24_DIR . 'includes/class-deposits.php';
+require_once GPU24_DIR . 'includes/class-analytics.php';
+require_once GPU24_DIR . 'includes/class-models.php';
+require_once GPU24_DIR . 'includes/class-assistant.php';
 require_once GPU24_DIR . 'includes/class-auth.php';
 require_once GPU24_DIR . 'includes/class-rest.php';
 require_once GPU24_DIR . 'includes/class-app.php';
 
+/**
+ * Money is stored as integer kobo (1 NGN = 100 kobo) everywhere.
+ * RunPod bills in USD; prices are converted with the admin-set USD→NGN rate.
+ */
 final class GPU24_Cloud
 {
     public static function init()
@@ -49,6 +57,7 @@ final class GPU24_Cloud
         if (!get_option('gpu24_settings')) {
             update_option('gpu24_settings', self::default_settings(), false);
         }
+        update_option('gpu24_db_version', GPU24_VERSION, false);
     }
 
     public static function deactivate()
@@ -68,13 +77,21 @@ final class GPU24_Cloud
     public static function default_settings()
     {
         return [
-            'api_key'             => '',
-            'markup_percent'      => 30,
-            'images'              => "runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04\nrunpod/comfyui:latest\nrunpod/stable-diffusion:latest",
-            'support_email'       => get_option('admin_email'),
-            'company'             => 'GPU24',
-            'container_disk_max'  => 200,
-            'volume_max'          => 500,
+            'api_key'            => '',
+            'markup_percent'     => 30,
+            'usd_ngn_rate'       => 1600,
+            'images'             => "runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04\nrunpod/comfyui:latest\nrunpod/stable-diffusion:latest",
+            'company'            => 'GPU24',
+            'support_email'      => get_option('admin_email'),
+            'whatsapp'           => '',
+            'container_disk_max' => 200,
+            'volume_max'         => 500,
+            'deposit_min_naira'  => 1000,
+            'bank_accounts'      => '',
+            'flw_public_key'     => '',
+            'flw_secret_key'     => '',
+            'flw_webhook_hash'   => '',
+            'anthropic_key'      => '',
         ];
     }
 
@@ -90,51 +107,69 @@ final class GPU24_Cloud
         return array_values(array_filter(array_map('trim', $lines)));
     }
 
+    /** Bank accounts entered as "Bank | Account name | Account number", one per line. */
+    public static function bank_accounts($settings = null)
+    {
+        $settings = $settings ?: self::settings();
+        $out = [];
+        foreach (preg_split('/\r\n|\r|\n/', (string) $settings['bank_accounts']) as $line) {
+            $parts = array_map('trim', explode('|', $line));
+            if (count($parts) >= 3 && $parts[0] !== '' && $parts[2] !== '') {
+                $out[] = ['bank' => $parts[0], 'name' => $parts[1], 'number' => $parts[2]];
+            }
+        }
+        return $out;
+    }
+
+    /** Template allow-list plus every Model Market image. */
+    public static function allowed_images($settings = null)
+    {
+        return array_values(array_unique(array_merge(self::images($settings), GPU24_Models::market_images())));
+    }
+
     public static function client()
     {
         return new GPU24_RunPod((string) self::settings()['api_key']);
     }
 
-    /** Converts a RunPod USD/hour price into the customer price in cents, including markup. */
-    public static function sell_cents($usd_per_hour)
+    /** RunPod USD/hour → customer price in kobo per hour, with markup and FX. */
+    public static function sell_kobo($usd_per_hour)
     {
-        $markup = (float) self::settings()['markup_percent'];
-        return (int) ceil((float) $usd_per_hour * 100 * (1 + $markup / 100));
+        $s = self::settings();
+        $markup = (float) $s['markup_percent'];
+        $rate = (float) $s['usd_ngn_rate'];
+        return (int) ceil((float) $usd_per_hour * $rate * 100 * (1 + $markup / 100));
     }
 
-    /**
-     * GPU catalogue from RunPod, cached for 10 minutes.
-     * Each item carries the sell price; raw RunPod cost is included only for admins.
-     */
+    /** GPU catalogue from RunPod, cached 10 minutes. */
     public static function catalog($force = false)
     {
         $cache = get_transient('gpu24_catalog');
         if (!$force && is_array($cache)) {
-            $items = $cache;
-        } else {
-            $raw = self::client()->list_gpus();
-            if (is_wp_error($raw)) {
-                return $raw;
-            }
-            $items = [];
-            foreach ($raw as $gpu) {
-                $secure = (float) ($gpu['securePrice'] ?? 0);
-                $community = (float) ($gpu['communityPrice'] ?? 0);
-                if ($secure <= 0 && $community <= 0) {
-                    continue;
-                }
-                $items[] = [
-                    'id'                => (string) $gpu['id'],
-                    'name'              => (string) ($gpu['displayName'] ?? $gpu['id']),
-                    'memory_gb'         => (int) ($gpu['memoryInGb'] ?? 0),
-                    'raw_secure'        => $secure,
-                    'raw_community'     => $community,
-                    'secure_cents'      => $secure > 0 ? self::sell_cents($secure) : null,
-                    'community_cents'   => $community > 0 ? self::sell_cents($community) : null,
-                ];
-            }
-            set_transient('gpu24_catalog', $items, 10 * MINUTE_IN_SECONDS);
+            return $cache;
         }
+        $raw = self::client()->list_gpus();
+        if (is_wp_error($raw)) {
+            return $raw;
+        }
+        $items = [];
+        foreach ($raw as $gpu) {
+            $secure = (float) ($gpu['securePrice'] ?? 0);
+            $community = (float) ($gpu['communityPrice'] ?? 0);
+            if ($secure <= 0 && $community <= 0) {
+                continue;
+            }
+            $items[] = [
+                'id'              => (string) $gpu['id'],
+                'name'            => (string) ($gpu['displayName'] ?? $gpu['id']),
+                'memory_gb'       => (int) ($gpu['memoryInGb'] ?? 0),
+                'raw_secure'      => $secure,
+                'raw_community'   => $community,
+                'secure_kobo'     => $secure > 0 ? self::sell_kobo($secure) : null,
+                'community_kobo'  => $community > 0 ? self::sell_kobo($community) : null,
+            ];
+        }
+        set_transient('gpu24_catalog', $items, 10 * MINUTE_IN_SECONDS);
         return $items;
     }
 
@@ -146,8 +181,8 @@ final class GPU24_Cloud
         }
         foreach ($catalog as $gpu) {
             if ($gpu['id'] === $id) {
-                $cents = $cloud === 'COMMUNITY' ? $gpu['community_cents'] : $gpu['secure_cents'];
-                return $cents ? array_merge($gpu, ['sell_cents' => $cents]) : null;
+                $kobo = $cloud === 'COMMUNITY' ? $gpu['community_kobo'] : $gpu['secure_kobo'];
+                return $kobo ? array_merge($gpu, ['sell_kobo' => $kobo]) : null;
             }
         }
         return null;
@@ -188,7 +223,28 @@ final class GPU24_Cloud
             note varchar(255) NOT NULL DEFAULT '',
             created_at datetime NOT NULL,
             PRIMARY KEY  (id),
-            KEY user_id (user_id)
+            KEY user_id (user_id),
+            KEY created_at (created_at)
+        ) {$charset};");
+
+        dbDelta("CREATE TABLE {$p}gpu24_deposits (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL,
+            method varchar(20) NOT NULL,
+            tx_ref varchar(64) NOT NULL,
+            amount_kobo bigint(20) unsigned NOT NULL,
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            bank varchar(120) NOT NULL DEFAULT '',
+            sender_name varchar(120) NOT NULL DEFAULT '',
+            reference varchar(120) NOT NULL DEFAULT '',
+            flw_id varchar(64) NOT NULL DEFAULT '',
+            decided_by bigint(20) unsigned NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY tx_ref (tx_ref),
+            KEY user_id (user_id),
+            KEY status (status)
         ) {$charset};");
     }
 }

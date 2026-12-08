@@ -1,0 +1,73 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+?>
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="<?php echo esc_attr(get_bloginfo('charset')); ?>">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<title><?php echo esc_html($settings['company'] ?? 'GPU24'); ?> Cloud · GPU Console</title>
+<script>
+// Apply saved theme before first paint to avoid a flash.
+(function () {
+  var t = null;
+  try { t = localStorage.getItem('g24_theme'); } catch (e) {}
+  if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+<link rel="stylesheet" href="<?php echo esc_url(GPU24_URL . 'assets/app.css?v=' . GPU24_VERSION); ?>">
+</head>
+<body class="g24-body">
+<a class="g24-skip" href="#g24-view">Skip to content</a>
+
+<div id="g24" class="g24" data-mode="user">
+
+  <aside class="g24-side" aria-label="Primary navigation">
+    <a class="g24-brand" href="#/" data-route-home>
+      <span class="g24-logo" aria-hidden="true">G</span>
+      <span class="g24-brand-text"><strong><?php echo esc_html($settings['company'] ?? 'GPU24'); ?></strong><small>Cloud console</small></span>
+    </a>
+    <nav id="g24-nav" class="g24-nav"></nav>
+    <div class="g24-side-foot" id="g24-side-foot"></div>
+  </aside>
+
+  <div class="g24-main">
+    <header class="g24-top" id="g24-top">
+      <div class="g24-top-title">
+        <h1 id="g24-title">GPU Console</h1>
+        <p id="g24-sub"></p>
+      </div>
+      <div class="g24-top-actions">
+        <button class="g24-switch" id="g24-switch" type="button" data-action="toggle-mode" hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+          <span id="g24-switch-label">Admin panel</span>
+        </button>
+        <button class="g24-icon-btn" type="button" data-action="toggle-theme" aria-label="Switch to dark mode" title="Toggle theme" id="g24-theme">
+          <svg class="ico ico-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+        <div id="g24-user" class="g24-user"></div>
+      </div>
+    </header>
+
+    <main id="g24-view" class="g24-view" tabindex="-1">
+      <div class="g24-loading" role="status">Loading console…</div>
+    </main>
+  </div>
+
+  <nav id="g24-tabbar" class="g24-tabbar" aria-label="Mobile navigation"></nav>
+  <div id="g24-modal" class="g24-modal" hidden></div>
+  <div id="g24-toasts" class="g24-toasts" aria-live="polite"></div>
+</div>
+
+<script>
+window.GPU24 = <?php echo wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+</script>
+<script src="<?php echo esc_url(GPU24_URL . 'assets/app.js?v=' . GPU24_VERSION); ?>" defer></script>
+</body>
+</html>
