@@ -69,10 +69,33 @@ class GPU24_Billing
         }
     }
 
+    /** Stopped pods keep their volume on RunPod, which still costs storage. Charge it per GB. */
+    public static function bill_volumes()
+    {
+        global $wpdb;
+        $table = $wpdb->prefix . 'gpu24_pods';
+        $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE volume_gb > 0 AND status IN ('EXITED','STOPPED_LOW_BALANCE')");
+        $usd_gb_month = (float) GPU24_Cloud::settings()['volume_usd_gb_month'];
+        $now = time();
+        foreach ((array) $rows as $row) {
+            if (empty($row->volume_billed_at)) {
+                $wpdb->update($table, ['volume_billed_at' => gmdate('Y-m-d H:i:s', $now)], ['id' => $row->id]);
+                continue;
+            }
+            $elapsed = max(0, $now - strtotime($row->volume_billed_at . ' UTC'));
+            $kobo = (int) floor(GPU24_Cloud::sell_kobo($row->volume_gb * $usd_gb_month / 730) * $elapsed / 3600);
+            if ($kobo >= 100) { // charge in steps of at least one naira
+                self::adjust($row->user_id, -$kobo, 'usage', 'Pod ' . $row->pod_id . ' stored volume');
+                $wpdb->update($table, ['volume_billed_at' => gmdate('Y-m-d H:i:s', $now)], ['id' => $row->id]);
+            }
+        }
+    }
+
     public static function tick()
     {
         global $wpdb;
         GPU24_Endpoints::bill();
+        self::bill_volumes();
 
         $table = $wpdb->prefix . 'gpu24_pods';
         $rows  = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('RUNNING','PROVISIONING','STARTING')");
@@ -109,7 +132,7 @@ class GPU24_Billing
 
                 if ($balance <= 0) {
                     $client->stop_pod($row->pod_id);
-                    $wpdb->update($table, ['status' => 'STOPPED_LOW_BALANCE', 'last_billed_at' => null], ['id' => $row->id]);
+                    $wpdb->update($table, ['status' => 'STOPPED_LOW_BALANCE', 'last_billed_at' => null, 'volume_billed_at' => gmdate('Y-m-d H:i:s', $now)], ['id' => $row->id]);
                 }
             }
         }

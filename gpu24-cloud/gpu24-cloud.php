@@ -3,7 +3,7 @@
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
  * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
- * Version:           1.2.0
+ * Version:           1.3.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '1.2.0');
+define('GPU24_VERSION', '1.3.0');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
@@ -96,6 +96,7 @@ final class GPU24_Cloud
             'flw_secret_key'     => '',
             'flw_webhook_hash'   => '',
             'anthropic_key'      => '',
+            'volume_usd_gb_month' => 0.20,
         ];
     }
 
@@ -170,6 +171,8 @@ final class GPU24_Cloud
                 'max_secure'      => (int) ($gpu['maxCount']['secure'] ?? 0),
                 'max_community'   => (int) ($gpu['maxCount']['community'] ?? 0),
                 'availability'    => (string) ($gpu['availability'] ?? ''),
+                'pool'            => (string) ($gpu['pool'] ?? ''),
+                'serverless_kobo' => !empty($gpu['price']['serverless']) ? self::sell_kobo((float) $gpu['price']['serverless']) : null,
                 'raw_secure'      => $secure,
                 'raw_community'   => $community,
                 'secure_kobo'     => $secure > 0 ? self::sell_kobo($secure) : null,
@@ -215,6 +218,8 @@ final class GPU24_Cloud
             status varchar(40) NOT NULL DEFAULT 'PENDING',
             image varchar(255) NOT NULL DEFAULT '',
             ports varchar(255) NOT NULL DEFAULT '',
+            volume_gb int(10) unsigned NOT NULL DEFAULT 0,
+            volume_billed_at datetime NULL,
             created_at datetime NOT NULL,
             last_billed_at datetime NULL,
             PRIMARY KEY  (id),

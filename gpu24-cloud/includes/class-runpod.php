@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 class GPU24_RunPod
 {
     const BASE = 'https://api.runpod.io/v2';
+    const RUN  = 'https://api.runpod.ai/v2';
 
     private $key;
 
@@ -29,14 +30,14 @@ class GPU24_RunPod
             return new WP_Error('gpu24_no_key', 'The RunPod API key is not configured yet.', ['status' => 503]);
         }
 
-        $url = self::BASE . $path;
+        $url = strpos($path, 'https://') === 0 ? $path : self::BASE . $path;
         if (!empty($query)) {
             $url = add_query_arg($query, $url);
         }
 
         $args = [
             'method'  => $method,
-            'timeout' => 30,
+            'timeout' => strpos($path, 'https://') === 0 ? 95 : 30,
             'headers' => [
                 'Authorization' => 'Bearer ' . $this->key,
                 'Content-Type'  => 'application/json',
@@ -185,6 +186,17 @@ class GPU24_RunPod
             $sum += (float) ($r['totalAmount'] ?? 0);
         }
         return $sum;
+    }
+
+    /** Run a job on a serverless endpoint and wait for the result (queue API). */
+    public function endpoint_run($id, $input)
+    {
+        return $this->request('POST', self::RUN . '/' . rawurlencode($id) . '/runsync', null, ['input' => $input]);
+    }
+
+    public function endpoint_job($id, $job)
+    {
+        return $this->request('GET', self::RUN . '/' . rawurlencode($id) . '/status/' . rawurlencode($job));
     }
 
     public function endpoint_workers($id)

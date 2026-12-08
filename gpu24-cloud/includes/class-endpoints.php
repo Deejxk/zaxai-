@@ -120,8 +120,21 @@ class GPU24_Endpoints
             return self::err('gpu24_image', 'That image is not allowed.', 400);
         }
 
-        // Pre-check only: one hour at a conservative $0.50/GPU/hr estimate before the endpoint is created.
-        $hour = GPU24_Cloud::sell_kobo(0.5) * $count;
+        $catalog = GPU24_Cloud::catalog();
+        if (is_wp_error($catalog)) {
+            return $catalog;
+        }
+        $unit = null;
+        foreach ($catalog as $g) {
+            if ($g['pool'] === $pool && $g['serverless_kobo']) {
+                $unit = $unit === null ? $g['serverless_kobo'] : max($unit, $g['serverless_kobo']);
+            }
+        }
+        if ($unit === null) {
+            return self::err('gpu24_invalid', 'Choose a GPU pool from the list.', 400);
+        }
+        // Require one hour of active time at this pool's price before the endpoint is created.
+        $hour = $unit * $count;
         if (GPU24_Billing::balance($uid) < $hour) {
             return self::err('gpu24_insufficient_funds',
                 sprintf('Insufficient balance. Add at least ₦%s to create an endpoint.', number_format($hour / 100, 2)), 402);
@@ -171,6 +184,32 @@ class GPU24_Endpoints
         return rest_ensure_response($out);
     }
 
+    /** POST /endpoints/{id}/run — runs a job with the customer's JSON input and returns the result. */
+    public static function run(WP_REST_Request $request)
+    {
+        $uid = get_current_user_id();
+        $id = (string) $request['id'];
+        if (!self::owns($uid, $id)) {
+            return self::err('gpu24_not_found', 'Endpoint not found.', 404);
+        }
+        if (GPU24_Billing::balance($uid) <= 0) {
+            return self::err('gpu24_insufficient_funds', 'Add funds before running this endpoint.', 402);
+        }
+        $p = self::body($request);
+        $input = isset($p['input']) && is_array($p['input']) ? $p['input'] : new stdClass();
+        return rest_ensure_response(GPU24_Cloud::client()->endpoint_run($id, $input));
+    }
+
+    /** GET /endpoints/{id}/jobs/{job} — status and output of a job. */
+    public static function job(WP_REST_Request $request)
+    {
+        $id = (string) $request['id'];
+        if (!self::owns(get_current_user_id(), $id)) {
+            return self::err('gpu24_not_found', 'Endpoint not found.', 404);
+        }
+        return rest_ensure_response(GPU24_Cloud::client()->endpoint_job($id, (string) $request['job']));
+    }
+
     /** DELETE /endpoints/{id} */
     public static function destroy(WP_REST_Request $request)
     {
@@ -197,6 +236,7 @@ class GPU24_Endpoints
             'status'      => (string) ($e['status'] ?? ''),
             'workers'     => $e['workers'] ?? null,
             'gpu'         => $e['gpu'] ?? null,
+            'run_path'    => '/endpoints/' . (string) ($e['id'] ?? '') . '/run',
             'created_at'  => $e['createdAt'] ?? null,
         ];
     }

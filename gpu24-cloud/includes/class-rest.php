@@ -66,6 +66,8 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => ['GPU24_Endpoints', 'destroy'], 'permission_callback' => $u],
         ]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/run', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'run'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/jobs/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'job'], 'permission_callback' => $u]);
         register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => '__return_true']);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [
@@ -146,6 +148,8 @@ class GPU24_REST
                 'secure_kobo'    => $gpu['secure_kobo'],
                 'community_kobo' => $gpu['community_kobo'],
                 'availability'   => $gpu['availability'] ?? '',
+                'pool'           => $gpu['pool'] ?? '',
+                'serverless_kobo' => $gpu['serverless_kobo'] ?? null,
             ];
             if ($is_admin) {
                 $item['raw_secure_usd'] = $gpu['raw_secure'];
@@ -315,6 +319,11 @@ class GPU24_REST
             return self::error('gpu24_upstream', 'RunPod did not return a pod id.', 502);
         }
 
+        // RunPod reports the real hourly cost (GPU plus storage). Never charge less than that with markup.
+        if (!empty($pod['cost'])) {
+            $rate = max($rate, GPU24_Cloud::sell_kobo((float) $pod['cost']));
+        }
+
         global $wpdb;
         $now = current_time('mysql', true);
         $wpdb->insert($wpdb->prefix . 'gpu24_pods', [
@@ -329,6 +338,7 @@ class GPU24_REST
             'status'         => strtoupper((string) ($pod['status'] ?? 'PROVISIONING')),
             'image'          => $image,
             'ports'          => implode(',', $ports),
+            'volume_gb'      => $vol > 0 ? max(10, $vol) : 0,
             'created_at'     => $now,
             'last_billed_at' => $now,
         ]);
@@ -361,7 +371,7 @@ class GPU24_REST
                 return $res;
             }
             GPU24_Billing::settle($row);
-            $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null], ['id' => $row->id]);
+            $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null, 'volume_billed_at' => current_time('mysql', true)], ['id' => $row->id]);
         }
         return rest_ensure_response(self::format_pod(self::find_pod($row->pod_id)));
     }
@@ -662,13 +672,18 @@ class GPU24_REST
         if ($search !== '') {
             $query['search'] = rawurlencode($search);
         }
+        $want_serverless = $request['kind'] === 'serverless';
+        if ($want_serverless) {
+            $query['product'] = 'SERVERLESS';
+        }
         $list = GPU24_Cloud::client()->list_templates($query);
         if (is_wp_error($list)) {
             return $list;
         }
         $out = [];
         foreach ((array) $list as $t) {
-            if (!empty($t['serverless']) || empty($t['image'])) {
+            // kind=serverless lists worker images for endpoints; the default lists pod images.
+            if (empty($t['image']) || (!empty($t['serverless']) !== $want_serverless)) {
                 continue;
             }
             $out[] = [

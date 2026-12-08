@@ -291,6 +291,7 @@
     { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' },
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
     { id: 'pods', label: 'My Pods', icon: 'server' },
+    { id: 'endpoints', label: 'Serverless', icon: 'waves' },
     { id: 'analytics', label: 'Analytics', icon: 'chart' },
     { id: 'billing', label: 'Wallet & Deposits', icon: 'wallet' },
     { id: 'api-keys', label: 'API Keys', icon: 'key' },
@@ -331,6 +332,7 @@
     catalog: ['GPU Catalog', 'Live GPU availability and hourly pricing in naira'],
     deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
     pods: ['My Pods', 'Start, stop and connect to your pods'],
+    endpoints: ['Serverless', 'Endpoints that scale to zero and bill only while working'],
     analytics: ['Analytics', 'Spending, deposits and usage over time'],
     billing: ['Wallet & Deposits', 'Fund your account by card, transfer or bank'],
     'api-keys': ['API Keys', 'Control GPUs from your own code'],
@@ -930,6 +932,37 @@
     });
   }
 
+  /* ---------- Serverless endpoints ---------- */
+
+  function poolOptions(gpus) {
+    var pools = {};
+    gpus.forEach(function (g) {
+      if (!g.pool || !g.serverless_kobo) return;
+      var p = pools[g.pool] || (pools[g.pool] = { id: g.pool, names: [], kobo: 0, mem: g.memory_gb });
+      p.names.push(g.name.replace(' (no capacity now)', ''));
+      p.kobo = Math.max(p.kobo, g.serverless_kobo);
+    });
+    return Object.keys(pools).map(function (k) { return pools[k]; }).sort(function (a, b) { return a.kobo - b.kobo; });
+  }
+
+  async function viewEndpoints() {
+    var res = await Promise.all([api('endpoints'), ensureGpus()]);
+    var list = Array.isArray(res[0]) ? res[0] : [];
+    var rows = list.length ? '<div class="g24-list">' + list.map(function (e) {
+      var w = e.workers || {};
+      var pool = e.gpu && e.gpu.pools ? e.gpu.pools.join(', ') : '';
+      return '<div class="g24-row"><div class="grow"><strong>' + esc(e.name) + '</strong>' +
+        '<div class="g24-muted"><code>' + esc(e.image) + '</code></div>' +
+        '<div class="g24-muted">Pool ' + esc(pool) + ' · up to ' + (w.max != null ? w.max : '?') + ' workers · idle timeout ' + (w.idleTimeout != null ? w.idleTimeout : '?') + 's</div></div>' +
+        '<div class="g24-actions"><button class="g24-btn sm" type="button" data-action="ep-run" data-id="' + esc(e.id) + '" data-name="' + esc(e.name) + '">' + ico('play') + 'Run</button>' +
+        '<button class="g24-btn ghost sm" type="button" data-action="ep-delete" data-id="' + esc(e.id) + '" aria-label="Delete endpoint">' + ico('trash') + 'Delete</button></div></div>';
+    }).join('') + '</div>' : emptyState('No endpoints yet', 'Create an endpoint to run a model on demand. It scales to zero when idle, so you only pay while it works.');
+    return '<div class="g24-enter">' + pageHead('Serverless', 'Endpoints start a GPU when a job arrives and stop when idle.', '<button class="g24-btn" type="button" data-action="ep-create">' + ico('plus') + 'New endpoint</button>') +
+      '<div class="g24-card" style="margin-bottom:14px">' + rows + '</div>' +
+      '<div class="g24-card"><h3>How billing works</h3><p class="g24-muted">You are charged for the seconds your workers are active, at the pool price shown when you create the endpoint. Idle endpoints with zero workers cost nothing. Usage is deducted from your wallet every few minutes.</p>' +
+      '<p class="g24-muted" style="margin-top:8px">Call an endpoint from your own code with your GPU24 API key: <code>POST /endpoints/{id}/run</code> with a JSON body like <code>{"input": {"prompt": "hello"}}</code>.</p></div></div>';
+  }
+
   /* Admin deposits & analytics */
 
   var depFilter = 'pending';
@@ -1033,6 +1066,11 @@
     return '<div class="g24-enter">' + pageHead('Model Market', 'Set the Docker image and settings for each free model. Models without an image show "Setup needed".') +
       '<div class="g24-grid stats" style="margin-bottom:14px">' + statCard('Models', models.length, 'int', 'In the market', 'store') + statCard('Ready to deploy', ready, 'int', 'Have an image', 'check') + statCard('Setup needed', models.length - ready, 'int', 'Missing an image', 'spark') + '</div>' +
       '<div class="g24-card" style="margin-bottom:14px"><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Model</th><th>Category</th><th>Docker image</th><th>Consent</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<div class="g24-card" style="margin-bottom:14px"><h3>Find a Docker image on RunPod</h3><p class="g24-muted" style="margin-bottom:10px">Search RunPod\'s template catalogue, copy an image, then paste it into the "image" field of a model below. Community images are published by third parties.</p>' +
+        '<div class="g24-form-grid"><div class="g24-field"><label for="tpl-q">Search</label><input class="g24-input" id="tpl-q" placeholder="e.g. comfyui, whisper, face"></div>' +
+        '<div class="g24-field"><label for="tpl-src">List</label><select class="g24-select" id="tpl-src"><option value="official">RunPod official</option><option value="community" selected>Community</option><option value="verified">Verified</option></select></div>' +
+        '<div class="g24-field"><label for="tpl-kind">Type</label><select class="g24-select" id="tpl-kind"><option value="pod">Pod images (Model Market)</option><option value="serverless">Serverless worker images</option></select></div></div>' +
+        '<button class="g24-btn ghost" type="button" data-action="tpl-search">' + ico('search') + 'Search templates</button><div id="tpl-results" style="margin-top:12px"></div></div>' +
       '<div class="g24-card"><h3>Catalogue editor (JSON)</h3><p class="g24-muted" style="margin-bottom:10px">Fields: id, name, category (voice, live, image, speech, llm, dev), summary, license, source, image, ports (e.g. "7860/http"), min_vram_gb, consent_required, tags, featured.</p>' +
         '<form id="g24-models-form" novalidate><textarea class="g24-textarea code" id="mk-json" name="json" rows="18" spellcheck="false">' + esc(d.json) + '</textarea>' +
         '<div class="g24-actions" style="margin-top:12px"><button class="g24-btn" type="submit">Save market</button><button class="g24-btn ghost" type="button" data-action="models-reset">Reset to defaults</button></div>' +
@@ -1115,6 +1153,10 @@
       ['POST', '/pods/{id}/stop', 'Stop a pod'],
       ['DELETE', '/pods/{id}', 'Terminate a pod'],
       ['GET', '/analytics?range=30', 'Spend and usage series'],
+      ['GET', '/endpoints', 'List your serverless endpoints'],
+      ['POST', '/endpoints', 'Create a serverless endpoint'],
+      ['POST', '/endpoints/{id}/run', 'Run a job: send {"input": {...}} and get the result'],
+      ['DELETE', '/endpoints/{id}', 'Delete an endpoint'],
       ['GET', '/transactions', 'Wallet ledger'],
     ];
     return '<div class="g24-enter">' + pageHead('API Docs', 'Authenticate with a Bearer API key from the API Keys page.') +
@@ -1158,7 +1200,7 @@
   }
 
   async function viewMore() {
-    var items = [['catalog', 'GPU Catalog', 'cpu'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
+    var items = [['catalog', 'GPU Catalog', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
     return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
       '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
         return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
@@ -1532,7 +1574,7 @@
 
   var ROUTES = {
     dashboard: viewDashboard, market: viewMarket, assistant: viewAssistant, catalog: viewCatalog, deploy: viewDeploy, pods: viewPods,
-    analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
+    endpoints: viewEndpoints, analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
     settings: viewSettings, more: viewMore,
     admin: viewAdminOverview, 'admin/analytics': viewAdminAnalytics, 'admin/deposits': viewAdminDeposits,
     'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions,
@@ -1717,6 +1759,64 @@
           });
         },
       });
+    },
+    'ep-create': function () {
+      ensureGpus().then(function (gpus) {
+        var pools = poolOptions(gpus);
+        if (!pools.length) { toast('No serverless GPU pools are available right now.', 'err'); return; }
+        openModal({
+          title: 'New serverless endpoint',
+          body: '<div class="g24-field"><label for="ep-name">Name</label><input class="g24-input" id="ep-name" name="name" maxlength="64" required placeholder="e.g. image-generator"></div>' +
+            '<div class="g24-field"><label for="ep-image">Docker image</label><input class="g24-input" id="ep-image" name="image" required placeholder="e.g. runpod/worker-comfyui:latest"><div class="g24-hint">Must be a serverless worker image that implements the RunPod handler.</div></div>' +
+            '<div class="g24-field"><label for="ep-pool">GPU pool</label><select class="g24-select" id="ep-pool" name="pool">' + pools.map(function (p) {
+              return '<option value="' + esc(p.id) + '">' + esc(p.names.slice(0, 2).join(' / ')) + ' · ' + p.mem + ' GB · ' + hourly(p.kobo) + ' while active</option>';
+            }).join('') + '</select></div>' +
+            '<div class="g24-form-grid"><div class="g24-field"><label for="ep-max">Max workers</label><input class="g24-input" id="ep-max" name="max_workers" type="number" min="1" max="10" value="1"></div>' +
+            '<div class="g24-field"><label for="ep-idle">Idle timeout (seconds)</label><input class="g24-input" id="ep-idle" name="idle_timeout" type="number" min="1" max="3600" value="5"></div></div>',
+          submit: 'Create endpoint',
+          onSubmit: function (fd) {
+            return api('endpoints', { method: 'POST', body: { name: fd.get('name'), image: fd.get('image'), pool: fd.get('pool'), max_workers: Number(fd.get('max_workers')), idle_timeout: Number(fd.get('idle_timeout')) } })
+              .then(function () { toast('Endpoint created'); render(); });
+          },
+        });
+      }).catch(function (e) { toast(e.message, 'err'); });
+    },
+    'ep-delete': function (el) {
+      if (!confirm('Delete this endpoint? Jobs sent to it will fail.')) return;
+      api('endpoints/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' })
+        .then(function () { toast('Endpoint deleted'); render(); })
+        .catch(function (e) { toast(e.message, 'err'); });
+    },
+    'ep-run': function (el) {
+      var id = el.dataset.id;
+      openModal({
+        title: 'Run ' + (el.dataset.name || 'endpoint'),
+        body: '<div class="g24-field"><label for="ep-input">Input (JSON)</label><textarea class="g24-textarea code" id="ep-input" name="input" rows="6" spellcheck="false">{\n  "prompt": "hello"\n}</textarea><div class="g24-hint">The first job can take a minute while a worker starts.</div></div>' +
+          '<div class="g24-field"><label>Result</label><pre class="g24-code" id="ep-output" style="max-height:240px;overflow:auto;white-space:pre-wrap">Not run yet</pre></div>',
+        submit: 'Run job',
+        onSubmit: function (fd) {
+          var input;
+          try { input = JSON.parse(fd.get('input') || '{}'); } catch (e) { return Promise.reject(new Error('The input is not valid JSON.')); }
+          var out = document.getElementById('ep-output');
+          out.textContent = 'Running…';
+          return api('endpoints/' + encodeURIComponent(id) + '/run', { method: 'POST', body: { input: input } })
+            .then(function (r) { out.textContent = JSON.stringify(r, null, 2); return true; })
+            .catch(function (e) { out.textContent = 'Failed'; throw e; });
+        },
+      });
+    },
+    'tpl-search': function () {
+      var q = document.getElementById('tpl-q').value.trim();
+      var src = document.getElementById('tpl-src').value;
+      var box = document.getElementById('tpl-results');
+      box.innerHTML = '<p class="g24-muted">Searching…</p>';
+      api('admin/templates?source=' + encodeURIComponent(src) + '&kind=' + encodeURIComponent(document.getElementById('tpl-kind').value) + '&search=' + encodeURIComponent(q)).then(function (r) {
+        var t = r.templates || [];
+        box.innerHTML = t.length ? '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Template</th><th>Docker image</th><th>Ports</th><th>Users</th><th></th></tr></thead><tbody>' + t.map(function (x) {
+          return '<tr><td><strong>' + esc(x.name) + '</strong></td><td><code>' + esc(x.image) + '</code></td><td class="g24-muted">' + esc((x.ports || []).join(', ')) + '</td><td>' + (x.deployers != null ? x.deployers : '—') + '</td>' +
+            '<td style="text-align:right"><button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(x.image) + '">' + ico('copy') + ' Copy image</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="g24-muted">No pod templates match. Try another word or the community list.</p>';
+      }).catch(function (e) { box.innerHTML = '<p class="g24-muted">' + esc(e.message) + '</p>'; });
     },
     'key-delete': function (el) {
       if (!confirm('Revoke this API key? Apps using it will stop working.')) return;
