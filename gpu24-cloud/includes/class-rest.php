@@ -773,6 +773,7 @@ class GPU24_REST
         }
         return rest_ensure_response([
             'models'     => array_map(['GPU24_Models', 'public_view'], $models),
+            'volume_kobo_gb_hour' => GPU24_Cloud::volume_kobo_gb_hour(true),
             'categories' => GPU24_Models::categories(),
         ]);
     }

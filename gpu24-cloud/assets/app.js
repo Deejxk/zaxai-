@@ -74,7 +74,7 @@
     chevron: '<path d="M9 18l6-6-6-6"/>',
     send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
   };
-  var CAT_ICON = { voice: 'mic', live: 'video', image: 'image', speech: 'waves', llm: 'brain', dev: 'code' };
+  var CAT_ICON = { voice: 'mic', live: 'users', video: 'video', image: 'image', speech: 'waves', llm: 'brain', train: 'spark', threed: 'grid', dev: 'code' };
 
   function ico(name, cls) {
     return '<svg class="ico' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
@@ -1308,7 +1308,7 @@
     var unit = Number(cloud === 'COMMUNITY' ? opt.dataset.community : opt.dataset.secure);
     var rate = unit * count;
     var mm = modelById(document.getElementById('ml-launch').dataset.id);
-    var me = state.me || { balance_kobo: 0, volume_kobo_gb_hour: 0 };
+    var me = state.me || { balance_kobo: 0, volume_kobo_gb_hour: (state.models && state.models.volume_kobo_gb_hour) || 0 };
     var store = mm && mm.volume > 0 ? Math.ceil(Math.max(10, mm.volume) * (me.volume_kobo_gb_hour || 0)) : 0;
     var st = document.getElementById('ml-store');
     if (st) st.textContent = hourly(store);
