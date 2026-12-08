@@ -1,0 +1,102 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Prepaid credit ledger. Balances are integer cents stored in user meta.
+ * A cron tick every 5 minutes bills running pods pro-rata and stops pods
+ * whose owner has run out of credit.
+ */
+class GPU24_Billing
+{
+    const HOOK = 'gpu24_billing_tick';
+
+    public static function init()
+    {
+        add_filter('cron_schedules', [__CLASS__, 'schedules']);
+        add_action(self::HOOK, [__CLASS__, 'tick']);
+    }
+
+    public static function schedules($schedules)
+    {
+        $schedules['gpu24_five'] = ['interval' => 300, 'display' => 'Every 5 minutes (GPU24)'];
+        return $schedules;
+    }
+
+    public static function schedule()
+    {
+        if (!wp_next_scheduled(self::HOOK)) {
+            wp_schedule_event(time() + 60, 'gpu24_five', self::HOOK);
+        }
+    }
+
+    public static function unschedule()
+    {
+        wp_clear_scheduled_hook(self::HOOK);
+    }
+
+    public static function balance($user_id)
+    {
+        return (int) get_user_meta($user_id, 'gpu24_balance_cents', true);
+    }
+
+    public static function adjust($user_id, $amount_cents, $type, $note = '')
+    {
+        global $wpdb;
+        $new = self::balance($user_id) + (int) $amount_cents;
+        update_user_meta($user_id, 'gpu24_balance_cents', $new);
+        $wpdb->insert($wpdb->prefix . 'gpu24_transactions', [
+            'user_id'      => (int) $user_id,
+            'amount_cents' => (int) $amount_cents,
+            'type'         => sanitize_key($type),
+            'note'         => substr(sanitize_text_field($note), 0, 250),
+            'created_at'   => current_time('mysql', true),
+        ]);
+        return $new;
+    }
+
+    public static function tick()
+    {
+        global $wpdb;
+        $table = $wpdb->prefix . 'gpu24_pods';
+        $rows  = $wpdb->get_results("SELECT * FROM {$table} WHERE status IN ('RUNNING','PENDING')");
+        if (!$rows) {
+            return;
+        }
+
+        $client = GPU24_Cloud::client();
+        $now    = time();
+
+        foreach ($rows as $row) {
+            $remote = $client->get_pod($row->pod_id);
+
+            if (is_wp_error($remote)) {
+                if ($remote->get_error_code() === 'gpu24_runpod' && $remote->get_error_data()['status'] === 404) {
+                    $wpdb->update($table, ['status' => 'TERMINATED', 'last_billed_at' => null], ['id' => $row->id]);
+                }
+                continue; // transient error: try again on the next tick
+            }
+
+            $status = strtoupper((string) ($remote['desiredStatus'] ?? $row->status));
+            if ($status !== 'RUNNING') {
+                $wpdb->update($table, ['status' => $status, 'last_billed_at' => null], ['id' => $row->id]);
+                continue;
+            }
+
+            $last    = $row->last_billed_at ? strtotime($row->last_billed_at . ' UTC') : $now;
+            $elapsed = max(0, $now - $last);
+            $charge  = (int) ceil($row->rate_cents * $elapsed / 3600);
+
+            if ($charge > 0) {
+                $balance = self::adjust($row->user_id, -$charge, 'usage', 'Pod ' . $row->pod_id . ' runtime');
+                $wpdb->update($table, ['status' => 'RUNNING', 'last_billed_at' => gmdate('Y-m-d H:i:s', $now)], ['id' => $row->id]);
+
+                if ($balance <= 0) {
+                    $client->stop_pod($row->pod_id);
+                    $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null, 'status' => 'STOPPED_LOW_BALANCE'], ['id' => $row->id]);
+                }
+            }
+        }
+    }
+}

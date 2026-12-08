@@ -1,0 +1,61 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Serves the standalone console at /gpu24/. It is a separate document from
+ * wp-admin and the front-end theme, so the user and admin panels never load
+ * WordPress chrome.
+ */
+class GPU24_App
+{
+    public static function init()
+    {
+        add_action('init', [__CLASS__, 'add_rewrite']);
+        add_filter('query_vars', function ($vars) {
+            $vars[] = 'gpu24_app';
+            return $vars;
+        });
+        add_action('template_redirect', [__CLASS__, 'render']);
+    }
+
+    public static function add_rewrite()
+    {
+        add_rewrite_rule('^gpu24/?$', 'index.php?gpu24_app=1', 'top');
+    }
+
+    public static function render()
+    {
+        if (!get_query_var('gpu24_app')) {
+            return;
+        }
+
+        $settings = GPU24_Cloud::settings();
+        $user     = wp_get_current_user();
+        $logged   = is_user_logged_in();
+        $home     = home_url('/gpu24/');
+
+        $config = [
+            'restUrl'      => rest_url(GPU24_REST::NS),
+            'nonce'        => wp_create_nonce('wp_rest'),
+            'loggedIn'     => $logged,
+            'isAdmin'      => $logged && current_user_can('manage_options'),
+            'user'         => $logged ? ['id' => $user->ID, 'name' => $user->display_name, 'email' => $user->user_email] : null,
+            'loginUrl'     => wp_login_url($home),
+            'registerUrl'  => wp_registration_url(),
+            'logoutUrl'    => $logged ? wp_logout_url($home) : null,
+            'resetUrl'     => wp_lostpassword_url($home),
+            'homeUrl'      => $home,
+            'company'      => $settings['company'],
+            'supportEmail' => $settings['support_email'],
+        ];
+
+        status_header(200);
+        nocache_headers();
+        header('X-Robots-Tag: noindex, nofollow', true);
+        header('Content-Type: text/html; charset=' . get_bloginfo('charset'));
+        include GPU24_DIR . 'templates/app.php';
+        exit;
+    }
+}
