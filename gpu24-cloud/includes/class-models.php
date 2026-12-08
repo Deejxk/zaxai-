@@ -43,6 +43,20 @@ class GPU24_Models
                 'tags' => ['face swap', 'video', 'enhance'], 'featured' => true,
             ],
             [
+                'id' => 'infinitetalk', 'name' => 'InfiniteTalk Lip Sync', 'category' => 'live',
+                'summary' => 'Make a photo or video speak: audio-driven lip sync and talking video in a ComfyUI workspace.',
+                'license' => 'See repository', 'source' => 'https://github.com/MeiGen-AI/InfiniteTalk',
+                'image' => 'promptalchemist/comfyui-docker-new:latest', 'ports' => ['8188/http'], 'min_vram_gb' => 24, 'consent_required' => true,
+                'tags' => ['lip sync', 'talking video', 'avatar'],
+            ],
+            [
+                'id' => 'liveportrait', 'name' => 'LivePortrait', 'category' => 'live',
+                'summary' => 'Animate a portrait photo with the expressions and head movement from a driving video.',
+                'license' => 'See repository', 'source' => 'https://github.com/KwaiVGI/LivePortrait',
+                'image' => 'camenduru/live-portrait-temp2:latest', 'ports' => ['7860/http'], 'min_vram_gb' => 12, 'consent_required' => true,
+                'tags' => ['portrait', 'animation', 'face'],
+            ],
+            [
                 'id' => 'deep-live-cam', 'name' => 'Deep-Live-Cam', 'category' => 'live',
                 'summary' => 'Real-time face swap for live streams and video calls, using a single reference photo.',
                 'license' => 'See repository', 'source' => 'https://github.com/hacksider/Deep-Live-Cam',
