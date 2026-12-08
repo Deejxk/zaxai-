@@ -387,6 +387,7 @@
 
   function renderChrome(route) {
     root.setAttribute('data-mode', state.mode);
+    if (!root.hasAttribute('data-booted')) setTimeout(function () { root.setAttribute('data-booted', '1'); }, 900);
 
     var nav = document.getElementById('g24-nav');
     var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' }]);

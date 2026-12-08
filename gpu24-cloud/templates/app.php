@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 (function () {
   var t = null;
   try { t = localStorage.getItem('g24_theme'); } catch (e) {}
-  if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (!t) t = 'dark';
   document.documentElement.setAttribute('data-theme', t);
 })();
 </script>
