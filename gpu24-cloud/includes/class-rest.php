@@ -66,7 +66,7 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => ['GPU24_Endpoints', 'destroy'], 'permission_callback' => $u],
         ]);
-        register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => '__return_true']);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [
             ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_models_get'], 'permission_callback' => $a],
