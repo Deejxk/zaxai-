@@ -1406,3 +1406,10 @@ html[data-theme="light"] .g24-side-wallet .sw-head button:hover { background: rg
 
 /* sidebar rows keep their full height (same spacing in user and admin panels); the list scrolls on short screens */
 .g24-nav a, .g24-nav .g24-nav-label { flex: none; }
+
+/* 20 rows per page on every table and list */
+.g24-tblpager:empty { display: none; }
+.g24-tblpager .g24-pager { margin: 14px 0 2px; }
+.g24-table tbody tr[hidden], .g24-list > [hidden] { display: none !important; }
+.g24-card { scroll-margin-top: calc(var(--top-fix, 0px) + 84px); }
+.g24-hgrid > [hidden] { display: none !important; }

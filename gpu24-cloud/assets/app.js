@@ -979,7 +979,7 @@
   }
 
   var marketPage = 1;
-  function marketPer() { return window.matchMedia && window.matchMedia('(max-width: 640px)').matches ? 12 : 24; }
+  function marketPer() { return 20; }
   function marketPager(pages, total, per) {
     if (pages <= 1) return '';
     var nums = [];
@@ -2994,6 +2994,55 @@
   }
 
   /* ---------- Boot ---------- */
+
+  /* Every table and row list shows 20 rows per page. Applied to whatever is rendered, so new tables get it too. */
+  var TBL_PER = 20, tblPages = {}, tblSeq = 0, tblQueued = false;
+  function tblRows(el) {
+    return Array.prototype.filter.call(el.children, function (r) { return r.nodeType === 1; });
+  }
+  function tblApply(el, scroll) {
+    var rows = tblRows(el), key = el.getAttribute('data-pg');
+    var pages = Math.max(1, Math.ceil(rows.length / TBL_PER));
+    var page = Math.min(Math.max(1, tblPages[key] || 1), pages);
+    tblPages[key] = page;
+    rows.forEach(function (r, i) { r.hidden = i < (page - 1) * TBL_PER || i >= page * TBL_PER; });
+    var host = el.tagName === 'TBODY' ? (el.closest('.g24-table-wrap') || el.parentNode) : el;
+    var old = host.nextElementSibling;
+    if (old && old.classList.contains('g24-tblpager')) old.remove();
+    var box = document.createElement('div');
+    box.className = 'g24-tblpager';
+    box.setAttribute('data-for', key);
+    box.innerHTML = pagerHtml('tbl-page', page, pages, rows.length, TBL_PER, 'Table pages');
+    host.parentNode.insertBefore(box, host.nextSibling);
+    if (scroll) (host.closest('.g24-card') || host).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function tblScan() {
+    tblQueued = false;
+    var all = document.querySelectorAll('.g24-table tbody, .g24-list, .g24-hgrid');
+    Array.prototype.forEach.call(all, function (el, i) {
+      if (el.hasAttribute('data-pg')) return;
+      var inModal = !!el.closest('#g24-modal');
+      el.setAttribute('data-pg', (inModal ? 'modal' : location.hash.split('?')[0]) + ':' + i + ':' + (inModal ? ++tblSeq : 0));
+      if (tblRows(el).length > TBL_PER) tblApply(el, false);
+    });
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(function () {
+      if (tblQueued) return;
+      tblQueued = true;
+      Promise.resolve().then(tblScan);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  actions['tbl-page'] = function (el) {
+    var box = el.closest('.g24-tblpager');
+    if (!box) return;
+    var key = box.getAttribute('data-for');
+    var target = null;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pg]'), function (x) { if (x.getAttribute('data-pg') === key) target = x; });
+    if (!target) return;
+    tblPages[key] = Math.max(1, Number(el.dataset.p) || 1);
+    tblApply(target, true);
+  };
 
   window.addEventListener('hashchange', render);
 
