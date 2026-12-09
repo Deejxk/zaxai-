@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPU24 Live: camera in, EdenLive 5B out.
+"""GPU24 Live: camera in, EdenLive 5B or 14B out.
 
 The browser sends webcam frames and one reference image over a WebSocket.
 Each chunk, EdenLive renders the camera movement in the look of the reference
@@ -23,7 +23,8 @@ import numpy as np
 from aiohttp import WSMsgType, web
 from PIL import Image
 
-W, H = 1280, 704
+W, H = 1280, 704  # 5B; main() switches to 832 x 480 for --model 14b
+KIND = "5b"
 EX = ThreadPoolExecutor(max_workers=1)  # the model lives on one thread
 ENC = ThreadPoolExecutor(max_workers=4)
 STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time()}
@@ -39,8 +40,11 @@ def load(source, weights):
         sys.path.insert(0, str(source / "reactor"))
         import edenlive_model as em
 
-        model = em.EdenModel()
-        model.load(source=source, weights=weights)
+        if KIND == "14b":
+            model = Model14(em, source, weights)
+        else:
+            model = em.EdenModel()
+            model.load(source=source, weights=weights)
         TYPES = em
         MODEL = model
         STATUS.update(state="warming", detail="Warming up")
@@ -57,6 +61,108 @@ def load(source, weights):
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         STATUS.update(state="error", detail=str(e)[:300])
+
+
+class Model14:
+    """EdenLive 14B (Wan 2.1 I2V, 832 x 480) behind the same calls as the 5B model.
+
+    Built from the authors' own real-time 14B pipeline with the LightTAE
+    decoder; the text handling and frame conversion are the 5B backend's.
+    """
+
+    def __init__(self, em, source, weights):
+        from edenlive_backend import EdenBackend
+
+        for directory in (source / "realtime/flashdreams", source / "realtime/integrations_v2"):
+            sys.path.insert(0, str(directory))
+        import torch
+        from eden.game14b_config import PIPELINE_GAME2V_EDEN_WORLD_V2_14B_TAEHV
+        from eden.impl.game14b.dino import ProxyDinoEncoderConfig
+        from flashdreams.infra.config import derive_config
+
+        class Backend(EdenBackend):
+            def __init__(self):  # the parent constructor builds the 5B pipeline
+                pass
+
+        b = Backend()
+        b.torch = torch
+        torch.backends.cudnn.benchmark = True
+        config = derive_config(
+            PIPELINE_GAME2V_EDEN_WORLD_V2_14B_TAEHV,
+            encoder={"encoder": {"checkpoint_path": str(weights / "vae-14b/Wan2.1_VAE.pth"),
+                                 "use_compile": False, "use_cuda_graph": False}},
+            decoder={"checkpoint_path": str(weights / "decoder-14b/lighttaew2_1.pth"),
+                     "use_compile": False, "use_cuda_graph": False},
+            image_encoder={"model_id_or_local_path": str(weights / "clip")},
+            text_encoder={"model_id_or_local_path": str(weights / "umt5")},
+            diffusion_model={"transformer": {
+                "dcp_checkpoint_path": str(weights / "dit-14b/diffusion_pytorch_model.safetensors"),
+                "compile_network": False, "use_cuda_graph": False}},
+        )
+        b.pipeline = config.setup().to("cuda").eval()
+        b.dino = ProxyDinoEncoderConfig(
+            backbone_repo=str(weights / "vision-encoder/backbone"),
+            projection_path=str(weights / "vision-encoder/projection.safetensors"),
+            resize_mode="bicubic_center_crop",
+            compile_encoder=False,
+        ).setup()
+        b.cache = None
+        b.prompt = ""
+        b._text_embeddings = {}
+        b._anchor_embeddings = {}
+        b._bank = {}
+        b._bank_generation = 0
+        b._bank_thread = None
+        b._bank_stream = None
+        b._encode_lock = threading.Lock()
+        b._bank_lock = threading.Lock()
+        b._idle = threading.Condition()
+        b._stepping = False
+        b._unit_table = None
+        b.text_encoded = False
+        self.b = b
+        self.em = em
+        self.world = None
+        self.index = 0
+
+    def reset(self):
+        self.b.reset()
+        self.world = None
+        self.index = 0
+
+    def start(self, anchor):
+        b, torch = self.b, self.b.torch
+        with torch.no_grad():
+            image = torch.from_numpy(np.asarray(cover(Image.fromarray(anchor.image)), dtype=np.uint8).copy())
+            image = (image.permute(2, 0, 1).float() / 127.5 - 1).unsqueeze(0).to(device="cuda", dtype=torch.float32)
+            diffusion = b.pipeline.diffusion_model
+            diffusion.config.seed = anchor.seed
+            diffusion._rng = None
+            diffusion._initial_video_noise = None
+            b.cache = b.pipeline.initialize_cache(text=[anchor.prompt], image=image, release_oneshot_encoders=False)
+            b.prompt = anchor.prompt
+
+    def generate(self, inp):
+        b, torch = self.b, self.b.torch
+        if inp.world_id != self.world:
+            if inp.anchor is None:
+                raise ValueError("A fresh world requires a reference image")
+            b.reset()
+            self.start(inp.anchor)
+            self.world = inp.world_id
+            self.index = 0
+        with torch.no_grad():
+            control = b.dino.encode(b.condition_pixels(inp.condition), latent_height=H // 8, latent_width=W // 8,
+                                    dtype=torch.bfloat16)
+            if inp.prompt != b.prompt:
+                b.pipeline.replace_text_embeddings(b.cache, b.text_embeddings(inp.prompt))
+                b.prompt = inp.prompt
+            frames = b.pipeline.generate(autoregressive_index=self.index, cache=b.cache, input=control)
+            b.pipeline.finalize(autoregressive_index=self.index, cache=b.cache)
+            rgb = ((frames.float().clamp(-1, 1) + 1) * 127.5).round().clamp(0, 255)
+            out = rgb.to(torch.uint8).permute(0, 2, 3, 1).contiguous().cpu().numpy()
+        self.index += 1
+        return self.em.EdenResult(world_id=self.world, chunk_index=self.index, frames=out, frames_wanted=12)
 
 
 def cover(img):
@@ -204,7 +310,7 @@ async def ws_handler(request):
                     sess.world = WORLD[0]
                     sess.prompt = prompt[:1500]
                     sess.anchor = TYPES.EdenAnchor(image=image, prompt=sess.prompt, seed=int(d.get("seed") or 0) % (2 ** 31))
-                    sess.out_w = {"low": 640, "mid": 960, "high": 1280}.get(d.get("quality"), 960)
+                    sess.out_w = min(W, {"low": 640, "mid": 960, "high": 1280}.get(d.get("quality"), 960))
                     sess.last_t = time.time() - 0.6
                     sess.chunks = 0
                     sess.running = True
@@ -239,7 +345,9 @@ async def status(request):
 
 
 async def index(request):
-    return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
+    page = PAGE.replace("1280/704", "%d/%d" % (W, H)).replace('width="1280" height="704"', 'width="%d" height="%d"' % (W, H))
+    page = page.replace("Full 1280 x 704", "Full %d x %d" % (W, H)).replace("__MODEL__", KIND.upper())
+    return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
 PAGE = r"""<!doctype html>
@@ -280,7 +388,7 @@ button.stop{background:#ef4444;color:#fff}
 .msg{margin-top:10px;font-size:13px;color:#f0b35a;min-height:18px}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:#b9b9c6;margin-top:10px}
 </style></head><body>
-<header><div class="logo">GPU24 <b>Live</b></div><div class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting</span></div></header>
+<header><div class="logo">GPU24 <b>Live</b> <span style="font-weight:500;font-size:12px;color:#8f8fa0">EdenLive __MODEL__</span></div><div class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting</span></div></header>
 <main>
 <section>
   <div class="stage" id="stage">
@@ -385,7 +493,12 @@ def main():
     ap.add_argument("--weights", default="/workspace/EdenLive/models/EdenLive")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8089)
+    ap.add_argument("--model", default="5b", choices=["5b", "14b"])
     a = ap.parse_args()
+    global W, H, KIND
+    KIND = a.model
+    if KIND == "14b":
+        W, H = 832, 480
     EX.submit(load, Path(a.source), Path(a.weights))
     app = web.Application(client_max_size=40 * 1024 * 1024)
     app.add_routes([web.get("/", index), web.get("/ws", ws_handler), web.get("/status", status)])
