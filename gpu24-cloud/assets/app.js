@@ -1428,6 +1428,15 @@
           (m.about ? '<div class="g24-card"><h3>About ' + esc(m.name) + '</h3><p class="g24-about">' + esc(m.about) + '</p>' +
             (m.source ? '<a class="g24-btn ghost sm" style="margin-top:12px" href="' + esc(m.source) + '" target="_blank" rel="noopener">' + ico('external') + 'Project page</a>' : '') + '</div>' : '') +
           (m.uses && m.uses.length ? '<div class="g24-card"><h3>What you can do with it</h3><ul class="g24-uses">' + m.uses.map(function (u) { return '<li>' + ico('check') + '<span>' + esc(u) + '</span></li>'; }).join('') + '</ul></div>' : '') +
+          '<div class="g24-card"><h3>How to deploy it on a GPU</h3><ol class="g24-steps-list">' + [
+            C.loggedIn ? 'Make sure your wallet has funds. One hour of the GPU you choose must be covered before launch.' : 'Create a free account or sign in, then add funds to your wallet.',
+            'In the "Install & launch" panel, choose a GPU with at least ' + m.min_vram_gb + ' GB of memory.' + (rec ? ' We recommend the ' + rec.name + ', the lowest-priced GPU that fits.' : ''),
+            'Choose Secure or Community cloud. Community is usually cheaper; Secure runs in certified data centres.',
+            (m.consent_required ? 'Tick the consent box, then press' : 'Press') + ' "Install & launch". GPU24 installs ' + m.name + ' on the GPU automatically. There is nothing to set up yourself.',
+            'You are taken to the pod page, which shows the progress. When the status turns to Ready, the workspace opens on that page.',
+            'Press Stop when you are finished so GPU billing stops' + (m.volume > 0 ? '; your files stay saved until you terminate the pod.' : '.'),
+          ].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
+            '<p class="g24-hint" style="margin-top:12px">Prefer code? Deploy it automatically from your own project with an API key: send <code>{"model_id": "' + esc(m.id) + '", "gpu_id": "' + esc(rec ? rec.id : 'GPU_ID') + '"}</code> to <code>POST /pods</code>. ' + (C.loggedIn ? '<a href="#/api-keys">Get an API key</a>.' : '') + '</p></div>' +
           '<div class="g24-card"><h3>How to use it</h3><ol class="g24-steps-list">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' +
           (m.tips && m.tips.length ? '<div class="g24-card"><h3>Good to know</h3><ul class="g24-tips">' + m.tips.map(function (u) { return '<li>' + esc(u) + '</li>'; }).join('') + '</ul></div>' : '') +
           '<div class="g24-card"><h3>What you need</h3>' +
