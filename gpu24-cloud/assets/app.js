@@ -422,16 +422,33 @@
 
   /* Assistant on phones: the chat fills exactly the visible screen, so the message box
      sits on top of the keyboard and never scrolls away with the page. */
+  var vvProbe = null;
   function syncViewport() {
     var vv = window.visualViewport;
-    var h = vv ? vv.height : window.innerHeight;
-    document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+    if (!vvProbe) {
+      vvProbe = document.createElement('div');
+      vvProbe.style.cssText = 'position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none';
+      document.body.appendChild(vvProbe);
+    }
+    // Height the browser really gives to fixed content (it already stops above the browser's own bars),
+    // minus what is still visible once the keyboard is up.
+    var full = vvProbe.getBoundingClientRect().height || window.innerHeight;
+    var kb = vv ? Math.round(full - vv.height - vv.offsetTop) : 0;
+    var ae = document.activeElement;
+    var typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
+    if (kb < 120 || !typing) kb = 0; // lift only for an open keyboard, never for the browser's own bars
+    document.documentElement.style.setProperty('--kb', kb + 'px');
+    document.documentElement.classList.toggle('g24-kb', kb > 0);
     if (document.documentElement.classList.contains('g24-lock')) {
       if (window.scrollY || (vv && vv.offsetTop)) window.scrollTo(0, 0);
       var sc = document.getElementById('g24-chat-scroll');
       if (sc && document.activeElement && document.activeElement.id === 'g24-chat-input') sc.scrollTop = sc.scrollHeight;
     }
   }
+  document.addEventListener('focusin', function (e) {
+    if (e.target && e.target.id === 'g24-chat-input') { setTimeout(syncViewport, 60); setTimeout(syncViewport, 350); }
+  });
+  document.addEventListener('focusout', function () { setTimeout(syncViewport, 80); });
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', syncViewport);
     window.visualViewport.addEventListener('scroll', syncViewport);

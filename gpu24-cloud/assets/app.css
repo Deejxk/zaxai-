@@ -1187,3 +1187,18 @@ html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-siz
 /* No zoom: every element only pans, like a native app */
 html, body, body * { touch-action: pan-x pan-y; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* v2.3.5 — assistant: pinned between the header and the bottom of the visible screen; rides on top of the keyboard */
+@media (max-width: 960px) {
+  html.g24-lock .g24 { top: 0; bottom: var(--kb, 0px); height: auto; }
+  html.g24-lock .g24-view > .g24-edge-pad { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  html.g24-lock .g24.g24-assist .g24-chat { flex: 1; min-height: 0; height: auto; }
+  html.g24-lock .g24-chat-scroll { min-height: 0; }
+  html.g24-lock .g24-composer { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  html.g24-lock.g24-kb .g24-composer { padding-bottom: 10px; }
+}
+@media (max-width: 960px) {
+  html.g24-lock .g24-view { display: flex; flex-direction: column; }
+  html.g24-lock .g24-view > .g24-edge-pad { flex: 1; height: auto; }
+  html.g24-lock .g24-view > .g24-chat { flex: 1; min-height: 0; height: auto; }
+}
