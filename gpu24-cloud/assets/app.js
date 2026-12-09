@@ -1231,50 +1231,118 @@
     return '<div class="g24-enter">' + pageHead('GPU Catalog', 'Hourly prices per GPU, in naira, including platform fees.') + body + '</div>';
   }
 
+  var dp = { mode: 'template', cloud: 'SECURE', gpu: '', image: '', all: false, vram: 0 };
+  var DP_MODES = [['model', 'GPU24 model', 'spark', 'Ready-made models. One click, nothing to set up.'], ['template', 'Template', 'grid', 'A clean machine with PyTorch, Jupyter and SSH. Install what you like.'], ['custom', 'Custom image', 'code', 'Run your own Docker image with your own ports and variables.']];
+  function dpGpuName(g) { return g.name.replace(' (no capacity now)', ''); }
+  function dpPrice(g) { return dp.cloud === 'COMMUNITY' ? g.community_kobo : g.secure_kobo; }
+  function dpGpus() {
+    var list = (state.gpus || []).filter(function (g) { return dpPrice(g) && (!dp.vram || g.memory_gb >= dp.vram); }).sort(function (a, b) { return dpPrice(a) - dpPrice(b); });
+    if (!list.some(function (g) { return g.id === dp.gpu; })) dp.gpu = (list.filter(function (g) { return !g.unavailable; })[0] || list[0] || {}).id || '';
+    var shown = dp.all ? list : list.slice(0, 12);
+    if (!dp.all && dp.gpu && !shown.some(function (g) { return g.id === dp.gpu; })) shown = shown.concat(list.filter(function (g) { return g.id === dp.gpu; }));
+    return (shown.length ? '<div class="g24-pool-grid">' + shown.map(function (g) {
+      return '<button type="button" class="g24-pool' + (g.unavailable ? ' dim' : '') + '" data-action="dp-gpu" data-id="' + esc(g.id) + '" aria-pressed="' + (g.id === dp.gpu) + '">' +
+        '<i class="g24-pool-n">' + (g.id === dp.gpu ? '✓' : '') + '</i><strong>' + esc(dpGpuName(g).replace(/^NVIDIA\s+(GeForce\s+)?/i, '')) + '</strong><small>' + g.memory_gb + ' GB VRAM</small>' +
+        '<b>' + hourly(dpPrice(g)) + '</b>' + (g.unavailable ? '<em>No capacity right now</em>' : '') + '</button>';
+    }).join('') + '</div>' : emptyState('No GPU in this cloud', 'Switch cloud type or lower the memory filter.')) +
+      (list.length > 12 ? '<button class="g24-btn ghost sm" type="button" data-action="dp-all" style="margin-top:12px">' + (dp.all ? 'Show fewer' : 'Show all ' + list.length + ' GPUs') + '</button>' : '');
+  }
+  function dpTemplates() {
+    var imgs = (state.me.images || []);
+    if (!dp.image || imgs.indexOf(dp.image) < 0) dp.image = imgs[0] || '';
+    return '<div class="g24-pool-grid g24-tpl-grid">' + imgs.map(function (i) {
+      var label = imageLabel(i), tag = label.indexOf(':') > -1 ? label.split(':').pop() : '';
+      return '<button type="button" class="g24-pool" data-action="dp-image" data-image="' + esc(i) + '" aria-pressed="' + (i === dp.image) + '"><i class="g24-pool-n">' + (i === dp.image ? '✓' : '') + '</i>' +
+        '<strong>' + esc(label.split(':')[0].split('/').pop()) + '</strong><small>' + esc(tag || 'latest') + '</small></button>';
+    }).join('') + '</div>';
+  }
+  function dpModels() {
+    var models = ((state.models && state.models.models) || []).filter(function (m) { return m.image; });
+    var top = models.filter(function (m) { return m.featured; }).concat(models.filter(function (m) { return !m.featured; })).slice(0, 8);
+    return '<div class="g24-hub-grid">' + top.map(function (m, i) {
+      return '<a class="g24-hub-card" style="--i:' + i + '" href="#/market/' + encodeURIComponent(m.id) + '"><div class="g24-hub-top"><span class="g24-hub-ico">' + ico(CAT_ICON[m.category] || 'code') + '</span>' +
+        '<div class="grow"><strong>' + esc(m.name) + '</strong><small>' + esc(((state.models.categories || {})[m.category]) || m.category || '') + '</small></div></div>' +
+        '<p>' + esc(m.summary || '') + '</p><div class="g24-hub-foot"><span>' + (m.min_vram_gb ? 'From ' + m.min_vram_gb + ' GB GPU' : 'One-click') + '</span><b>Deploy ' + ico('chevron') + '</b></div></a>';
+    }).join('') + '</div><a class="g24-btn ghost" href="#/market">' + ico('store') + 'Browse all ' + models.length + ' models</a>';
+  }
+
   async function viewDeploy() {
     if (!C.loggedIn) return emptyState('Sign in to deploy', 'Create an account or sign in to launch a GPU pod.', '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in</a>');
-    var gpus = await ensureGpus();
+    await Promise.all([ensureGpus(), ensureModels().catch(function () {})]);
     var preset = currentQuery('gpu');
-    var gpuOptions = gpus.map(function (g) {
-      return '<option value="' + esc(g.id) + '"' + (g.id === preset ? ' selected' : '') + '>' + esc(g.name) + ' · ' + g.memory_gb + ' GB</option>';
-    }).join('');
-    var imageOptions = state.me.images.map(function (i) { return '<option value="' + esc(i) + '">' + esc(imageLabel(i)) + '</option>'; }).join('');
-    return '<div class="g24-enter">' + pageHead('Deploy GPU', 'Choose hardware, a template and ports. Billing starts when the pod is running.') +
-      '<form id="g24-deploy" class="g24-grid two" novalidate><div class="g24-card">' +
-        '<div class="g24-field"><label for="d-gpu">GPU type</label><select class="g24-select" id="d-gpu" name="gpu_id">' + gpuOptions + '</select></div>' +
-        '<div class="g24-form-grid"><div class="g24-field"><label for="d-count">GPUs</label><input class="g24-input" id="d-count" name="gpu_count" type="number" min="1" max="8" value="1"></div>' +
-        '<div class="g24-field"><label for="d-name">Pod name</label><input class="g24-input" id="d-name" name="name" maxlength="64" value="my-gpu-pod"></div></div>' +
-        '<div class="g24-field"><span class="g24-label">Cloud type</span><div class="g24-choice">' +
-          '<label><input type="radio" name="cloud_type" value="SECURE" checked><b>Secure cloud</b><span class="g24-muted">Data-centre grade, higher uptime</span></label>' +
-          '<label><input type="radio" name="cloud_type" value="COMMUNITY"><b>Community</b><span class="g24-muted">Lower price, community hosts</span></label></div></div>' +
-        '<div class="g24-field"><label for="d-image">Template</label><select class="g24-select" id="d-image" name="image">' + imageOptions + '</select></div>' +
-        '<div class="g24-form-grid"><div class="g24-field"><label for="d-disk">Container disk (GB)</label><input class="g24-input" id="d-disk" name="container_disk" type="number" min="20" value="50"></div>' +
-        '<div class="g24-field"><label for="d-vol">Persistent volume (GB)</label><input class="g24-input" id="d-vol" name="volume" type="number" min="0" value="20"></div></div>' +
-        '<div class="g24-field"><span class="g24-label">Exposed ports</span><div class="g24-choice">' +
-          [['8888/http', 'Jupyter'], ['22/tcp', 'SSH'], ['7860/http', 'Gradio'], ['8188/http', 'ComfyUI']].map(function (p) {
-            return '<label><input type="checkbox" name="ports" value="' + p[0] + '"' + (p[0] === '8888/http' ? ' checked' : '') + '><b>' + p[1] + '</b><span class="g24-muted">' + p[0] + '</span></label>';
-          }).join('') + '</div></div>' +
-      '</div><div class="g24-card g24-estimate"><h3>Estimate</h3>' +
-        '<dl><dt>Hourly rate</dt><dd id="e-rate">—</dd><dt>Wallet balance</dt><dd>' + naira(state.me.balance_kobo) + '</dd><dt>Covered for</dt><dd id="e-hours">—</dd></dl>' +
-        '<p class="g24-muted" style="margin-bottom:14px">Charged every 5 minutes while the pod runs. Stopped pods are not billed.</p>' +
-        '<button class="g24-btn" type="submit" id="d-submit" style="width:100%">Deploy pod</button><div class="g24-modal-err" id="d-err" role="alert"></div>' +
-      '</div></form></div>';
+    if (preset) { dp.gpu = preset; dp.all = true; if (dp.mode === 'model') dp.mode = 'template'; }
+    var modes = '<div class="g24-dp-modes">' + DP_MODES.map(function (m) {
+      return '<button type="button" class="g24-dp-mode" data-action="dp-mode" data-mode="' + m[0] + '" aria-pressed="' + (dp.mode === m[0]) + '"><span class="g24-ep-ico">' + ico(m[2]) + '</span><strong>' + m[1] + '</strong><small>' + m[3] + '</small></button>';
+    }).join('') + '</div>';
+    var manual =
+      '<section class="g24-card g24-sv-sec" id="dp-src"><h3><i>1</i><span id="dp-src-title"></span></h3>' +
+        '<div id="dp-tpl">' + dpTemplates() + '</div>' +
+        '<div id="dp-custom"><div class="g24-field"><label for="dp-image">Docker image</label><input class="g24-input" id="dp-image" name="custom_image" maxlength="255" spellcheck="false" autocapitalize="off" placeholder="yourname/your-image:tag">' +
+        '<div class="g24-hint">Any public image from Docker Hub or another registry.</div></div>' +
+        svField('dp-cmd', 'Start command', '<input class="g24-input" id="dp-cmd" name="start_command" maxlength="2000" spellcheck="false" placeholder="Optional. Leave empty to use the image\'s own command.">') + '</div></section>' +
+      '<section class="g24-card g24-sv-sec"><h3><i>2</i>GPU</h3><div class="g24-sv-bar"><div class="g24-seg">' +
+        [['SECURE', 'Secure cloud'], ['COMMUNITY', 'Community']].map(function (c) { return '<button type="button" data-action="dp-cloud" data-cloud="' + c[0] + '" aria-pressed="' + (dp.cloud === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="g24-seg">' + [[0, 'Any'], [16, '16 GB+'], [24, '24 GB+'], [48, '48 GB+'], [80, '80 GB+']].map(function (v) { return '<button type="button" data-action="dp-vram" data-v="' + v[0] + '" aria-pressed="' + (dp.vram === v[0]) + '">' + v[1] + '</button>'; }).join('') + '</div></div>' +
+        '<div id="dp-gpus">' + dpGpus() + '</div></section>' +
+      '<section class="g24-card g24-sv-sec"><h3><i>3</i>Pod settings</h3><div class="g24-form-grid">' +
+        svField('dp-name', 'Pod name', '<input class="g24-input" id="dp-name" name="name" maxlength="64" value="my-gpu-pod">') +
+        svField('dp-count', 'GPU count', svNum('dp-count', 'gpu_count', 1, 1, 8)) +
+        svField('dp-disk', 'Container disk (GB)', svNum('dp-disk', 'container_disk', 50, 10, 1000), 'Temporary space. Cleared when the pod is paused.') +
+        svField('dp-vol', 'Volume disk (GB)', svNum('dp-vol', 'volume', 20, 0, 4000), 'Saved space for models and files. Kept while paused. 0 for none.') +
+        svField('dp-path', 'Volume mount path', '<input class="g24-input" id="dp-path" name="volume_path" value="/workspace" maxlength="100" spellcheck="false">') +
+        svField('dp-http', 'HTTP ports', '<input class="g24-input" id="dp-http" name="http_ports" placeholder="e.g. 7860, 8188" inputmode="text" spellcheck="false">', 'Web ports to open, separated by commas. Each gets its own link.') +
+        svField('dp-tcp', 'TCP ports', '<input class="g24-input" id="dp-tcp" name="tcp_ports" placeholder="e.g. 5000" spellcheck="false">') +
+      '</div>' +
+        '<div class="g24-field"><label class="g24-tgl"><input type="checkbox" name="jupyter" id="dp-jup" checked><span></span><em><b>Jupyter notebook</b> · opens in your browser on port 8888 with a password we create</em></label></div>' +
+        '<div class="g24-field"><label class="g24-tgl"><input type="checkbox" name="ssh" id="dp-ssh"><span></span><em><b>SSH terminal access</b> · connect from your own computer</em></label>' +
+        '<div id="dp-sshbox" hidden><textarea class="g24-textarea code" name="ssh_key" id="dp-key" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA... you@computer" aria-label="SSH public key"></textarea>' +
+        '<div class="g24-hint">Paste your public key (the single line in your .pub file). Create one with: <code>ssh-keygen -t ed25519</code></div></div></div></section>' +
+      '<details class="g24-card g24-sv-sec g24-sv-adv"><summary><h3><i>4</i>Environment variables</h3><span class="g24-muted">Optional settings passed to your pod</span>' + ico('chevron') + '</summary>' +
+        '<div id="sv-env"></div><button class="g24-btn ghost sm" type="button" data-action="sv-env-add">' + ico('plus') + 'Add variable</button></details>';
+    var side = '<aside class="g24-card g24-sv-sum"><h3>Your pod</h3><div class="g24-sv-price"><span>Total while running</span><b id="dp-total">—</b></div>' +
+      '<div class="g24-sv-lines" id="dp-lines"></div><div class="g24-modal-err" id="d-err" role="alert"></div>' +
+      '<button class="g24-btn" type="submit" id="d-submit" style="width:100%">' + ico('rocket') + 'Deploy pod</button>' +
+      '<p class="g24-hint">Charged every 5 minutes while the pod runs. Pause any time to stop GPU billing.</p></aside>';
+    return '<div class="g24-enter">' + pageHead('Deploy a pod', 'Your own GPU machine. Use one of our models or set it up yourself.') + modes +
+      '<div id="dp-model">' + dpModels() + '</div>' +
+      '<form id="g24-deploy" class="g24-sv-form" novalidate><div class="g24-sv-main">' + manual + '</div>' + side + '</form></div>';
   }
 
   function updateEstimate() {
     var form = document.getElementById('g24-deploy');
     if (!form) return;
-    var gpu = (state.gpus || []).find(function (g) { return g.id === form.gpu_id.value; });
-    var cloud = form.querySelector('input[name="cloud_type"]:checked').value;
+    var isModel = dp.mode === 'model';
+    document.getElementById('dp-model').hidden = !isModel;
+    form.hidden = isModel;
+    document.querySelectorAll('.g24-dp-mode').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mode === dp.mode)); });
+    document.getElementById('dp-tpl').hidden = dp.mode !== 'template';
+    document.getElementById('dp-custom').hidden = dp.mode !== 'custom';
+    document.getElementById('dp-src-title').textContent = dp.mode === 'custom' ? 'Your Docker image' : 'Template';
+    document.getElementById('dp-sshbox').hidden = !form.ssh.checked;
+    var gpu = (state.gpus || []).find(function (g) { return g.id === dp.gpu; });
     var count = Math.max(1, Math.min(8, parseInt(form.gpu_count.value, 10) || 1));
-    var unit = gpu ? (cloud === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo) : null;
-    var rate = unit ? unit * count : null;
-    var vol = parseInt(form.volume.value, 10) || 0;
-    if (rate && vol > 0) rate += Math.ceil(Math.max(10, vol) * (state.me.volume_kobo_gb_hour || 0));
-    document.getElementById('e-rate').textContent = rate ? hourly(rate) : 'Unavailable for this cloud';
-    document.getElementById('e-hours').textContent = rate ? (Math.floor(state.me.balance_kobo / rate) + ' h') : '—';
-    document.getElementById('d-submit').disabled = !rate || state.me.balance_kobo < rate;
+    var unit = gpu ? dpPrice(gpu) : 0;
+    var gpuRate = unit ? unit * count : 0;
+    var vol = Math.max(0, parseInt(form.volume.value, 10) || 0);
+    var volRate = vol > 0 ? Math.ceil(Math.max(10, vol) * (state.me.volume_kobo_gb_hour || 0)) : 0;
+    var rate = gpuRate ? gpuRate + volRate : 0;
+    document.getElementById('dp-total').textContent = rate ? hourly(rate) : 'Choose a GPU';
+    var src = dp.mode === 'custom' ? (form.custom_image.value.trim() || 'Not set yet') : imageLabel(dp.image);
+    var lines = [
+      ['Runs', esc(src)],
+      ['GPU', gpu ? count + '× ' + esc(dpGpuName(gpu).replace(/^NVIDIA\s+(GeForce\s+)?/i, '')) + ' · ' + gpu.memory_gb + ' GB' : '—'],
+      ['GPU cost', gpuRate ? hourly(gpuRate) : '—'],
+      ['Storage', vol ? Math.max(10, vol) + ' GB · ' + hourly(volRate) : 'None'],
+      ['Wallet', naira(state.me.balance_kobo)],
+      ['Covers', rate ? Math.floor(state.me.balance_kobo / rate) + ' hours' : '—'],
+    ];
+    document.getElementById('dp-lines').innerHTML = lines.map(function (l) { return '<div><span>' + l[0] + '</span><b>' + l[1] + '</b></div>'; }).join('');
+    var btn = document.getElementById('d-submit'), err = document.getElementById('d-err');
+    var short = rate && state.me.balance_kobo < rate;
+    btn.disabled = !rate || short;
+    if (short) err.innerHTML = 'Add at least ' + naira(rate - state.me.balance_kobo) + ' to deploy this pod. <a href="#/billing">Add funds</a>'; else if (/Add at least/.test(err.textContent)) err.textContent = '';
   }
+
 
   async function viewPods() {
     var data = await api('pods');
@@ -1301,7 +1369,7 @@
         '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
         '<div class="g24-row"><div class="grow g24-muted">Rate</div><b>' + hourly(p.rate_kobo) + '</b></div>' +
         '<div class="g24-row"><div class="grow g24-muted">Image</div><span style="text-align:right;word-break:break-all" class="g24-muted">' + esc(imageLabel(p.image)) + '</span></div>' +
-        '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || (p.ssh_direct && p.ssh_direct.host) || '—') + '</b></div>' +
         '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
       '</div></div></div></div>';
   }
@@ -2781,13 +2849,43 @@
   }
 
   function workspaceCard(p) {
-    var web = (p.connect || []).find(function (c) { return c.url; });
+    var web = (p.connect || []).find(function (c) { return c.url && c.port === 8888 && p.password; }) || (p.connect || []).find(function (c) { return c.url; });
     if (!web) return '<div class="g24-card"><h3>Workspace</h3><div class="g24-muted">No web workspace is exposed by this pod. Choose a model with a web port to experiment in the browser.</div></div>';
     if (String(p.status).toUpperCase() !== 'RUNNING') return '<div class="g24-card g24-workspace-wait"><h3>Workspace</h3><p class="g24-muted">Opens here as soon as the pod is ready.</p></div>';
     return '<div class="g24-card g24-workspace"><div class="g24-workspace-head"><h3>Workspace</h3><div class="g24-actions">' +
       '<a class="g24-btn ghost sm" href="' + esc(web.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open in new tab</a></div></div>' +
       '<div class="g24-frame-wrap"><iframe class="g24-frame" src="' + esc(web.url) + '" title="Model workspace" loading="lazy" allow="microphone; camera; clipboard-read; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>' +
       '<p class="g24-hint">If the workspace does not load here, some models block embedding. Use "Open in new tab".</p></div>';
+  }
+
+  function connectCard(p) {
+    var st = String(p.status).toUpperCase();
+    if (st === 'TERMINATED') return '';
+    var list = p.connect || [], running = st === 'RUNNING';
+    var maps = {};
+    (p.runtime_ports || []).forEach(function (x) { if (x && x.private) maps[x.private] = x; });
+    if (p.port_mappings && typeof p.port_mappings === 'object') Object.keys(p.port_mappings).forEach(function (k) { if (!maps[k]) maps[k] = { public: p.port_mappings[k], ip: p.public_ip }; });
+    var http = list.filter(function (c) { return c.url; }).map(function (c) {
+      var name = { 8888: 'Jupyter notebook', 7860: 'Web app', 8188: 'ComfyUI', 3000: 'Web app', 8080: 'Web app' }[c.port] || 'HTTP service';
+      return '<div class="g24-sv-url"><span class="g24-chip">' + c.port + '</span><div class="grow"><small>' + name + '</small><code>' + esc(c.url) + '</code></div>' +
+        (running ? '<a class="g24-btn sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open</a>' : '') + copyBtn(c.url, 'Link copied') + '</div>';
+    }).join('');
+    var tcp = list.filter(function (c) { return !c.url; }).map(function (c) {
+      var m = maps[c.port], ip = m && (m.ip || p.public_ip), pub = m && m.public;
+      var ready = running && ip && pub;
+      var cmd = c.port === 22 ? (ready ? 'ssh root@' + ip + ' -p ' + pub : '') : (ready ? ip + ':' + pub : '');
+      if (c.port === 22 && p.ssh_direct && p.ssh_direct.command) cmd = p.ssh_direct.command;
+      return '<div class="g24-sv-url"><span class="g24-chip">' + c.port + '</span><div class="grow"><small>' + (c.port === 22 ? 'SSH terminal' : 'TCP port') + '</small><code>' + esc(cmd || (running ? 'Getting the address…' : 'Shown when the pod is running')) + '</code></div>' +
+        (cmd ? copyBtn(cmd, c.port === 22 ? 'SSH command copied' : 'Address copied') : '') + '</div>';
+    }).join('');
+    if (!http && !tcp) return '';
+    return '<div class="g24-card"><h3>Connect</h3>' + (running ? '' : '<p class="g24-muted" style="margin-bottom:8px">These open as soon as the pod is running.</p>') + http + tcp +
+      (p.password && list.some(function (c) { return c.port === 8888; }) ? '<div class="g24-sv-url"><span class="g24-chip">' + ico('key') + '</span><div class="grow"><small>Jupyter password</small><code>' + esc(p.password) + '</code></div>' + copyBtn(p.password, 'Password copied') + '</div>' : '') + '</div>';
+  }
+  function logsCard(p) {
+    if (String(p.status).toUpperCase() === 'TERMINATED') return '';
+    return '<div class="g24-card"><div class="g24-sv-mhead"><h3>Logs</h3><button class="g24-btn ghost sm" type="button" data-action="pod-logs" data-id="' + esc(p.id) + '">' + ico('list') + 'Load latest</button></div>' +
+      '<pre class="g24-code g24-sv-out" id="g24-logs" style="min-height:90px;max-height:360px">Press "Load latest" to see what your pod has printed.</pre></div>';
   }
 
   var podPoll = null;
@@ -2805,11 +2903,11 @@
       : '';
     return '<div class="g24-enter">' + header + progress +
       '<div class="g24-workspace-grid">' +
-        '<div class="g24-stack">' + workspaceCard(p) + '</div>' +
+        '<div class="g24-stack">' + connectCard(p) + workspaceCard(p) + '</div>' +
         '<aside class="g24-stack">' +
           '<div class="g24-card"><h3>Status</h3><div class="g24-list">' +
             '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
-            '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
+            '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || (p.ssh_direct && p.ssh_direct.host) || '—') + '</b></div>' +
             '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
             '<div class="g24-row"><div class="grow g24-muted">Ports</div><span>' + esc((p.connect || []).map(function (c) { return c.port + '/' + c.proto; }).join(', ') || '—') + '</span></div>' +
             (p.password ? '<div class="g24-row"><div class="grow g24-muted">Workspace password</div><code>' + esc(p.password) + '</code></div>' : '') +
@@ -3453,6 +3551,35 @@
         .then(function () { toast('Endpoint deleted'); sv.ep = null; sv.epId = ''; if (currentRoute() === 'endpoints') render(); else go('endpoints'); })
         .catch(function (e) { toast(e.message, 'err'); });
     },
+    'dp-mode': function (el) {
+      dp.mode = el.dataset.mode;
+      var j = document.getElementById('dp-jup');
+      if (j) j.checked = dp.mode === 'template';
+      updateEstimate();
+    },
+    'dp-cloud': function (el) {
+      dp.cloud = el.dataset.cloud;
+      document.querySelectorAll('[data-action="dp-cloud"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.cloud === dp.cloud)); });
+      document.getElementById('dp-gpus').innerHTML = dpGpus(); updateEstimate();
+    },
+    'dp-vram': function (el) {
+      dp.vram = Number(el.dataset.v) || 0;
+      document.querySelectorAll('[data-action="dp-vram"]').forEach(function (b) { b.setAttribute('aria-pressed', String(Number(b.dataset.v) === dp.vram)); });
+      document.getElementById('dp-gpus').innerHTML = dpGpus(); updateEstimate();
+    },
+    'dp-all': function () { dp.all = !dp.all; document.getElementById('dp-gpus').innerHTML = dpGpus(); },
+    'dp-gpu': function (el) { dp.gpu = el.dataset.id; document.getElementById('dp-gpus').innerHTML = dpGpus(); updateEstimate(); },
+    'dp-image': function (el) { dp.image = el.dataset.image; document.getElementById('dp-tpl').innerHTML = dpTemplates(); updateEstimate(); },
+    'pod-logs': function (el) {
+      var box = document.getElementById('g24-logs');
+      el.disabled = true;
+      box.textContent = 'Loading…';
+      api('pods/' + encodeURIComponent(el.dataset.id) + '/logs').then(function (r) {
+        var l = r.lines || [];
+        box.textContent = l.length ? l.map(function (x) { return x.line; }).join('\n') : 'Nothing printed yet. Logs appear once the pod has started.';
+        box.scrollTop = box.scrollHeight;
+      }).catch(function (e) { box.textContent = e.message; }).then(function () { el.disabled = false; });
+    },
     'sv-cat': function (el) { sv.cat = el.dataset.cat; sv.page = 1; svHubRefresh(); },
     'sv-page': function (el) { sv.page = Number(el.dataset.p) || 1; svHubRefresh(true); },
     'hf-page': function (el) { hf.page = Number(el.dataset.p) || 1; var b = document.getElementById('sv-hf'); if (b) { b.innerHTML = svHfList(); b.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } },
@@ -3602,6 +3729,7 @@
     if (t.id === 'sv-q') { sv.q = t.value; sv.page = 1; svHubRefresh(); }
     if (t.id === 'hf-q') { hf.q = t.value; clearTimeout(hf.timer); hf.timer = setTimeout(svHfLoad, 450); }
     if (t.closest && t.closest('#g24-ep-form')) svSync();
+    if (t.closest && t.closest('#g24-deploy')) updateEstimate();
   });
   view.addEventListener('toggle', function (e) {
     var d = e.target;
@@ -3614,22 +3742,38 @@
     }).catch(function (x) { var b = document.getElementById('sv-about-body'); if (b) b.textContent = x.message; });
   }, true);
 
+  function dpPorts(text, proto) {
+    return String(text || '').split(/[\s,]+/).map(function (x) { return x.replace(/\/.*$/, ''); }).filter(function (x) { return /^\d{2,5}$/.test(x); }).map(function (x) { return x + '/' + proto; });
+  }
   function deploy(form) {
     var btn = document.getElementById('d-submit');
     var err = document.getElementById('d-err');
     err.textContent = '';
-    var ports = Array.prototype.map.call(form.querySelectorAll('input[name="ports"]:checked'), function (x) { return x.value; });
+    var image = dp.mode === 'custom' ? form.custom_image.value.trim() : dp.image;
+    if (!image) { err.textContent = 'Enter the Docker image to run.'; return; }
+    if (form.ssh.checked && !form.ssh_key.value.trim()) { err.textContent = 'Paste your SSH public key, or switch SSH off.'; return; }
+    var env = {};
+    form.querySelectorAll('.g24-env-row').forEach(function (r) {
+      var k = r.querySelector('[name="env_k"]').value.trim();
+      if (k) env[k] = r.querySelector('[name="env_v"]').value;
+    });
+    var label = btn.innerHTML;
     btn.disabled = true;
     btn.textContent = 'Deploying…';
     api('pods', { method: 'POST', body: {
-      gpu_id: form.gpu_id.value,
+      gpu_id: dp.gpu,
       gpu_count: parseInt(form.gpu_count.value, 10) || 1,
-      cloud_type: form.querySelector('input[name="cloud_type"]:checked').value,
-      image: form.image.value,
+      cloud_type: dp.cloud,
+      image: image,
       name: form.name.value.trim() || 'gpu24-pod',
       container_disk: parseInt(form.container_disk.value, 10) || 50,
       volume: parseInt(form.volume.value, 10) || 0,
-      ports: ports,
+      volume_path: form.volume_path.value.trim(),
+      ports: dpPorts(form.http_ports.value, 'http').concat(dpPorts(form.tcp_ports.value, 'tcp')),
+      jupyter: form.jupyter.checked,
+      ssh_key: form.ssh.checked ? form.ssh_key.value.trim() : '',
+      start_command: dp.mode === 'custom' ? form.start_command.value : '',
+      env: env,
     } }).then(function (pod) {
       toast('Pod created');
       state.me = null;
@@ -3637,7 +3781,7 @@
     }).catch(function (e) {
       err.textContent = e.message;
       btn.disabled = false;
-      btn.textContent = 'Deploy pod';
+      btn.innerHTML = label;
     });
   }
 

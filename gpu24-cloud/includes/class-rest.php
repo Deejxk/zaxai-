@@ -54,6 +54,9 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => [__CLASS__, 'pods_destroy'], 'permission_callback' => $u],
         ]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/logs', [
+            'methods' => 'GET', 'callback' => [__CLASS__, 'pods_logs'], 'permission_callback' => $u,
+        ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/metrics', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'pods_metrics'], 'permission_callback' => $u,
         ]);
@@ -255,6 +258,8 @@ class GPU24_REST
             $extra = [
                 'public_ip'     => $remote['publicIp'] ?? null,
                 'port_mappings' => $remote['portMappings'] ?? null,
+                'runtime_ports' => $remote['runtime']['ports'] ?? null,
+                'ssh_direct'    => $remote['ssh']['direct'] ?? null,
                 'cost_usd_hr'   => $remote['cost'] ?? null,
                 'uptime_s'      => $remote['runtime']['uptimeInSeconds'] ?? null,
             ];
@@ -271,6 +276,23 @@ class GPU24_REST
             $row->user_id, 'Pod ' . $row->pod_id . ' runtime'));
         $extra['spent_kobo'] = $spent;
         return rest_ensure_response(array_merge(self::format_pod($row), $extra));
+    }
+
+    /** GET /pods/{id}/logs — the latest lines the pod has printed. */
+    public static function pods_logs(WP_REST_Request $request)
+    {
+        $row = self::find_pod($request['id']);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $lines = GPU24_Cloud::client()->pod_logs($row->pod_id, 200);
+        if (is_wp_error($lines)) {
+            return $lines;
+        }
+        foreach ($lines as &$l) {
+            $l['line'] = preg_replace('/run\s?pod/i', 'gpu24', $l['line']);
+        }
+        return rest_ensure_response(['lines' => $lines]);
     }
 
     public static function pods_store(WP_REST_Request $request)
@@ -296,8 +318,10 @@ class GPU24_REST
             $image = $model['image'];
             $from_market = true;
         } else {
-            if (!in_array($image, GPU24_Cloud::allowed_images($s), true)) {
-                return self::error('gpu24_invalid', 'Choose an image from the list.');
+            // A template from the list, or any public Docker image typed by the customer.
+            if (!in_array($image, GPU24_Cloud::allowed_images($s), true)
+                && (strlen($image) > 255 || !preg_match('#^[a-z0-9][\w.-]*(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[a-f0-9]{64})?$#i', $image))) {
+                return self::error('gpu24_invalid', 'That Docker image name is not valid. Use the form name/image:tag.');
             }
             $model = GPU24_Models::find_by_image($image);
         }
@@ -306,7 +330,7 @@ class GPU24_REST
         }
 
         $name = substr(sanitize_text_field((string) ($p['name'] ?? '')) ?: 'gpu24-pod', 0, 64);
-        $disk = max(20, min((int) $s['container_disk_max'], (int) ($p['container_disk'] ?? 50)));
+        $disk = max(10, min((int) $s['container_disk_max'], (int) ($p['container_disk'] ?? 50)));
         $vol = max(0, min((int) $s['volume_max'], (int) ($p['volume'] ?? 20)));
 
         $env = [];
@@ -330,13 +354,43 @@ class GPU24_REST
         if ($model && empty($p['ports'])) {
             $p['ports'] = $model['ports'];
         }
+        $cmd = '';
+        $vol_path = '/workspace';
+        if (!$from_market) {
+            // Manual set-up: the customer's own variables, ports, start command and access options.
+            foreach ((array) ($p['env'] ?? []) as $k => $v) {
+                $k = trim((string) $k);
+                if (preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,127}$/', $k) && !is_array($v) && count($env) < 50) {
+                    $env[$k] = substr((string) $v, 0, 4000);
+                }
+            }
+            $p['ports'] = (array) ($p['ports'] ?? []);
+            if (!empty($p['jupyter'])) {
+                $secret = wp_generate_password(16, false);
+                $env['JUPYTER_PASSWORD'] = $secret;
+                $p['ports'][] = '8888/http';
+            }
+            $key = trim((string) ($p['ssh_key'] ?? ''));
+            if ($key !== '') {
+                if (strlen($key) > 4000 || !preg_match('#^(ssh-(rsa|ed25519|dss)|ecdsa-sha2-[\w-]+|sk-[\w@.-]+) [A-Za-z0-9+/=]+( [^\r\n]*)?$#', $key)) {
+                    return self::error('gpu24_invalid', 'That SSH public key is not valid. Paste the single line from your .pub file.');
+                }
+                $env['PUBLIC_KEY'] = $key;
+                $p['ports'][] = '22/tcp';
+            }
+            $cmd = substr(trim((string) ($p['start_command'] ?? '')), 0, 2000);
+            $path = trim((string) ($p['volume_path'] ?? ''));
+            if ($path !== '' && preg_match('#^/[\w./-]{1,100}$#', $path) && strpos($path, '..') === false) {
+                $vol_path = $path;
+            }
+        }
         foreach ((array) ($p['ports'] ?? []) as $port) {
             $port = sanitize_text_field((string) $port);
             if (preg_match('#^\d{2,5}/(http|tcp)$#', $port)) {
                 $ports[] = $port;
             }
         }
-        $ports = array_slice(array_values(array_unique($ports)), 0, 5);
+        $ports = array_slice(array_values(array_unique($ports)), 0, 10);
 
         $gpu = GPU24_Cloud::find_gpu($gpu_id, $cloud);
         if (is_wp_error($gpu)) {
@@ -368,10 +422,12 @@ class GPU24_REST
         ];
         if ($from_market && $model['args']) {
             $create['cmd'] = $model['args'];
+        } elseif ($cmd !== '') {
+            $create['args'] = $cmd;
         }
         if ($vol > 0) {
             // Persistent volume (RunPod minimum is 10 GB).
-            $create['mounts'] = ['persistent' => ['size' => max(10, $vol), 'path' => $from_market ? $model['volume_path'] : '/workspace']];
+            $create['mounts'] = ['persistent' => ['size' => max(10, $vol), 'path' => $from_market ? $model['volume_path'] : $vol_path]];
         }
         $pod = GPU24_Cloud::client()->create_pod($create);
         if (is_wp_error($pod)) {

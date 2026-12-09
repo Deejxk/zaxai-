@@ -117,6 +117,48 @@ class GPU24_RunPod
         return $this->request('POST', '/pods', null, $body);
     }
 
+    /**
+     * The latest log lines of a pod. The provider sends them as an event stream that stays open,
+     * so the read is cut after a few seconds and whatever arrived is returned.
+     */
+    public function pod_logs($id, $tail = 200)
+    {
+        if (!$this->has_key()) {
+            return new WP_Error('gpu24_no_key', 'GPU service is not configured yet. Please contact support.', ['status' => 503]);
+        }
+        if (!function_exists('curl_init')) {
+            return new WP_Error('gpu24_logs', 'Logs are not available on this server.', ['status' => 501]);
+        }
+        $buf = '';
+        $ch = curl_init(self::BASE . '/pods/' . rawurlencode($id) . '/logs?tail=' . (int) $tail);
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $this->key, 'Accept: text/event-stream'],
+            CURLOPT_TIMEOUT        => 6,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_WRITEFUNCTION  => function ($c, $chunk) use (&$buf) {
+                $buf .= $chunk;
+                return strlen($buf) > 400000 ? 0 : strlen($chunk);
+            },
+        ]);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($code >= 400) {
+            return new WP_Error('gpu24_logs', 'Logs are not available for this pod right now.', ['status' => 502]);
+        }
+        $out = [];
+        foreach (preg_split('/\r?\n/', $buf) as $line) {
+            if (strpos($line, 'data:') !== 0) {
+                continue;
+            }
+            $j = json_decode(trim(substr($line, 5)), true);
+            if (is_array($j) && isset($j['line'])) {
+                $out[] = ['ts' => (string) ($j['ts'] ?? ''), 'source' => (string) ($j['source'] ?? ''), 'line' => (string) $j['line']];
+            }
+        }
+        return array_slice($out, -300);
+    }
+
     public function get_pod($id)
     {
         return $this->request('GET', '/pods/' . rawurlencode($id));
