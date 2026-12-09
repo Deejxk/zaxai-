@@ -3,7 +3,7 @@
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
  * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
- * Version:           1.7.0
+ * Version:           1.8.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '1.7.0');
+define('GPU24_VERSION', '1.8.0');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
@@ -27,6 +27,7 @@ require_once GPU24_DIR . 'includes/class-analytics.php';
 require_once GPU24_DIR . 'includes/class-models.php';
 require_once GPU24_DIR . 'includes/class-assistant.php';
 require_once GPU24_DIR . 'includes/class-auth.php';
+require_once GPU24_DIR . 'includes/class-history.php';
 require_once GPU24_DIR . 'includes/class-endpoints.php';
 require_once GPU24_DIR . 'includes/class-rest.php';
 require_once GPU24_DIR . 'includes/class-app.php';
@@ -256,6 +257,24 @@ final class GPU24_Cloud
             PRIMARY KEY  (id),
             KEY user_id (user_id),
             KEY created_at (created_at)
+        ) {$charset};");
+
+        dbDelta("CREATE TABLE {$p}gpu24_history (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL,
+            endpoint_id varchar(64) NOT NULL DEFAULT '',
+            title varchar(190) NOT NULL DEFAULT '',
+            job_id varchar(120) NOT NULL DEFAULT '',
+            status varchar(30) NOT NULL DEFAULT 'IN_QUEUE',
+            input mediumtext NULL,
+            output mediumtext NULL,
+            media_url varchar(500) NOT NULL DEFAULT '',
+            media_type varchar(20) NOT NULL DEFAULT '',
+            created_at datetime NOT NULL,
+            finished_at datetime NULL,
+            PRIMARY KEY  (id),
+            KEY user_id (user_id),
+            KEY job_id (job_id)
         ) {$charset};");
 
         dbDelta("CREATE TABLE {$p}gpu24_deposits (

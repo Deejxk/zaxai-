@@ -55,6 +55,7 @@
     menu: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
@@ -293,6 +294,7 @@
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
     { id: 'pods', label: 'My Pods', icon: 'server' },
     { id: 'endpoints', label: 'Serverless', icon: 'waves' },
+    { id: 'history', label: 'History', icon: 'clock' },
     { id: 'analytics', label: 'Analytics', icon: 'chart' },
     { id: 'billing', label: 'Wallet & Deposits', icon: 'wallet' },
     { id: 'api-keys', label: 'API Keys', icon: 'key' },
@@ -341,6 +343,7 @@
     support: ['Support', 'Help centre and contact'],
     settings: ['Settings', 'Your account'],
     more: ['More', 'Everything else in your console'],
+    history: ['History', 'Everything you have generated and deployed'],
     admin: ['Admin overview', 'Platform health, revenue and pending deposits'],
     'admin/analytics': ['Platform analytics', 'Revenue, deposits and signups'],
     'admin/deposits': ['Deposits', 'Approve manual bank transfers and review payments'],
@@ -1415,8 +1418,72 @@
       '</div></div></div>';
   }
 
+  /* History: generations and deployments */
+  var histFilter = 'all';
+  var histItems = [];
+  function histStatus(it) {
+    var s = String(it.status || '').toUpperCase();
+    if (it.kind === 'pod') return statusPill(s);
+    if (s === 'COMPLETED') return '<span class="g24-pill ok">Done</span>';
+    if (s === 'FAILED' || s === 'TIMED_OUT') return '<span class="g24-pill danger">Failed</span>';
+    if (s === 'CANCELLED') return '<span class="g24-pill">Cancelled</span>';
+    return '<span class="g24-pill warn">Running</span>';
+  }
+  function histThumb(it) {
+    if (it.kind === 'pod') return '<div class="g24-hthumb ic">' + ico(CAT_ICON[it.category] || 'server') + '</div>';
+    if (it.media_type === 'image' && it.media_url) return '<div class="g24-hthumb"><img src="' + esc(it.media_url) + '" alt="" loading="lazy"></div>';
+    if (it.media_type === 'video' && it.media_url) return '<div class="g24-hthumb"><video src="' + esc(it.media_url) + '#t=0.1" preload="metadata" muted playsinline></video><span class="g24-hbadge">' + ico('play') + '</span></div>';
+    if (it.media_type === 'audio') return '<div class="g24-hthumb ic">' + ico('waves') + '</div>';
+    if (it.preview) return '<div class="g24-hthumb txt"><p>' + esc(it.preview) + '</p></div>';
+    return '<div class="g24-hthumb ic">' + ico('spark') + '</div>';
+  }
+  function histCard(it) {
+    var open = it.kind === 'pod' ? ' href="#/pods/' + esc(it.pod_id) + '"' : ' href="#" data-action="hist-open" data-id="' + esc(it.id) + '"';
+    return '<a class="g24-hcard"' + open + '>' + histThumb(it) +
+      '<div class="g24-hbody"><span class="g24-hkind">' + (it.kind === 'pod' ? 'Deployment' : 'Generation') + '</span>' +
+      '<strong>' + esc(it.title) + '</strong>' +
+      '<small>' + esc(it.kind === 'pod' ? it.gpu : dateStr(it.created_at)) + '</small>' +
+      '<div class="g24-hfoot">' + histStatus(it) + (it.kind === 'pod' ? '<small>' + esc(dateStr(it.created_at, true)) + '</small>' : '') + '</div></div></a>';
+  }
+  function histGrid() {
+    var list = histItems.filter(function (it) { return histFilter === 'all' || it.kind === histFilter; });
+    if (!list.length) {
+      return emptyState(histFilter === 'job' ? 'No generations yet' : histFilter === 'pod' ? 'No deployments yet' : 'Nothing here yet',
+        histFilter === 'pod' ? 'Models and GPUs you deploy appear here.' : 'Results from jobs you run are saved here automatically.',
+        '<a class="g24-btn" href="#/market">Open Model Market</a>');
+    }
+    return '<div class="g24-hgrid">' + list.map(histCard).join('') + '</div>';
+  }
+  async function viewHistory() {
+    histItems = (await api('history')).items || [];
+    var n = { all: histItems.length, job: 0, pod: 0 };
+    histItems.forEach(function (it) { n[it.kind]++; });
+    var tabs = [['all', 'All'], ['job', 'Generations'], ['pod', 'Deployments']].map(function (t) {
+      return '<button type="button" data-action="hist-filter" data-f="' + t[0] + '" aria-pressed="' + (histFilter === t[0]) + '">' + t[1] + '<i>' + n[t[0]] + '</i></button>';
+    }).join('');
+    return '<div class="g24-enter">' + pageHead('History', 'Everything you generate is saved here, with the models and GPUs you have deployed.') +
+      '<div class="g24-htabs" role="group" aria-label="Filter history">' + tabs + '</div>' +
+      '<div id="g24-hist">' + histGrid() + '</div></div>';
+  }
+  function openHistory(id) {
+    var num = String(id).replace('job-', '');
+    api('history/' + num).then(function (it) {
+      var media = it.media_type === 'image' ? '<img class="g24-hmedia" src="' + esc(it.media_url) + '" alt="Result">'
+        : it.media_type === 'video' ? '<video class="g24-hmedia" src="' + esc(it.media_url) + '" controls playsinline></video>'
+        : it.media_type === 'audio' ? '<audio style="width:100%" src="' + esc(it.media_url) + '" controls></audio>' : '';
+      var pretty = function (t) { try { return JSON.stringify(JSON.parse(t), null, 2); } catch (e) { return t || ''; } };
+      openModal({ title: it.title, noForm: true, wide: true,
+        body: '<div class="g24-hmeta">' + histStatus(it) + '<span class="g24-muted">' + esc(dateStr(it.created_at)) + '</span></div>' + media +
+          (it.output ? '<div class="g24-field"><label>Result</label><pre class="g24-code g24-hpre">' + esc(pretty(it.output)) + '</pre></div>' : '<p class="g24-muted">The result is saved here when the job finishes.</p>') +
+          '<div class="g24-field"><label>What you sent</label><pre class="g24-code g24-hpre">' + esc(pretty(it.input)) + '</pre></div>',
+        actions: '<button class="g24-btn ghost" type="button" data-action="hist-delete" data-id="' + esc(num) + '">' + ico('trash') + 'Delete</button>' +
+          (it.media_url ? '<a class="g24-btn ghost" href="' + esc(it.media_url) + '" download target="_blank" rel="noopener">Download</a>' : '') +
+          '<button class="g24-btn" type="button" data-action="close-modal">Done</button>' });
+    }).catch(function (e) { toast(e.message, 'err'); });
+  }
+
   async function viewMore() {
-    var items = [['catalog', 'GPU Catalog', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
+    var items = [['history', 'History', 'clock'], ['catalog', 'GPU Catalog', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
     return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
       '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
         return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
@@ -1868,7 +1935,7 @@
   var ROUTES = {
     dashboard: viewDashboard, market: viewMarket, assistant: viewAssistant, catalog: viewCatalog, deploy: viewDeploy, pods: viewPods,
     endpoints: viewEndpoints, analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
-    settings: viewSettings, more: viewMore,
+    settings: viewSettings, more: viewMore, history: viewHistory,
     admin: viewAdminOverview, 'admin/analytics': viewAdminAnalytics, 'admin/deposits': viewAdminDeposits,
     'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions,
     'admin/models': viewAdminModels, 'admin/pricing': viewAdminPricing, 'admin/settings': viewAdminSettings,
@@ -2053,6 +2120,16 @@
       } else { copyFallback(text); done(); }
       el.innerHTML = ico('check') + ' Copied';
       setTimeout(function () { el.innerHTML = ico('copy') + ' ' + esc(label); }, 1600);
+    },
+    'hist-filter': function (el) {
+      histFilter = el.dataset.f;
+      document.querySelectorAll('.g24-htabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.f === histFilter)); });
+      var box = document.getElementById('g24-hist'); if (box) box.innerHTML = histGrid();
+    },
+    'hist-open': function (el) { openHistory(el.dataset.id); },
+    'hist-delete': function (el) {
+      if (!confirm('Delete this item from your history?')) return;
+      api('history/' + el.dataset.id, { method: 'DELETE' }).then(function () { closeModal(); toast('Removed from history'); render(); }).catch(function (e) { toast(e.message, 'err'); });
     },
     'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
     'pod-stop': function (el) {

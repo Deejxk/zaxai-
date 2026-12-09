@@ -829,3 +829,37 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
 .g24-meter small { display: block; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
 .g24-usage-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
 .g24-usage-foot b { color: var(--text); }
+
+/* ---------- v1.8.0: History ---------- */
+.g24-htabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); margin-bottom: 16px; max-width: 100%; overflow-x: auto; }
+.g24-htabs button { font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 10px; padding: 8px 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.g24-htabs button i { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); }
+.g24-htabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.g24-hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.g24-hcard { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); overflow: hidden; text-decoration: none; color: var(--text); transition: transform .2s, border-color .2s, box-shadow .2s; min-width: 0; }
+.g24-hcard:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); box-shadow: var(--shadow); }
+.g24-hthumb { position: relative; aspect-ratio: 4 / 3; background: var(--surface-2); border-bottom: 1px solid var(--border); overflow: hidden; display: grid; place-items: center; }
+.g24-hthumb img, .g24-hthumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g24-hthumb.ic .ico { width: 34px; height: 34px; color: var(--accent); opacity: .9; }
+.g24-hthumb.ic { background: radial-gradient(120% 120% at 20% 0%, var(--accent-soft), var(--surface-2) 70%); }
+.g24-hthumb.txt { place-items: start; padding: 12px; }
+.g24-hthumb.txt p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.g24-hbadge { position: absolute; right: 8px; bottom: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; display: grid; place-items: center; }
+.g24-hbadge .ico { width: 12px; height: 12px; fill: currentColor; }
+.g24-hbody { padding: 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.g24-hkind { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.g24-hbody strong { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g24-hbody small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g24-hfoot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+.g24-hmeta { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.g24-hmedia { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 14px; border: 1px solid var(--border); background: #000; margin-bottom: 14px; display: block; }
+.g24-hpre { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+@media (max-width: 640px) {
+  .g24-hgrid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .g24-hcard { border-radius: 16px; }
+  .g24-hbody { padding: 10px; }
+  .g24-hbody strong { font-size: 13px; }
+  .g24-hfoot .g24-pill { font-size: 10.5px; padding: 3px 8px; }
+  .g24-htabs { display: flex; }
+  .g24-htabs button { flex: 1; justify-content: center; padding: 8px 6px; }
+}

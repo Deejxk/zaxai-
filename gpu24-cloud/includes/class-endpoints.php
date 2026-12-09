@@ -72,6 +72,12 @@ class GPU24_Endpoints
         return is_array($ids) ? $ids : [];
     }
 
+    private static function name_of($uid, $id)
+    {
+        $e = GPU24_Cloud::client()->get_endpoint($id);
+        return is_array($e) && !empty($e['name']) ? (string) $e['name'] : 'Serverless job';
+    }
+
     private static function owns($uid, $id)
     {
         return in_array($id, self::owned($uid), true);
@@ -217,7 +223,11 @@ class GPU24_Endpoints
         }
         $p = self::body($request);
         $input = isset($p['input']) && is_array($p['input']) ? $p['input'] : new stdClass();
-        return rest_ensure_response(GPU24_Cloud::client()->endpoint_run($id, $input));
+        $res = GPU24_Cloud::client()->endpoint_run($id, $input);
+        if (is_array($res) && !empty($res['id'])) {
+            GPU24_History::start($uid, $id, self::name_of($uid, $id), (string) $res['id'], $input, $res['status'] ?? 'IN_QUEUE');
+        }
+        return rest_ensure_response($res);
     }
 
     /** GET /endpoints/{id}/jobs/{job} — status and output of a job. */
@@ -227,7 +237,11 @@ class GPU24_Endpoints
         if (!self::owns(get_current_user_id(), $id)) {
             return self::err('gpu24_not_found', 'Endpoint not found.', 404);
         }
-        return rest_ensure_response(GPU24_Cloud::client()->endpoint_job($id, (string) $request['job']));
+        $res = GPU24_Cloud::client()->endpoint_job($id, (string) $request['job']);
+        if (is_array($res)) {
+            GPU24_History::update(get_current_user_id(), $id, (string) $request['job'], $res);
+        }
+        return rest_ensure_response($res);
     }
 
     /** POST /endpoints/{id}/pause|resume — pause scales to zero workers; resume restores the worker limit. */

@@ -61,6 +61,12 @@ class GPU24_REST
             'methods' => 'POST', 'callback' => [__CLASS__, 'pods_action'], 'permission_callback' => $u,
         ]);
 
+        register_rest_route($ns, '/history', ['methods' => 'GET', 'callback' => ['GPU24_History', 'index'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/history/(?P<id>\\d+)', [
+            ['methods' => 'GET', 'callback' => ['GPU24_History', 'show'], 'permission_callback' => $u],
+            ['methods' => 'DELETE', 'callback' => ['GPU24_History', 'destroy'], 'permission_callback' => $u],
+        ]);
+
         register_rest_route($ns, '/endpoints', [
             ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'index'], 'permission_callback' => $u],
             ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'store'], 'permission_callback' => $u],
