@@ -937,19 +937,36 @@
       return gpuFilter.sort === 'price-desc' ? gpuPrice(b) - gpuPrice(a) : gpuPrice(a) - gpuPrice(b);
     });
   }
+  var gpuPage = 1;
+  function pagerHtml(action, page, pages, total, per, label) {
+    if (pages <= 1) return '';
+    var nums = [];
+    for (var i = 1; i <= pages; i++) {
+      if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i);
+      else if (nums[nums.length - 1] !== 0) nums.push(0);
+    }
+    return '<nav class="g24-pager" aria-label="' + label + '"><button type="button" data-action="' + action + '" data-p="' + (page - 1) + '"' + (page === 1 ? ' disabled' : '') + ' aria-label="Previous page">' + ico('chevron', 'flip') + '</button>' +
+      nums.map(function (n) { return n ? '<button type="button" data-action="' + action + '" data-p="' + n + '"' + (n === page ? ' class="on" aria-current="page"' : '') + '>' + n + '</button>' : '<span>…</span>'; }).join('') +
+      '<button type="button" data-action="' + action + '" data-p="' + (page + 1) + '"' + (page === pages ? ' disabled' : '') + ' aria-label="Next page">' + ico('chevron') + '</button>' +
+      '<small>' + ((page - 1) * per + 1) + '–' + Math.min(total, page * per) + ' of ' + total + '</small></nav>';
+  }
   function catalogGrid(gpus) {
     if (!gpus.length) return emptyState('No GPUs match', 'Try a different search or clear the filters.', '<button class="g24-btn ghost" type="button" data-action="gf-clear">Clear filters</button>');
-    return '<div class="g24-grid cards">' + gpus.map(function (g) {
+    var per = 20, pages = Math.max(1, Math.ceil(gpus.length / per)), total = gpus.length;
+    if (gpuPage > pages) gpuPage = pages;
+    gpus = gpus.slice((gpuPage - 1) * per, gpuPage * per);
+    return '<div class="g24-grid cards g24-gpu-grid">' + gpus.map(function (g) {
       var cta = C.loggedIn ? '<a class="g24-btn" href="#/deploy?gpu=' + encodeURIComponent(g.id) + '">Deploy</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>';
       return '<div class="g24-card lift g24-gpu-card"><div class="g24-row" style="padding:0;border:0"><div class="grow"><h3 style="margin:0">' + esc(g.name.replace(' (no capacity now)', '')) + '</h3><div class="g24-muted">' + g.memory_gb + ' GB VRAM</div></div>' +
         (g.unavailable ? '<span class="g24-pill warn">No capacity now</span>' : '<span class="g24-pill ok">Available</span>') + '</div>' +
         '<div class="g24-price-grid"><div><span class="g24-muted">Secure cloud</span><b>' + (g.secure_kobo ? hourly(g.secure_kobo) : '—') + '</b></div>' +
         '<div><span class="g24-muted">Community</span><b>' + (g.community_kobo ? hourly(g.community_kobo) : '—') + '</b></div></div>' + cta + '</div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + pagerHtml('gpu-page', gpuPage, pages, total, per, 'GPU pages');
   }
-  function refreshCatalog() {
+  function refreshCatalog(keepPage) {
     var list = document.getElementById('g24-gpu-list');
     if (!list || !state.gpus) return;
+    if (keepPage !== true) gpuPage = 1;
     var found = filterGpus(state.gpus);
     list.innerHTML = catalogGrid(found);
     var cnt = document.getElementById('gf-count');
@@ -2266,6 +2283,12 @@
       if (box) box.outerHTML = topBalance();
     },
     'ad-go': function (el) { adGo(Number(el.dataset.i)); },
+    'gpu-page': function (el) {
+      gpuPage = Math.max(1, Number(el.dataset.p) || 1);
+      refreshCatalog(true);
+      var top = document.getElementById('g24-gpu-list');
+      if (top) top.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     'mk-page': function (el) {
       marketPage = Math.max(1, Number(el.dataset.p) || 1);
       refreshMarket(true);

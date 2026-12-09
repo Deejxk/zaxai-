@@ -988,3 +988,17 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
   .g24-mcard-foot { grid-template-columns: 1fr; }
   .g24-mcard-foot .g24-btn.ghost { display: none; }
 }
+
+/* ---------- v1.9.6: GPU catalogue pages, two cards per row on phones ---------- */
+#g24-gpu-list { scroll-margin-top: calc(var(--top-h) + 12px); }
+@media (max-width: 640px) {
+  .g24-gpu-grid { grid-template-columns: 1fr 1fr !important; gap: 10px; }
+  .g24-gpu-card { padding: 12px; gap: 8px; border-radius: 16px; min-width: 0; }
+  .g24-gpu-card > .g24-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .g24-gpu-card h3 { font-size: 14px; line-height: 1.25; word-break: break-word; }
+  .g24-gpu-card .g24-muted { font-size: 11.5px; }
+  .g24-gpu-card .g24-pill { font-size: 10.5px; padding: 3px 8px; }
+  .g24-gpu-card .g24-price-grid { grid-template-columns: 1fr !important; gap: 6px; padding: 8px; }
+  .g24-gpu-card .g24-price-grid b { font-size: 12.5px; }
+  .g24-gpu-card .g24-btn { padding: 8px 6px; font-size: 12.5px; margin-top: auto; }
+}
