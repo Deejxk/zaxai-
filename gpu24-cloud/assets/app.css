@@ -1403,3 +1403,6 @@ html[data-theme="light"] .g24-side-wallet .sw-head button:hover { background: rg
 .g24-bank-steps > li::before { content: counter(bs); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
 .g24-bank-steps > li > span { color: var(--muted); font-size: 13px; }
 .g24-bank-steps .g24-wal-banks { margin-top: 8px; }
+
+/* sidebar rows keep their full height (same spacing in user and admin panels); the list scrolls on short screens */
+.g24-nav a, .g24-nav .g24-nav-label { flex: none; }
