@@ -38,6 +38,10 @@ if (!defined('ABSPATH')) {
 
   <div class="g24-main">
     <header class="g24-top" id="g24-top">
+      <div class="g24-top-nav" id="g24-top-nav">
+        <button class="g24-icon-btn" type="button" data-action="nav-back" aria-label="Go back" title="Back"><svg class="ico flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
+        <button class="g24-icon-btn" type="button" data-action="nav-home" aria-label="Go to home" title="Home"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></button>
+      </div>
       <div class="g24-top-title">
         <h1 id="g24-title">GPU Console</h1>
         <p id="g24-sub"></p>

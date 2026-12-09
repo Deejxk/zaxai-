@@ -807,3 +807,13 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
 .g24-mside .g24-seg-btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .g24-mside { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
 @media (max-width: 1100px) { .g24-mside { max-height: none; margin-bottom: 14px; } }
+
+/* ---------- v1.6.2: assistant on mobile — no bottom menu, Back and Home in the header ---------- */
+.g24-top-nav { display: none; gap: 6px; flex: none; margin-right: 10px; }
+@media (max-width: 960px) {
+  .g24.g24-assist .g24-tabbar { display: none; }
+  .g24.g24-assist .g24-top-nav { display: flex; }
+  .g24.g24-assist .g24-view.g24-edge { padding-bottom: 0; }
+  .g24.g24-assist .g24-chat { height: calc(100vh - var(--top-h)); height: calc(100dvh - var(--top-h)); }
+  .g24.g24-assist .g24-toasts { bottom: 90px; }
+}

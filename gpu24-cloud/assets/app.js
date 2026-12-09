@@ -1844,6 +1844,7 @@
   async function render() {
     var token = ++state.token;
     var route = currentRoute();
+    if (route && route !== state.route) { if (state.route && state.route !== 'assistant') state.prevRoute = state.route; state.route = route; }
 
     if (C.start === 'admin' && !C.isAdmin) {
       view.innerHTML = emptyState(
@@ -1884,6 +1885,7 @@
     animateDonut(view);
     if (route === 'deploy') updateEstimate();
     view.classList.toggle('g24-edge', route === 'assistant');
+    root.classList.toggle('g24-assist', route === 'assistant');
     if (route.indexOf('market/') === 0) {
       var ids = ['ml-gpu', 'ml-count', 'ml-cloud'];
       ids.forEach(function (x) { var el = document.getElementById(x); if (el) { el.addEventListener('change', updateModelCharges); el.addEventListener('input', updateModelCharges); } });
@@ -1949,6 +1951,8 @@
     'toggle-theme': function () { toggleTheme(); },
     'toggle-mode': function () { toggleMode(); },
     'close-modal': function () { closeModal(); },
+    'nav-back': function () { go(state.prevRoute || defaultRoute(state.mode)); },
+    'nav-home': function () { go(defaultRoute(state.mode)); },
     'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
     'user-menu': function (el) {
       var existing = document.querySelector('.g24-user-menu');
