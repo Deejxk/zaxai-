@@ -610,7 +610,7 @@
     var prevCur = nav.querySelector('a[aria-current="page"]');
     var prevTop = prevCur ? prevCur.offsetTop : null;
     nav.innerHTML = '<i class="g24-nav-glide" aria-hidden="true"></i>' + items.map(function (it) {
-      var active = route === it.id || (it.id === 'pods' && route.indexOf('pods/') === 0);
+      var active = route === it.id || (it.id === 'pods' && route.indexOf('pods/') === 0) || (it.id === 'endpoints' && route.indexOf('endpoints/') === 0);
       var badge = it.badge && state.pending ? pendingBadge() : '';
       return (it.group ? '<div class="g24-nav-label">' + esc(it.group) + '</div>' : '') +
         '<a href="#/' + it.id + '"' + (active ? ' aria-current="page"' : '') + '><span class="g24-nav-ic">' + ico(it.icon) + '</span><span class="grow">' + esc(it.label) + '</span>' + badge + '</a>';
@@ -1018,6 +1018,7 @@
   }
 
   async function viewMarket() {
+    if (marketKind === 'serverless' && C.loggedIn) return viewMarketServerless();
     var data = await ensureModels();
     try { await ensureGpus(); } catch (e) { /* prices are optional on this page */ }
     var models = data.models || [];
@@ -1031,7 +1032,7 @@
       adSlider(true) +
       '<section class="g24-mhero g24-mhero-slim">' +
         '<div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('spark') + ' Model Market · Open source</span>' +
-        '<h2>Deploy open-source AI models in one click</h2></div></div>' +
+        '<h2>Deploy open-source AI models in one click</h2></div></div>' + (C.loggedIn ? marketKindSeg() : '') +
         '<div class="g24-msearch">' + ico('search') + '<input type="search" id="g24-model-search" placeholder="Search ' + models.length + ' models, for example video, voice clone or Flux" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
         '<div class="g24-mstats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span><span><b>' + catList.length + '</b> categories</span><span><b>₦0</b> licence fees</span><span><b>1-click</b> deploy</span></div>' +
       '</section>' +
@@ -1519,36 +1520,666 @@
 
   /* ---------- Serverless endpoints ---------- */
 
-  function poolOptions(gpus) {
-    var pools = {};
-    gpus.forEach(function (g) {
-      if (!g.pool || !g.serverless_kobo) return;
-      var p = pools[g.pool] || (pools[g.pool] = { id: g.pool, names: [], kobo: 0, mem: g.memory_gb });
-      p.names.push(g.name.replace(' (no capacity now)', ''));
-      p.kobo = Math.max(p.kobo, g.serverless_kobo);
-    });
-    return Object.keys(pools).map(function (k) { return pools[k]; }).sort(function (a, b) { return a.kobo - b.kobo; });
+  var SV_PER = 20;
+  var SV_CATS = [['all', 'All'], ['language', 'Language'], ['image', 'Image'], ['video', 'Video'], ['audio', 'Audio'], ['embedding', 'Embedding']];
+  var SV_TABS = [['overview', 'Overview'], ['requests', 'Requests'], ['workers', 'Workers'], ['metrics', 'Metrics'], ['code', 'Quick start'], ['settings', 'Settings']];
+  var sv = { hub: null, opts: null, q: '', cat: 'all', page: 1, tab: 'overview', ep: null, epId: '', sel: [], form: null, lang: 'curl', hours: 24, metrics: null, about: {}, job: null, timer: null };
+
+  async function svOptions() {
+    if (!sv.opts) sv.opts = await api('serverless/options');
+    return sv.opts;
+  }
+  async function svHub() {
+    if (!sv.hub) sv.hub = (await api('serverless/hub')).items || [];
+    return sv.hub;
+  }
+  function svPool(id) {
+    var pools = (sv.opts && sv.opts.pools) || [];
+    for (var i = 0; i < pools.length; i++) if (pools[i].id === id) return pools[i];
+    return null;
+  }
+  function svPoolName(id) {
+    var p = svPool(id);
+    if (!p) return id;
+    return p.gpus.slice(0, 2).map(function (n) { return n.replace(/^NVIDIA\s+(GeForce\s+)?/i, '').replace(' (no capacity now)', ''); }).join(' / ') + ' · ' + p.memory_gb + ' GB';
+  }
+  function svCount(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n || 0); }
+  function svDur(s) {
+    s = Math.max(0, Math.round(Number(s) || 0));
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+    return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
+  }
+  function svMs(ms) { ms = Number(ms) || 0; return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + ' s' : Math.round(ms) + ' ms'; }
+  function svSlug(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'my-endpoint'; }
+
+  function svStatus(e) {
+    var w = e.workers || {};
+    if (w.max === 0) return '<span class="g24-pill warn">Paused</span>';
+    var hw = (e.health && e.health.workers) || {};
+    if (hw.running > 0) return '<span class="g24-pill ok"><i class="g24-live-dot"></i>Running</span>';
+    if (hw.initializing > 0) return '<span class="g24-pill warn">Starting a worker</span>';
+    if (hw.throttled > 0 && !hw.idle && !hw.ready) return '<span class="g24-pill warn">Waiting for a GPU</span>';
+    return '<span class="g24-pill ok">Ready</span>';
   }
 
+  /* List */
+
   async function viewEndpoints() {
-    var res = await Promise.all([api('endpoints'), ensureGpus()]);
+    var res = await Promise.all([api('endpoints'), svOptions()]);
     var list = Array.isArray(res[0]) ? res[0] : [];
-    var rows = list.length ? '<div class="g24-list">' + list.map(function (e) {
+    var cards = list.length ? '<div class="g24-ep-grid">' + list.map(function (e, i) {
       var w = e.workers || {};
-      var pool = e.gpu && e.gpu.pools ? e.gpu.pools.join(', ') : '';
-      return '<div class="g24-row"><div class="grow"><strong>' + esc(e.name) + '</strong>' +
-        '<div class="g24-muted"><code>' + esc(imageLabel(e.image)) + '</code></div>' +
-        '<div class="g24-muted">Pool ' + esc(pool) + ' · up to ' + (w.max != null ? w.max : '?') + ' workers · idle timeout ' + (w.idleTimeout != null ? w.idleTimeout : '?') + 's</div></div>' +
-        '<div class="g24-actions">' + (w.max === 0
-          ? '<span class="g24-pill warn">Paused</span><button class="g24-btn sm" type="button" data-action="ep-scale" data-do="resume" data-id="' + esc(e.id) + '">' + ico('play') + 'Resume</button>'
-          : '<button class="g24-btn sm" type="button" data-action="ep-run" data-id="' + esc(e.id) + '" data-name="' + esc(e.name) + '">' + ico('play') + 'Run</button>' +
-            '<button class="g24-btn ghost sm" type="button" data-action="ep-scale" data-do="pause" data-id="' + esc(e.id) + '">' + ico('stop') + 'Pause</button>') +
-        '<button class="g24-btn ghost sm" type="button" data-action="ep-delete" data-id="' + esc(e.id) + '" aria-label="Delete endpoint">' + ico('trash') + 'Delete</button></div></div>';
-    }).join('') + '</div>' : emptyState('No endpoints yet', 'Create an endpoint to run a model on demand. It scales to zero when idle, so you only pay while it works.');
-    return '<div class="g24-enter">' + pageHead('Serverless', 'Endpoints start a GPU when a job arrives and stop when idle.', '<button class="g24-btn" type="button" data-action="ep-create">' + ico('plus') + 'New endpoint</button>') +
-      '<div class="g24-card" style="margin-bottom:14px">' + rows + '</div>' +
-      '<div class="g24-card"><h3>How billing works</h3><p class="g24-muted">You are charged for the seconds your workers are active, at the pool price shown when you create the endpoint. Idle endpoints with zero workers cost nothing. Usage is deducted from your wallet every few minutes.</p>' +
-      '<p class="g24-muted" style="margin-top:8px">Call an endpoint from your own code with your GPU24 API key: <code>POST /endpoints/{id}/run</code> with a JSON body like <code>{"input": {"prompt": "hello"}}</code>, then read the result from <code>GET /endpoints/{id}/jobs/{job}</code>.</p></div></div>';
+      var pools = (e.gpu && e.gpu.pools) || [];
+      return '<a class="g24-ep-card" style="--i:' + i + '" href="#/endpoints/' + encodeURIComponent(e.id) + '">' +
+        '<div class="g24-ep-top"><span class="g24-ep-ico">' + ico('waves') + '</span><div class="grow"><strong>' + esc(e.name) + '</strong>' +
+        '<small>' + esc(e.hub || imageLabel(e.image)) + '</small></div>' + svStatus(e) + '</div>' +
+        '<div class="g24-ep-meta"><div><span>GPU</span><b>' + esc(pools.length ? svPoolName(pools[0]) + (pools.length > 1 ? ' +' + (pools.length - 1) : '') : '—') + '</b></div>' +
+        '<div><span>Workers</span><b>' + (w.min || 0) + ' active · ' + (w.max != null ? w.max : '?') + ' max</b></div>' +
+        '<div><span>While running</span><b>' + hourly(e.hour_kobo) + '</b></div></div>' +
+        '<div class="g24-ep-foot"><code>' + esc(e.id) + '</code><span>Open ' + ico('chevron') + '</span></div></a>';
+    }).join('') + '</div>' : '<div class="g24-card">' + emptyState('No endpoints yet', 'Pick a ready-made worker or bring your own Docker image. An endpoint starts a GPU when a request arrives and stops when it is idle, so you only pay while it works.',
+      '<a class="g24-btn" href="#/endpoints/new">' + ico('plus') + 'New endpoint</a>') + '</div>';
+    var how = '<div class="g24-sv-how">' + [
+      ['1', 'Choose a worker', 'Pick from ready-made workers for chat, images, video and speech, or use your own Docker image.'],
+      ['2', 'Deploy', 'The form is filled in for you. Press Deploy and your endpoint gets its own address.'],
+      ['3', 'Send requests', 'Call it from your code with your API key. Workers start on demand and stop when idle.'],
+    ].map(function (x) { return '<div><i>' + x[0] + '</i><b>' + x[1] + '</b><p>' + x[2] + '</p></div>'; }).join('') + '</div>';
+    return '<div class="g24-enter">' + pageHead('Serverless', 'Endpoints that start a GPU when a request arrives and stop when idle.', '<a class="g24-btn" href="#/endpoints/new">' + ico('plus') + 'New endpoint</a>') +
+      cards + how + '</div>';
+  }
+
+  /* New endpoint: choose a worker */
+
+  function svHubCard(h, i) {
+    return '<a class="g24-hub-card" style="--i:' + i + '" href="#/endpoints/new/' + encodeURIComponent(h.id) + '">' +
+      '<div class="g24-hub-top"><span class="g24-hub-ico ' + esc(h.category) + '">' + ico({ language: 'brain', image: 'image', video: 'video', audio: 'mic', embedding: 'code' }[h.category] || 'cpu') + '</span>' +
+      '<div class="grow"><strong>' + esc(h.name) + '</strong><small>' + esc(h.category || 'worker') + (h.version ? ' · ' + esc(h.version.slice(0, 18)) : '') + '</small></div>' +
+      (h.official ? '<span class="g24-pill accent">Official</span>' : '') + '</div>' +
+      '<p>' + esc(h.description || 'Ready-to-deploy worker.') + '</p>' +
+      '<div class="g24-hub-foot"><span>' + ico('rocket') + svCount(h.deploys) + ' deploys</span><b>Deploy ' + ico('chevron') + '</b></div></a>';
+  }
+  function svHubList() {
+    var q = sv.q.trim().toLowerCase();
+    var items = (sv.hub || []).filter(function (h) {
+      if (sv.cat !== 'all' && h.category !== sv.cat) return false;
+      return !q || (h.name + ' ' + h.description + ' ' + (h.tags || []).join(' ')).toLowerCase().indexOf(q) > -1;
+    });
+    var pages = Math.max(1, Math.ceil(items.length / SV_PER));
+    sv.page = Math.min(Math.max(1, sv.page), pages);
+    var slice = items.slice((sv.page - 1) * SV_PER, sv.page * SV_PER);
+    return (slice.length ? '<div class="g24-hub-grid">' + slice.map(svHubCard).join('') + '</div>' : emptyState('No worker matches', 'Try another word, or deploy your own Docker image.')) +
+      pagerHtml('sv-page', sv.page, pages, items.length, SV_PER, 'Worker pages');
+  }
+  function svHubRefresh(scroll) {
+    var box = document.getElementById('sv-hub');
+    if (!box) return;
+    box.innerHTML = svHubList();
+    document.querySelectorAll('[data-action="sv-cat"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.cat === sv.cat)); });
+    if (scroll) box.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  }
+  async function viewEndpointNew() {
+    await Promise.all([svHub(), svOptions()]);
+    var tabs = svCatTabs();
+    return '<div class="g24-enter">' + pageHead('New endpoint', 'Choose what your endpoint will run.', '<a class="g24-btn ghost" href="#/endpoints">Back</a>') +
+      svChooser(tabs) + '</div>';
+  }
+  function svChooser(tabs) {
+    return '<div class="g24-sv-starts"><a class="g24-sv-custom" href="#/endpoints/new/hf"><span class="g24-ep-ico hf">' + ico('brain') + '</span><div class="grow"><strong>Hugging Face model</strong>' +
+      '<small>Search Hugging Face and run any chat or embedding model as an endpoint.</small></div><b>Browse ' + ico('chevron') + '</b></a>' +
+      '<a class="g24-sv-custom" href="#/endpoints/new/custom"><span class="g24-ep-ico">' + ico('code') + '</span><div class="grow"><strong>Custom Docker image</strong>' +
+      '<small>Deploy your own worker image from Docker Hub or any public registry.</small></div><b>Configure ' + ico('chevron') + '</b></a></div>' +
+      '<div class="g24-sv-bar"><h3>Ready-to-deploy workers</h3><label class="g24-sv-search">' + ico('search') + '<input id="sv-q" type="search" placeholder="Search workers, e.g. whisper, flux, llama" value="' + esc(sv.q) + '" aria-label="Search workers"></label></div>' +
+      '<div class="g24-htabs" role="group" aria-label="Worker category">' + tabs + '</div>' +
+      '<div id="sv-hub">' + svHubList() + '</div>';
+  }
+  function svCatTabs() {
+    var counts = {};
+    sv.hub.forEach(function (h) { counts[h.category] = (counts[h.category] || 0) + 1; });
+    return SV_CATS.map(function (c) {
+      var n = c[0] === 'all' ? sv.hub.length : (counts[c[0]] || 0);
+      return '<button type="button" data-action="sv-cat" data-cat="' + c[0] + '" aria-pressed="' + (sv.cat === c[0]) + '">' + c[1] + '<i>' + n + '</i></button>';
+    }).join('');
+  }
+
+  /* Hugging Face models */
+
+  var hf = { task: 'text', q: '', items: null, page: 1, seq: 0, timer: null };
+  function svHfList() {
+    if (hf.error) return emptyState('Hugging Face did not answer', hf.error);
+    if (!hf.items) return '<div class="g24-skel" style="height:220px"></div>';
+    if (!hf.items.length) return emptyState('No model found', 'Try another name, for example qwen, llama, mistral or bge.');
+    var pages = Math.max(1, Math.ceil(hf.items.length / SV_PER));
+    hf.page = Math.min(Math.max(1, hf.page), pages);
+    return '<div class="g24-hub-grid">' + hf.items.slice((hf.page - 1) * SV_PER, hf.page * SV_PER).map(function (m, i) {
+      var parts = m.id.split('/');
+      return '<a class="g24-hub-card" style="--i:' + i + '" href="#/endpoints/new/hf/' + hf.task + '/' + m.id.split('/').map(encodeURIComponent).join('/') + '">' +
+        '<div class="g24-hub-top"><span class="g24-hub-ico ' + (hf.task === 'embed' ? 'embedding' : 'language') + '">' + ico(hf.task === 'embed' ? 'code' : 'brain') + '</span>' +
+        '<div class="grow"><strong>' + esc(parts[parts.length - 1]) + '</strong><small>' + esc(parts.length > 1 ? parts[0] : 'Hugging Face') + '</small></div>' +
+        (m.gated ? '<span class="g24-pill warn">Needs token</span>' : '') + '</div>' +
+        '<p>' + esc(m.id) + '</p>' +
+        '<div class="g24-hub-foot"><span>' + ico('download') + svCount(m.downloads) + ' downloads · ' + svCount(m.likes) + ' likes</span><b>Deploy ' + ico('chevron') + '</b></div></a>';
+    }).join('') + '</div>' + pagerHtml('hf-page', hf.page, pages, hf.items.length, SV_PER, 'Model pages');
+  }
+  function svHfLoad() {
+    var n = ++hf.seq;
+    hf.items = null; hf.error = '';
+    var box = document.getElementById('sv-hf');
+    if (box) box.innerHTML = svHfList();
+    api('serverless/hf?task=' + hf.task + '&search=' + encodeURIComponent(hf.q.trim())).then(function (r) { if (n === hf.seq) { hf.items = r.items || []; hf.page = 1; } }, function (e) { if (n === hf.seq) hf.error = e.message; }).then(function () {
+      var b = document.getElementById('sv-hf');
+      if (n === hf.seq && b) b.innerHTML = svHfList();
+    });
+  }
+  async function viewEndpointHf() {
+    await svOptions();
+    setTimeout(svHfLoad, 0);
+    return '<div class="g24-enter">' + pageHead('Hugging Face models', 'Pick a model and it runs as your own endpoint. No Docker image to build.', '<a class="g24-btn ghost" href="#/endpoints/new">Back</a>') +
+      '<div class="g24-sv-bar"><div class="g24-seg">' + [['text', 'Chat and text'], ['embed', 'Embeddings']].map(function (t) {
+        return '<button type="button" data-action="hf-task" data-task="' + t[0] + '" aria-pressed="' + (hf.task === t[0]) + '">' + t[1] + '</button>';
+      }).join('') + '</div><label class="g24-sv-search">' + ico('search') + '<input id="hf-q" type="search" placeholder="Search Hugging Face, e.g. qwen, llama, mistral" value="' + esc(hf.q) + '" aria-label="Search Hugging Face models"></label></div>' +
+      '<div id="sv-hf">' + svHfList() + '</div></div>';
+  }
+
+  /* Serverless inside the Model Market */
+  async function viewMarketServerless() {
+    await svHub();
+    return '<div class="g24-enter g24-market">' +
+      '<section class="g24-mhero g24-mhero-slim"><div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('waves') + ' Model Market · Serverless</span>' +
+      '<h2>Run models as an endpoint and pay only while they work</h2></div></div>' + marketKindSeg() +
+      '<div class="g24-mstats"><span><b data-count="' + sv.hub.length + '" data-fmt="int">' + sv.hub.length + '</b> ready workers</span><span><b>Any</b> Hugging Face model</span><span><b>₦0</b> when idle</span><span><b>1-click</b> deploy</span></div></section>' +
+      svChooser(svCatTabs()) + '</div>';
+  }
+  function marketKindSeg() {
+    return '<div class="g24-seg g24-mkind">' + [['gpu', 'Run on your own GPU'], ['serverless', 'Serverless endpoints']].map(function (k) {
+      return '<button type="button" data-action="mk-kind" data-kind="' + k[0] + '" aria-pressed="' + (marketKind === k[0]) + '">' + k[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  var marketKind = 'gpu';
+
+  /* Configure form, shared by new endpoints and the settings tab */
+
+  function svField(id, label, input, hint) {
+    return '<div class="g24-field"><label for="' + id + '">' + label + '</label>' + input + (hint ? '<div class="g24-hint">' + hint + '</div>' : '') + '</div>';
+  }
+  function svNum(id, name, val, min, max, step) {
+    return '<input class="g24-input" id="' + id + '" name="' + name + '" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" value="' + esc(val) + '" required>';
+  }
+  function svEnvRow(k, v, meta) {
+    meta = meta || {};
+    return '<div class="g24-env-row"><input class="g24-input" name="env_k" placeholder="NAME" value="' + esc(k || '') + '" spellcheck="false" autocapitalize="off" aria-label="Variable name"' + (meta.fixed ? ' readonly' : '') + '>' +
+      '<input class="g24-input" name="env_v" placeholder="' + (meta.required ? 'Required' : 'value') + '" value="' + esc(v == null ? '' : v) + '" spellcheck="false" autocapitalize="off" aria-label="Value"' + (meta.required ? ' data-required="1"' : '') + '>' +
+      '<button class="g24-icon-btn" type="button" data-action="sv-env-del" aria-label="Remove variable">' + ico('trash') + '</button>' +
+      (meta.description || meta.required ? '<small>' + (meta.required ? '<b>Required.</b> ' : '') + esc(meta.description || '') + '</small>' : '') + '</div>';
+  }
+  function svPoolsHtml(minVram) {
+    return '<div class="g24-pool-grid" id="sv-pools">' + sv.opts.pools.map(function (p) {
+      var small = minVram && p.memory_gb < minVram;
+      return '<button type="button" class="g24-pool' + (small ? ' dim' : '') + '" data-action="sv-pool" data-id="' + esc(p.id) + '" aria-pressed="false">' +
+        '<i class="g24-pool-n"></i><strong>' + p.memory_gb + ' GB</strong><small>' + esc(p.gpus.slice(0, 3).map(function (n) { return n.replace(/^NVIDIA\s+(GeForce\s+)?/i, '').replace(' (no capacity now)', ''); }).join(', ')) + '</small>' +
+        '<b>' + hourly(p.kobo) + '</b>' + (small ? '<em>Too small for this worker</em>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
+  /** cfg: { mode: 'new'|'edit', hub, ep } */
+  function svForm(cfg) {
+    var hub = cfg.hub, ep = cfg.ep, edit = cfg.mode === 'edit';
+    var w = (ep && ep.workers) || {};
+    var sc = (ep && ep.scaling) || {};
+    var lb = ep ? ep.type === 'LOAD_BALANCER' : (hub && hub.endpoint_type === 'LOAD_BALANCER');
+    var d = {
+      name: ep ? ep.name : (hub ? svSlug(hub.name) : ''),
+      image: ep ? ep.image : (hub ? hub.image : ''),
+      max: ep ? (w.max || ep.saved_max || 1) : 3,
+      min: ep ? (w.min || 0) : 0,
+      count: ep ? ((ep.gpu && ep.gpu.count) || 1) : (hub ? hub.gpu_count : 1),
+      idle: w.idleTimeout != null ? w.idleTimeout : 5,
+      exec: ep && ep.timeout_s ? ep.timeout_s : 600,
+      flash: ep ? ep.flashboot : true,
+      stype: sc.type === 'REQUEST_COUNT' || lb ? 'REQUEST_COUNT' : 'QUEUE_DELAY',
+      sval: sc.type === 'REQUEST_COUNT' ? (sc.requestCount || 4) : (sc.queueDelay || 4),
+      disk: ep && ep.disk ? ep.disk : (hub && hub.disk ? hub.disk : 20),
+      args: ep ? ep.args : '',
+    };
+    sv.form = { mode: cfg.mode, hub: hub || null, ep: ep || null };
+    sv.sel = ep ? ((ep.gpu && ep.gpu.pools) || []).slice() : (hub && hub.pools.length && !cfg.preset ? hub.pools.slice() : []);
+    if (!sv.sel.length) {
+      var first = sv.opts.pools.filter(function (p) { return p.memory_gb >= Math.max(24, (hub && hub.min_vram_gb) || 0); })[0] || sv.opts.pools[0];
+      if (first) sv.sel = [first.id];
+    }
+    sv.sel = sv.sel.filter(function (id) { return svPool(id); });
+
+    var envRows = '', envMore = '', nMore = 0;
+    var seen = {}, preset = cfg.preset || {};
+    if (hub && !edit) hub.env.forEach(function (e) {
+      seen[e.key] = 1;
+      var has = preset[e.key] != null;
+      var row = svEnvRow(e.key, has ? preset[e.key] : e.value, { description: e.description, required: e.required, fixed: true });
+      if (e.required || has || hub.env.length <= 8) envRows += row; else { envMore += row; nMore++; }
+    });
+    Object.keys(preset).forEach(function (k) { if (!seen[k]) { seen[k] = 1; envRows += svEnvRow(k, preset[k], { description: (cfg.presetHelp || {})[k] || '', fixed: true }); } });
+    if (ep && ep.env) Object.keys(ep.env).forEach(function (k) { if (!seen[k]) envRows += svEnvRow(k, ep.env[k]); });
+    if (cfg.name) d.name = cfg.name;
+
+    var image = hub && !edit
+      ? svField('sv-image', 'Docker image', '<div class="g24-sv-image">' + ico('shieldcheck') + '<code>GPU24 ready image' + (hub.version && hub.version !== 'Hugging Face' ? ' · ' + esc(hub.version.slice(0, 24)) : '') + '</code><span class="g24-pill ok">Ready to deploy</span></div>', 'This worker is already built. There is nothing to set up.')
+      : (edit && ep.hub
+        ? svField('sv-image', 'Docker image', '<div class="g24-sv-image">' + ico('shieldcheck') + '<code>' + esc(imageLabel(ep.image)) + '</code></div>')
+        : svField('sv-image', 'Docker image', '<input class="g24-input" id="sv-image" name="image" required maxlength="255" spellcheck="false" autocapitalize="off" placeholder="yourname/your-worker:latest" value="' + esc(d.image) + '">',
+          'A public serverless worker image, written as name/image:tag. It must contain a request handler.'));
+
+    var type = !edit && !hub ? '<div class="g24-field"><label>Endpoint type</label><div class="g24-type-grid">' +
+      '<label class="g24-type"><input type="radio" name="type" value="QUEUE" checked><div><strong>Queue</strong><small>Requests wait in a queue and each worker takes one job. Best for most models.</small></div></label>' +
+      '<label class="g24-type"><input type="radio" name="type" value="LOAD_BALANCER"><div><strong>Load balancer</strong><small>Requests go straight to your own HTTP server inside the image. For custom APIs.</small></div></label></div></div>' : '';
+
+    var main =
+      '<section class="g24-card g24-sv-sec"><h3><i>1</i>Endpoint</h3>' +
+        svField('sv-name', 'Endpoint name', '<input class="g24-input" id="sv-name" name="name" required maxlength="64" placeholder="e.g. image-generator" value="' + esc(d.name) + '">') +
+        image + type + '</section>' +
+      '<section class="g24-card g24-sv-sec"><h3><i>2</i>GPU</h3><p class="g24-muted">Choose one or more. If the first is busy, the next one is used. You pay the price of the GPU that runs your request.</p>' +
+        svPoolsHtml(hub ? hub.min_vram_gb : 0) + '</section>' +
+      '<section class="g24-card g24-sv-sec"><h3><i>3</i>Workers</h3><div class="g24-form-grid">' +
+        svField('sv-max', 'Max workers', svNum('sv-max', 'max_workers', d.max, 1, sv.opts.max_workers), 'The most GPUs that can run at once.') +
+        svField('sv-min', 'Active workers', svNum('sv-min', 'min_workers', d.min, 0, sv.opts.max_active), 'Always on, even with no requests. Leave at 0 to pay only while working.') +
+        svField('sv-count', 'GPUs per worker', svNum('sv-count', 'gpu_count', d.count, 1, 4)) +
+        svField('sv-idle', 'Idle timeout (seconds)', svNum('sv-idle', 'idle_timeout', d.idle, 1, 3600), 'How long a worker stays on after its last request.') +
+        svField('sv-exec', 'Execution timeout (seconds)', svNum('sv-exec', 'exec_timeout', d.exec, 5, 86400), 'A request that runs longer than this is stopped.') +
+        '<div class="g24-field"><label for="sv-flash">Fast start</label><label class="g24-tgl"><input type="checkbox" id="sv-flash" name="flashboot"' + (d.flash ? ' checked' : '') + '><span></span><em>Start workers faster after the first run</em></label></div>' +
+      '</div></section>' +
+      '<details class="g24-card g24-sv-sec g24-sv-adv"' + (envRows ? ' open' : '') + '><summary><h3><i>4</i>Advanced</h3><span class="g24-muted">Environment variables, scaling, disk</span>' + ico('chevron') + '</summary>' +
+        '<div class="g24-field"><label>Environment variables</label><div id="sv-env">' + envRows + '</div>' +
+        '<button class="g24-btn ghost sm" type="button" data-action="sv-env-add">' + ico('plus') + 'Add variable</button>' +
+        (nMore ? '<details class="g24-env-more"><summary>More options for this worker (' + nMore + ')</summary>' + envMore + '</details>' : '') + '</div>' +
+        '<div class="g24-form-grid">' +
+        svField('sv-stype', 'Scale up when', '<select class="g24-select" id="sv-stype" name="scaling_type"' + (lb ? ' disabled' : '') + '><option value="QUEUE_DELAY"' + (d.stype === 'QUEUE_DELAY' ? ' selected' : '') + '>A request waits this many seconds</option><option value="REQUEST_COUNT"' + (d.stype === 'REQUEST_COUNT' ? ' selected' : '') + '>This many requests are waiting</option></select>') +
+        svField('sv-sval', 'Value', svNum('sv-sval', 'scaling_value', d.sval, 1, 1000)) +
+        svField('sv-disk', 'Container disk (GB)', svNum('sv-disk', 'disk', d.disk, 5, 200)) +
+        (hub && !edit ? '' : svField('sv-args', 'Start command', '<input class="g24-input" id="sv-args" name="args" maxlength="2000" spellcheck="false" placeholder="Optional. Overrides the image command." value="' + esc(d.args) + '">')) +
+        '</div></details>';
+
+    var side = '<aside class="g24-card g24-sv-sum"><h3>' + (edit ? 'Summary' : 'Your endpoint') + '</h3>' +
+      '<div class="g24-sv-price"><span>While a worker is running</span><b id="sv-price">—</b></div>' +
+      '<div class="g24-sv-lines" id="sv-lines"></div>' +
+      '<div class="g24-modal-err" id="sv-err" role="alert"></div>' +
+      '<button class="g24-btn" type="submit" id="sv-submit" style="width:100%">' + ico(edit ? 'check' : 'rocket') + (edit ? 'Save changes' : 'Deploy endpoint') + '</button>' +
+      '<p class="g24-hint">' + (edit ? 'New workers start with the new settings.' : 'Billed by the second from your wallet, only while workers are on.') + '</p></aside>';
+
+    return '<form id="g24-ep-form" class="g24-sv-form" novalidate><div class="g24-sv-main">' + main + '</div>' + side + '</form>';
+  }
+
+  function svSync() {
+    var form = document.getElementById('g24-ep-form');
+    if (!form) return;
+    form.querySelectorAll('.g24-pool').forEach(function (b) {
+      var i = sv.sel.indexOf(b.dataset.id);
+      b.setAttribute('aria-pressed', String(i > -1));
+      b.querySelector('.g24-pool-n').textContent = i > -1 ? String(i + 1) : '';
+    });
+    var count = Math.max(1, parseInt(form.gpu_count.value, 10) || 1);
+    var min = Math.max(0, parseInt(form.min_workers.value, 10) || 0);
+    var max = Math.max(1, parseInt(form.max_workers.value, 10) || 1);
+    var prices = sv.sel.map(function (id) { var p = svPool(id); return p ? p.kobo * count : 0; });
+    var lo = prices.length ? Math.min.apply(null, prices) : 0, hi = prices.length ? Math.max.apply(null, prices) : 0;
+    document.getElementById('sv-price').textContent = prices.length ? (lo === hi ? hourly(hi) : naira(lo) + ' – ' + hourly(hi)) : 'Choose a GPU';
+    var lines = [
+      ['GPU', sv.sel.length ? sv.sel.map(svPoolName).join('<br>') : '—'],
+      ['Workers', 'Up to ' + max + (min ? ' · ' + min + ' always on' : '')],
+      ['Idle cost', min ? hourly(hi * min) + ' for always-on workers' : '₦0 · stops when idle'],
+      ['Per minute', prices.length ? naira(Math.max(1, Math.round(hi / 60))) : '—'],
+    ];
+    document.getElementById('sv-lines').innerHTML = lines.map(function (l) { return '<div><span>' + l[0] + '</span><b>' + l[1] + '</b></div>'; }).join('');
+  }
+
+  function svCollect(form) {
+    var body = {
+      name: form.name.value.trim(),
+      pools: sv.sel.slice(),
+      max_workers: Number(form.max_workers.value), min_workers: Number(form.min_workers.value), gpu_count: Number(form.gpu_count.value),
+      idle_timeout: Number(form.idle_timeout.value), exec_timeout: Number(form.exec_timeout.value),
+      flashboot: form.flashboot.checked,
+      scaling_type: form.scaling_type.value, scaling_value: Number(form.scaling_value.value),
+      disk: Number(form.disk.value),
+    };
+    if (form.image && form.image.value != null && form.image.tagName === 'INPUT') body.image = form.image.value.trim();
+    if (form.args) body.args = form.args.value;
+    var t = form.querySelector('input[name="type"]:checked');
+    if (t) body.type = t.value;
+    var env = {}, missing = '';
+    form.querySelectorAll('.g24-env-row').forEach(function (r) {
+      var k = r.querySelector('[name="env_k"]').value.trim(), vEl = r.querySelector('[name="env_v"]');
+      if (!k) return;
+      if (vEl.dataset.required && !vEl.value.trim() && !missing) missing = k;
+      if (vEl.value !== '') env[k] = vEl.value;
+    });
+    body.env = env;
+    if (!body.name) throw new Error('Give the endpoint a name.');
+    if (!body.pools.length) throw new Error('Choose at least one GPU.');
+    if (missing) throw new Error('This worker needs a value for ' + missing + '.');
+    return body;
+  }
+
+  function svSubmit(form) {
+    var err = document.getElementById('sv-err'), btn = document.getElementById('sv-submit');
+    err.textContent = '';
+    var body, f = sv.form || {};
+    try { body = svCollect(form); } catch (e) { err.textContent = e.message; var adv = form.querySelector('.g24-sv-adv'); if (adv && /needs a value/.test(e.message)) adv.open = true; return; }
+    var edit = f.mode === 'edit';
+    if (!edit && f.hub) body.hub_id = f.hub.id;
+    btn.disabled = true;
+    var label = btn.innerHTML;
+    btn.textContent = edit ? 'Saving…' : 'Deploying…';
+    api(edit ? 'endpoints/' + encodeURIComponent(f.ep.id) : 'endpoints', { method: edit ? 'PATCH' : 'POST', body: body }).then(function (e) {
+      toast(edit ? 'Settings saved' : 'Endpoint deployed');
+      state.me = null;
+      if (edit) { sv.ep = null; render(); } else { sv.tab = 'overview'; go('endpoints/' + encodeURIComponent(e.id)); }
+    }).catch(function (e) {
+      err.textContent = e.message;
+      btn.disabled = false;
+      btn.innerHTML = label;
+    });
+  }
+
+  async function viewEndpointConfig(hubId, hf) {
+    await svOptions();
+    var hub = null, cfg = { mode: 'new' };
+    if (hf) {
+      hubId = (sv.opts.runners || {})[hf.task];
+      if (!hubId) throw new Error('Hugging Face models cannot be deployed right now. Please try again shortly.');
+    }
+    if (hubId !== 'custom') hub = await api('serverless/hub/' + encodeURIComponent(hubId));
+    if (hf) {
+      cfg.preset = {}; cfg.presetHelp = { HF_TOKEN: 'Only for gated or private models. Paste a read token from your Hugging Face account settings.' };
+      cfg.preset[hf.task === 'embed' ? 'MODEL_NAMES' : 'MODEL_NAME'] = hf.model;
+      cfg.preset.HF_TOKEN = '';
+      cfg.name = svSlug(hf.model.split('/').pop());
+      hub = Object.assign({}, hub, { name: hf.model, description: (hf.task === 'embed' ? 'Embedding model' : 'Chat and text model') + ' from Hugging Face, served through an OpenAI-compatible endpoint. The model downloads the first time a worker starts.', official: false, deploys: 0, version: 'Hugging Face', category: hf.task === 'embed' ? 'embedding' : 'language', license: '', readme: '' });
+    }
+    cfg.hub = hub;
+    var head = hub
+      ? '<div class="g24-card g24-sv-hero"><span class="g24-hub-ico ' + esc(hub.category) + '">' + ico({ language: 'brain', image: 'image', video: 'video', audio: 'mic', embedding: 'code' }[hub.category] || 'cpu') + '</span>' +
+        '<div class="grow"><strong>' + esc(hub.name) + (hub.official ? ' <span class="g24-pill accent">Official</span>' : '') + '</strong><p>' + esc(hub.description) + '</p>' +
+        '<div class="g24-chips">' + (hub.version ? '<span class="g24-chip">' + esc(hub.version.slice(0, 24)) + '</span>' : '') + (hub.deploys ? '<span class="g24-chip">' + svCount(hub.deploys) + ' deploys</span>' : '') +
+        (hub.min_vram_gb ? '<span class="g24-chip">Needs ' + hub.min_vram_gb + ' GB GPU</span>' : '') + (hub.license ? '<span class="g24-chip">' + esc(hub.license) + '</span>' : '') + '</div></div></div>'
+      : '';
+    var about = hub && hub.readme ? '<details class="g24-card g24-sv-sec g24-sv-adv g24-sv-readme"><summary><h3>About this worker</h3><span class="g24-muted">How to call it and what it returns</span>' + ico('chevron') + '</summary><div class="g24-md">' + svMd(hub.readme) + '</div></details>' : '';
+    return '<div class="g24-enter">' + pageHead(hub ? 'Deploy ' + hub.name : 'Custom Docker image', hub ? 'Everything is filled in. Check the GPU and press Deploy.' : 'Run your own worker image as an endpoint.', '<a class="g24-btn ghost" href="#/endpoints/new' + (hf ? '/hf' : '') + '">Back</a>') +
+      head + (hf ? '<div class="g24-card g24-sv-note">' + ico('spark') + '<div class="grow"><strong>Pick a GPU with enough memory for this model</strong><p class="g24-muted">As a guide: models up to 7B fit on 24 GB, 13B to 34B need 48 GB, and 70B needs 80 GB or more than one GPU.</p></div></div>' : '') + svForm(cfg) + about + '</div>';
+  }
+
+  /* A small, safe Markdown reader for worker guides. Everything is escaped first. */
+  function svMd(md) {
+    var out = [], inCode = false, code = [], list = null, para = [];
+    function inline(t) {
+      return esc(t)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer nofollow">$1</a>');
+    }
+    function flush() {
+      if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+      if (list) { out.push('<' + list.tag + '>' + list.items.map(function (i) { return '<li>' + inline(i) + '</li>'; }).join('') + '</' + list.tag + '>'); list = null; }
+    }
+    String(md || '').split(/\r?\n/).forEach(function (line) {
+      if (/^\s*```/.test(line)) {
+        if (inCode) { out.push('<pre class="g24-code">' + esc(code.join('\n')) + '</pre>'); code = []; inCode = false; } else { flush(); inCode = true; }
+        return;
+      }
+      if (inCode) { code.push(line); return; }
+      var m;
+      if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) { flush(); out.push('<h' + Math.min(6, m[1].length + 2) + '>' + inline(m[2].replace(/#+\s*$/, '')) + '</h' + Math.min(6, m[1].length + 2) + '>'); return; }
+      if ((m = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line))) {
+        var tag = /\d/.test(m[1]) ? 'ol' : 'ul';
+        if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+        if (!list || list.tag !== tag) { flush(); list = { tag: tag, items: [] }; }
+        list.items.push(m[2]);
+        return;
+      }
+      if (/^\s*\|/.test(line)) {
+        flush();
+        if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return;
+        out.push('<div class="g24-md-row">' + line.replace(/^\s*\||\|\s*$/g, '').split('|').map(function (c) { return '<span>' + inline(c.trim()) + '</span>'; }).join('') + '</div>');
+        return;
+      }
+      if (!line.trim() || /^\s*([-*_]\s*){3,}$/.test(line)) { flush(); return; }
+      para.push(line.trim());
+    });
+    if (inCode && code.length) out.push('<pre class="g24-code">' + esc(code.join('\n')) + '</pre>');
+    flush();
+    return out.join('');
+  }
+
+  /* Endpoint page */
+
+  function svKv(label, value) { return '<div class="g24-sv-kv"><span>' + label + '</span><b>' + value + '</b></div>'; }
+  function svUrlRow(method, label, url) {
+    return '<div class="g24-sv-url"><span class="g24-chip">' + method + '</span><div class="grow"><small>' + label + '</small><code>' + esc(url) + '</code></div>' + copyBtn(url, 'Address copied') + '</div>';
+  }
+
+  function svOverview(e) {
+    var h = e.health || {}, hw = h.workers || {}, hj = h.jobs || {}, w = e.workers || {};
+    var pools = (e.gpu && e.gpu.pools) || [];
+    var stats = '<div class="g24-grid stats" style="margin-bottom:14px">' +
+      statCard('Workers running', hw.running || 0, 'int', (hw.idle || 0) + ' idle · ' + (hw.initializing || 0) + ' starting', 'server') +
+      statCard('In queue', hj.inQueue || 0, 'int', (hj.inProgress || 0) + ' in progress', 'inbox') +
+      statCard('Completed', hj.completed || 0, 'int', (hj.failed || 0) + ' failed', 'check') +
+      statCard('Spent so far', e.usage_kobo || 0, 'naira', hourly(e.hour_kobo) + ' while running', 'wallet') + '</div>';
+    var u = e.urls || {};
+    var urls = e.type === 'LOAD_BALANCER'
+      ? svUrlRow('GET', 'Health', u.health)
+      : svUrlRow('POST', 'Run and get a job id', u.run) + svUrlRow('POST', 'Run and wait for the result', u.runsync) + svUrlRow('GET', 'Job status and result', u.status) + svUrlRow('POST', 'Cancel a job', u.cancel) + svUrlRow('GET', 'Health', u.health);
+    var envN = e.env ? Object.keys(e.env).length : 0;
+    return stats + '<div class="g24-grid two"><div class="g24-card"><h3>Endpoint address</h3><p class="g24-muted" style="margin-bottom:10px">Send requests here with your <a href="#/api-keys">API key</a> in the Authorization header.</p>' + urls + '</div>' +
+      '<div class="g24-card"><h3>Configuration</h3>' +
+        svKv('Endpoint ID', '<code>' + esc(e.id) + '</code>') +
+        svKv('Runs', esc(e.hub || imageLabel(e.image))) +
+        svKv('Type', e.type === 'LOAD_BALANCER' ? 'Load balancer' : 'Queue') +
+        svKv('GPU', pools.map(svPoolName).join('<br>') || '—') +
+        svKv('GPUs per worker', (e.gpu && e.gpu.count) || 1) +
+        svKv('Workers', w.max === 0 ? 'Paused · ' + (e.saved_max || 1) + ' max when resumed' : (w.min || 0) + ' active · ' + (w.max != null ? w.max : '?') + ' max') +
+        svKv('Idle timeout', (w.idleTimeout != null ? w.idleTimeout : '?') + ' s') +
+        svKv('Execution timeout', e.timeout_s ? svDur(e.timeout_s) : '—') +
+        svKv('Fast start', e.flashboot ? 'On' : 'Off') +
+        svKv('Environment variables', envN) +
+        '<button class="g24-btn ghost sm" type="button" data-action="sv-tab" data-tab="settings" style="margin-top:12px">' + ico('gear') + 'Edit settings</button></div></div>';
+  }
+
+  function svRequests(e) {
+    if (e.type === 'LOAD_BALANCER') return '<div class="g24-card">' + emptyState('Load balancer endpoint', 'This endpoint sends requests straight to the HTTP server inside your image, so there is no job queue to test here.') + '</div>';
+    var saved = '';
+    try { saved = sessionStorage.getItem('g24_sv_in_' + e.id) || ''; } catch (x) {}
+    return '<div class="g24-grid g24-sv-req"><div class="g24-card"><h3>Request</h3>' +
+      '<div class="g24-field"><label for="sv-input">Input (JSON)</label><textarea class="g24-textarea code" id="sv-input" rows="12" spellcheck="false">' + esc(saved || '{\n  "input": {\n    "prompt": "Hello"\n  }\n}') + '</textarea>' +
+      '<div class="g24-hint">The first request can take a minute or more while a worker starts and loads the model.</div></div>' +
+      '<div class="g24-actions"><button class="g24-btn" type="button" data-action="sv-run" data-mode="run">' + ico('play') + 'Run</button>' +
+      '<button class="g24-btn ghost" type="button" data-action="sv-run" data-mode="runsync">Run and wait</button>' +
+      '<button class="g24-btn ghost" type="button" data-action="sv-cancel" id="sv-cancel" hidden>' + ico('stop') + 'Cancel</button>' +
+      '<button class="g24-btn ghost" type="button" data-action="sv-purge" style="margin-left:auto">Clear queue</button></div></div>' +
+      '<div class="g24-card"><h3>Response <span id="sv-job-st"></span></h3><div class="g24-sv-jobline" id="sv-job-line">Nothing sent yet.</div>' +
+      '<pre class="g24-code g24-sv-out" id="sv-out">{}</pre></div></div>';
+  }
+
+  function svWorkers(e) {
+    var list = e.worker_list || [];
+    var hw = (e.health && e.health.workers) || {};
+    var chips = ['running', 'idle', 'ready', 'initializing', 'throttled', 'unhealthy'].filter(function (k) { return hw[k] != null; }).map(function (k) {
+      return '<span class="g24-chip">' + ({ running: 'Running', idle: 'Idle', ready: 'Ready', initializing: 'Starting', throttled: 'Waiting for GPU', unhealthy: 'Unhealthy' }[k]) + ' ' + hw[k] + '</span>';
+    }).join('');
+    var rows = list.length ? '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Worker</th><th>Status</th><th>GPU</th><th>Uptime</th></tr></thead><tbody>' + list.map(function (x) {
+      var s = String(x.status || '').toUpperCase();
+      var pill = s === 'RUNNING' ? '<span class="g24-pill ok">Running</span>' : (s === 'IDLE' || s === 'READY' ? '<span class="g24-pill">Idle</span>' : '<span class="g24-pill warn">' + esc(s ? s.charAt(0) + s.slice(1).toLowerCase() : 'Unknown') + '</span>');
+      return '<tr><td><code>' + esc(x.id) + '</code></td><td>' + pill + (x.stale ? ' <span class="g24-pill warn">Old settings</span>' : '') + '</td><td>' + esc(String(x.gpu || '—').replace(/^NVIDIA\s+(GeForce\s+)?/i, '')) + '</td><td>' + (x.uptime != null ? svDur(x.uptime) : '—') + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : emptyState('No workers on right now', (e.workers || {}).max === 0 ? 'This endpoint is paused. Resume it to accept requests.' : 'Workers start when a request arrives and stop after the idle timeout.');
+    return '<div class="g24-card">' + (chips ? '<div class="g24-chips" style="margin-bottom:12px">' + chips + '</div>' : '') + rows + '</div>';
+  }
+
+  function svBars(records, key, fmt, cls) {
+    var max = Math.max.apply(null, records.map(function (r) { return r[key] || 0; }).concat([1]));
+    return '<div class="g24-mbars">' + records.map(function (r, i) {
+      var v = r[key] || 0;
+      return '<i class="' + (cls || '') + (v ? '' : ' zero') + '" style="--h:' + Math.max(2, Math.round(v / max * 100)) + '%;--i:' + i + '" title="' + esc(dateStr(r.time)) + ': ' + esc(fmt ? fmt(v) : v) + '"></i>';
+    }).join('') + '</div><div class="g24-mbars-x"><span>' + esc(dateStr(records[0].time)) + '</span><span>' + esc(dateStr(records[records.length - 1].time)) + '</span></div>';
+  }
+  function svMetricsHtml() {
+    var m = sv.metrics;
+    var seg = '<div class="g24-seg">' + [[6, '6 hours'], [24, '24 hours'], [168, '7 days']].map(function (x) {
+      return '<button type="button" data-action="sv-hours" data-h="' + x[0] + '" aria-pressed="' + (sv.hours === x[0]) + '">' + x[1] + '</button>';
+    }).join('') + '</div>';
+    if (!m) return '<div class="g24-card"><div class="g24-sv-mhead"><h3>Requests</h3>' + seg + '</div><div class="g24-skel" style="height:180px"></div></div>';
+    if (m.error) return '<div class="g24-card"><div class="g24-sv-mhead"><h3>Requests</h3>' + seg + '</div>' + emptyState('Metrics are not available yet', m.error) + '</div>';
+    var r = m.records || [];
+    var tot = r.reduce(function (a, x) { a.req += x.requests; a.ok += x.completed; a.bad += x.failed; a.ex += x.exec_ms * x.requests; a.dl += x.delay_ms * x.requests; return a; }, { req: 0, ok: 0, bad: 0, ex: 0, dl: 0 });
+    if (!r.length || !tot.req) return '<div class="g24-card"><div class="g24-sv-mhead"><h3>Requests</h3>' + seg + '</div>' + emptyState('No requests in this period', 'Send a request from the Requests tab or from your code and it will show up here.') + '</div>';
+    return '<div class="g24-grid stats" style="margin-bottom:14px">' +
+      statCard('Requests', tot.req, 'int', 'In this period', 'inbox') + statCard('Completed', tot.ok, 'int', tot.req ? Math.round(tot.ok / tot.req * 100) + '% success' : '', 'check') +
+      statCard('Failed', tot.bad, 'int', 'Errors and timeouts', 'shield') +
+      '<div class="g24-card g24-stat lift"><div class="g24-stat-ico">' + ico('clock') + '</div><span>Average run time</span><b>' + svMs(tot.ex / tot.req) + '</b><small>' + svMs(tot.dl / tot.req) + ' average wait</small></div></div>' +
+      '<div class="g24-card" style="margin-bottom:14px"><div class="g24-sv-mhead"><h3>Requests</h3>' + seg + '</div>' + svBars(r, 'requests') + '</div>' +
+      '<div class="g24-grid g24-sv-req"><div class="g24-card"><h3>Run time</h3>' + svBars(r, 'exec_ms', svMs, 'alt') + '</div><div class="g24-card"><h3>Wait before start</h3>' + svBars(r, 'delay_ms', svMs, 'warn') + '</div></div>';
+  }
+  function svLoadMetrics() {
+    var id = sv.epId;
+    sv.metrics = null;
+    api('endpoints/' + encodeURIComponent(id) + '/metrics?hours=' + sv.hours).then(function (m) { sv.metrics = m; }, function (e) { sv.metrics = { error: e.message }; }).then(function () {
+      if (sv.epId === id && sv.tab === 'metrics') svPaint();
+    });
+  }
+
+  function svSnippets(e) {
+    var u = e.urls || {}, key = freshKey ? freshKey.key : 'YOUR_API_KEY';
+    if (e.type === 'LOAD_BALANCER') return { curl: [['Check health', 'curl ' + u.health + ' \\\n  -H "Authorization: Bearer ' + key + '"']], python: [], node: [] };
+    var st = String(u.status || '').replace('{job_id}', '');
+    return {
+      curl: [
+        ['Run and wait for the result', 'curl -X POST ' + u.runsync + ' \\\n  -H "Authorization: Bearer ' + key + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"input": {"prompt": "Hello"}}\''],
+        ['Run in the background', 'curl -X POST ' + u.run + ' \\\n  -H "Authorization: Bearer ' + key + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"input": {"prompt": "Hello"}}\''],
+        ['Check a job', 'curl ' + st + 'JOB_ID \\\n  -H "Authorization: Bearer ' + key + '"'],
+      ],
+      python: [
+        ['Run a job and wait for it (pip install requests)', 'import time, requests\n\nBASE = "' + String(u.run || '').replace(/\/run$/, '') + '"\nHEADERS = {"Authorization": "Bearer ' + key + '"}\n\njob = requests.post(f"{BASE}/run", headers=HEADERS,\n                    json={"input": {"prompt": "Hello"}}).json()\n\nwhile True:\n    r = requests.get(f"{BASE}/status/{job[\'id\']}", headers=HEADERS).json()\n    if r["status"] in ("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"):\n        break\n    time.sleep(2)\n\nprint(r["status"], r.get("output"))'],
+      ],
+      node: [
+        ['Run a job and wait for it (Node 18 or newer)', 'const BASE = "' + String(u.run || '').replace(/\/run$/, '') + '";\nconst headers = {\n  Authorization: "Bearer ' + key + '",\n  "Content-Type": "application/json",\n};\n\nconst job = await fetch(`${BASE}/run`, {\n  method: "POST",\n  headers,\n  body: JSON.stringify({ input: { prompt: "Hello" } }),\n}).then((r) => r.json());\n\nlet r;\ndo {\n  await new Promise((s) => setTimeout(s, 2000));\n  r = await fetch(`${BASE}/status/${job.id}`, { headers }).then((x) => x.json());\n} while (!["COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"].includes(r.status));\n\nconsole.log(r.status, r.output);'],
+      ],
+    };
+  }
+  function svCode(e) {
+    var sn = svSnippets(e);
+    var langs = [['curl', 'cURL'], ['python', 'Python'], ['node', 'JavaScript']].filter(function (l) { return sn[l[0]].length; });
+    if (!sn[sv.lang] || !sn[sv.lang].length) sv.lang = 'curl';
+    var about = e.hub_id ? '<details class="g24-card g24-sv-sec g24-sv-adv g24-sv-readme" id="sv-about"' + (sv.about[e.hub_id] ? ' open' : '') + '><summary data-hub="' + esc(e.hub_id) + '"><h3>Guide for ' + esc(e.hub) + '</h3><span class="g24-muted">Inputs this worker accepts</span>' + ico('chevron') + '</summary><div class="g24-md" id="sv-about-body">' + (sv.about[e.hub_id] ? svMd(sv.about[e.hub_id]) : '<div class="g24-skel" style="height:120px"></div>') + '</div></details>' : '';
+    return '<div class="g24-card" style="margin-bottom:14px"><div class="g24-sv-mhead"><h3>Call this endpoint from your code</h3><div class="g24-seg">' + langs.map(function (l) {
+      return '<button type="button" data-action="sv-lang" data-lang="' + l[0] + '" aria-pressed="' + (sv.lang === l[0]) + '">' + l[1] + '</button>';
+    }).join('') + '</div></div><p class="g24-muted" style="margin-bottom:12px">' + (freshKey ? 'Your new API key is already in these examples.' : 'Replace YOUR_API_KEY with a key from the <a href="#/api-keys">API keys</a> page.') + '</p>' +
+      sn[sv.lang].map(function (x) { return '<div class="g24-snippet"><div class="g24-snippet-head"><span>' + esc(x[0]) + '</span>' + copyBtn(x[1], 'Code copied') + '</div><pre class="g24-pre"><code>' + esc(x[1]) + '</code></pre></div>'; }).join('') + '</div>' + about;
+  }
+
+  function svSettings(e) {
+    var paused = (e.workers || {}).max === 0;
+    return (paused ? '<div class="g24-card g24-sv-note">' + ico('pause') + '<div class="grow"><strong>This endpoint is paused</strong><p class="g24-muted">Resume it before changing worker settings.</p></div><button class="g24-btn sm" type="button" data-action="ep-scale" data-do="resume" data-id="' + esc(e.id) + '">' + ico('play') + 'Resume</button></div>' : svForm({ mode: 'edit', ep: e })) +
+      '<div class="g24-card g24-sv-danger"><div class="grow"><strong>Delete this endpoint</strong><p class="g24-muted">Its address stops working straight away. This cannot be undone.</p></div>' +
+      '<button class="g24-btn danger" type="button" data-action="ep-delete" data-id="' + esc(e.id) + '">' + ico('trash') + 'Delete endpoint</button></div>';
+  }
+
+  function svTabHtml() {
+    var e = sv.ep;
+    if (sv.tab === 'requests') return svRequests(e);
+    if (sv.tab === 'workers') return svWorkers(e);
+    if (sv.tab === 'metrics') return svMetricsHtml();
+    if (sv.tab === 'code') return svCode(e);
+    if (sv.tab === 'settings') return svSettings(e);
+    return svOverview(e);
+  }
+  function svPaint() {
+    var box = document.getElementById('sv-tab');
+    if (!box || !sv.ep) return;
+    box.innerHTML = svTabHtml();
+    document.querySelectorAll('[data-action="sv-tab"][role="tab"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tab === sv.tab)); });
+    var st = document.getElementById('sv-status');
+    if (st) st.innerHTML = svStatus(sv.ep);
+    animateCounts(box);
+    if (sv.tab === 'settings') svSync();
+    if (sv.tab === 'requests' && sv.job && sv.job.ep === sv.ep.id) svJobPaint();
+  }
+  function svTick() {
+    if (!sv.epId || currentRoute() !== 'endpoints/' + sv.epId) { clearInterval(sv.timer); sv.timer = null; return; }
+    if (document.hidden || (sv.tab !== 'overview' && sv.tab !== 'workers')) return;
+    var id = sv.epId;
+    api('endpoints/' + encodeURIComponent(id)).then(function (e) {
+      if (sv.epId !== id || !sv.ep || (sv.tab !== 'overview' && sv.tab !== 'workers')) return;
+      sv.ep = e;
+      var box = document.getElementById('sv-tab');
+      if (!box) return;
+      box.classList.add('g24-quiet');
+      svPaint();
+    }).catch(function () {});
+  }
+
+  async function viewEndpoint(id) {
+    if (sv.epId !== id) { sv.tab = 'overview'; sv.metrics = null; sv.job = null; }
+    sv.epId = id;
+    var res = await Promise.all([api('endpoints/' + encodeURIComponent(id)), svOptions()]);
+    var e = sv.ep = res[0];
+    var paused = (e.workers || {}).max === 0;
+    var acts = (paused
+      ? '<button class="g24-btn" type="button" data-action="ep-scale" data-do="resume" data-id="' + esc(e.id) + '">' + ico('play') + 'Resume</button>'
+      : '<button class="g24-btn ghost" type="button" data-action="ep-scale" data-do="pause" data-id="' + esc(e.id) + '">' + ico('pause') + 'Pause</button>') +
+      '<a class="g24-btn ghost" href="#/endpoints">All endpoints</a>';
+    var tabs = SV_TABS.map(function (t) {
+      return '<button type="button" role="tab" data-action="sv-tab" data-tab="' + t[0] + '" aria-pressed="' + (sv.tab === t[0]) + '">' + t[1] + '</button>';
+    }).join('');
+    if (sv.timer) clearInterval(sv.timer);
+    sv.timer = setInterval(svTick, 12000);
+    if (sv.tab === 'metrics') setTimeout(svLoadMetrics, 0);
+    return '<div class="g24-enter"><div class="g24-page-head g24-sv-head"><div><h2>' + esc(e.name) + ' <span id="sv-status">' + svStatus(e) + '</span></h2><p>' + esc(e.hub || imageLabel(e.image)) + ' · <code>' + esc(e.id) + '</code></p></div>' +
+      '<div class="g24-actions">' + acts + '</div></div>' +
+      '<div class="g24-htabs g24-sv-tabs" role="tablist" aria-label="Endpoint sections">' + tabs + '</div>' +
+      '<div id="sv-tab">' + svTabHtml() + '</div></div>';
+  }
+
+  /* Requests tab: send a job and follow it */
+
+  var SV_DONE = { COMPLETED: 1, FAILED: 1, CANCELLED: 1, TIMED_OUT: 1 };
+  function svJobPaint() {
+    var j = sv.job, out = document.getElementById('sv-out'), line = document.getElementById('sv-job-line'), st = document.getElementById('sv-job-st'), cancel = document.getElementById('sv-cancel');
+    if (!j || !out) return;
+    var s = String(j.status || 'IN_QUEUE').toUpperCase();
+    st.innerHTML = s === 'COMPLETED' ? '<span class="g24-pill ok">Completed</span>' : (SV_DONE[s] || s === 'ERROR' ? '<span class="g24-pill danger">' + esc(s === 'ERROR' ? 'Error' : s.charAt(0) + s.slice(1).toLowerCase().replace('_', ' ')) + '</span>' : '<span class="g24-pill warn"><i class="g24-live-dot"></i>' + (s === 'IN_PROGRESS' ? 'Running' : 'In queue') + '</span>');
+    var secs = Math.round(((j.ended || Date.now()) - j.started) / 1000);
+    line.textContent = (j.id ? 'Job ' + j.id + ' · ' : '') + svDur(secs) + (j.res && j.res.executionTime != null ? ' · ran for ' + svMs(j.res.executionTime) : '') + (j.res && j.res.delayTime != null ? ' · waited ' + svMs(j.res.delayTime) : '');
+    out.textContent = j.res ? JSON.stringify(j.res, null, 2) : (j.error || 'Waiting for a worker…');
+    if (cancel) cancel.hidden = !j.id || !!SV_DONE[s] || s === 'ERROR';
+  }
+  function svJobPoll() {
+    var j = sv.job;
+    if (!j || !j.id || SV_DONE[String(j.status).toUpperCase()]) return;
+    setTimeout(function () {
+      if (sv.job !== j) return;
+      api('endpoints/' + encodeURIComponent(j.ep) + '/status/' + encodeURIComponent(j.id)).then(function (r) {
+        if (sv.job !== j) return;
+        j.res = r; j.status = r.status || j.status;
+        if (SV_DONE[String(j.status).toUpperCase()]) { j.ended = Date.now(); state.me = null; }
+      }).catch(function () {}).then(function () { if (sv.job === j) { svJobPaint(); svJobPoll(); } });
+    }, Date.now() - j.started > 120000 ? 5000 : 2500);
+  }
+  function svRun(mode) {
+    var ta = document.getElementById('sv-input');
+    var body;
+    try { body = JSON.parse(ta.value || '{}'); } catch (e) { toast('The input is not valid JSON.', 'err'); return; }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) { toast('The input must be a JSON object.', 'err'); return; }
+    if (!('input' in body)) body = { input: body };
+    try { sessionStorage.setItem('g24_sv_in_' + sv.ep.id, ta.value); } catch (e) {}
+    var j = sv.job = { ep: sv.ep.id, started: Date.now(), status: 'IN_QUEUE', id: '', res: null };
+    svJobPaint();
+    api('endpoints/' + encodeURIComponent(j.ep) + '/' + mode + (mode === 'runsync' ? '?wait=25000' : ''), { method: 'POST', body: body }).then(function (r) {
+      if (sv.job !== j) return;
+      j.id = r.id || ''; j.status = r.status || (r.id ? 'IN_QUEUE' : 'ERROR'); j.res = r;
+      if (!j.id || SV_DONE[String(j.status).toUpperCase()]) { j.ended = Date.now(); state.me = null; }
+      svJobPaint(); svJobPoll();
+    }).catch(function (e) {
+      if (sv.job !== j) return;
+      j.status = 'ERROR'; j.error = e.message; j.ended = Date.now();
+      svJobPaint();
+    });
   }
 
   /* Admin deposits & analytics */
@@ -2520,6 +3151,17 @@
   function resolve(route) {
     if (route.indexOf('pods/') === 0) return function () { return viewPodV2(route.slice(5)); };
     if (route.indexOf('market/') === 0) return function () { return viewModel(route.slice(7)); };
+    if (route === 'endpoints/new') return viewEndpointNew;
+    if (route === 'endpoints/new/hf') return viewEndpointHf;
+    if (route.indexOf('endpoints/new/hf/') === 0) {
+      return function () {
+        var rest = route.slice(17).split('/');
+        var task = rest.shift() === 'embed' ? 'embed' : 'text';
+        return viewEndpointConfig('', { task: task, model: rest.map(decodeURIComponent).join('/') });
+      };
+    }
+    if (route.indexOf('endpoints/new/') === 0) return function () { return viewEndpointConfig(decodeURIComponent(route.slice(14))); };
+    if (route.indexOf('endpoints/') === 0) return function () { return viewEndpoint(decodeURIComponent(route.slice(10))); };
     return ROUTES[route] || null;
   }
 
@@ -2585,6 +3227,7 @@
     if (route === 'deploy') updateEstimate();
     if (route === 'dashboard' || route === 'market') startAds(); else if (adTimer) { clearInterval(adTimer); adTimer = null; }
     if (route.indexOf('pods/') === 0) loadUsage();
+    if (route.indexOf('endpoints/') === 0) svSync();
     view.classList.toggle('g24-edge', route === 'assistant');
     root.classList.toggle('g24-assist', route === 'assistant');
     document.documentElement.classList.toggle('g24-lock', route === 'assistant');
@@ -2798,67 +3441,60 @@
       var box = document.getElementById('g24-key-code');
       if (box) box.innerHTML = keyCodeHtml();
     },
-    'ep-create': function () {
-      ensureGpus().then(function (gpus) {
-        var pools = poolOptions(gpus);
-        if (!pools.length) { toast('No serverless GPU pools are available right now.', 'err'); return; }
-        openModal({
-          title: 'New serverless endpoint',
-          body: '<div class="g24-field"><label for="ep-name">Name</label><input class="g24-input" id="ep-name" name="name" maxlength="64" required placeholder="e.g. image-generator"></div>' +
-            '<div class="g24-field"><label for="ep-image">Docker image</label><input class="g24-input" id="ep-image" name="image" required placeholder="e.g. yourname/your-worker:latest"><div class="g24-hint">Must be a serverless worker image with a queue handler.</div></div>' +
-            '<div class="g24-field"><label for="ep-pool">GPU pool</label><select class="g24-select" id="ep-pool" name="pool">' + pools.map(function (p) {
-              return '<option value="' + esc(p.id) + '">' + esc(p.names.slice(0, 2).join(' / ')) + ' · ' + p.mem + ' GB · ' + hourly(p.kobo) + ' while active</option>';
-            }).join('') + '</select></div>' +
-            '<div class="g24-form-grid"><div class="g24-field"><label for="ep-max">Max workers</label><input class="g24-input" id="ep-max" name="max_workers" type="number" min="1" max="10" value="1"></div>' +
-            '<div class="g24-field"><label for="ep-idle">Idle timeout (seconds)</label><input class="g24-input" id="ep-idle" name="idle_timeout" type="number" min="1" max="3600" value="5"></div></div>',
-          submit: 'Create endpoint',
-          onSubmit: function (fd) {
-            return api('endpoints', { method: 'POST', body: { name: fd.get('name'), image: fd.get('image'), pool: fd.get('pool'), max_workers: Number(fd.get('max_workers')), idle_timeout: Number(fd.get('idle_timeout')) } })
-              .then(function () { toast('Endpoint created'); render(); });
-          },
-        });
-      }).catch(function (e) { toast(e.message, 'err'); });
-    },
     'ep-scale': function (el) {
+      el.disabled = true;
       api('endpoints/' + encodeURIComponent(el.dataset.id) + '/' + el.dataset.do, { method: 'POST' })
         .then(function () { toast(el.dataset.do === 'pause' ? 'Endpoint paused' : 'Endpoint resumed'); render(); })
-        .catch(function (e) { toast(e.message, 'err'); });
+        .catch(function (e) { el.disabled = false; toast(e.message, 'err'); });
     },
     'ep-delete': function (el) {
-      if (!confirm('Delete this endpoint? Jobs sent to it will fail.')) return;
+      if (!confirm('Delete this endpoint? Requests sent to it will fail.')) return;
       api('endpoints/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' })
-        .then(function () { toast('Endpoint deleted'); render(); })
+        .then(function () { toast('Endpoint deleted'); sv.ep = null; sv.epId = ''; if (currentRoute() === 'endpoints') render(); else go('endpoints'); })
         .catch(function (e) { toast(e.message, 'err'); });
     },
-    'ep-run': function (el) {
-      var id = el.dataset.id;
-      openModal({
-        title: 'Run ' + (el.dataset.name || 'endpoint'),
-        body: '<div class="g24-field"><label for="ep-input">Input (JSON)</label><textarea class="g24-textarea code" id="ep-input" name="input" rows="6" spellcheck="false">{\n  "prompt": "hello"\n}</textarea><div class="g24-hint">The first job can take a minute while a worker starts.</div></div>' +
-          '<div class="g24-field"><label>Result</label><pre class="g24-code" id="ep-output" style="max-height:240px;overflow:auto;white-space:pre-wrap">Not run yet</pre></div>',
-        submit: 'Run job',
-        onSubmit: function (fd) {
-          var input;
-          try { input = JSON.parse(fd.get('input') || '{}'); } catch (e) { return Promise.reject(new Error('The input is not valid JSON.')); }
-          var out = document.getElementById('ep-output');
-          out.textContent = 'Running…';
-          var base = 'endpoints/' + encodeURIComponent(id);
-          var started = Date.now();
-          function poll(jobId) {
-            return api(base + '/jobs/' + encodeURIComponent(jobId)).then(function (r) {
-              var st = String(r.status || '').toUpperCase();
-              if (st === 'COMPLETED' || st === 'FAILED' || st === 'CANCELLED' || st === 'TIMED_OUT') { out.textContent = JSON.stringify(r, null, 2); return true; }
-              if (Date.now() - started > 300000) { out.textContent = 'Still running. Job id: ' + jobId; return true; }
-              if (!document.getElementById('ep-output')) return true;
-              out.textContent = 'Job ' + jobId + ' · ' + (st || 'IN_QUEUE') + ' · ' + Math.round((Date.now() - started) / 1000) + 's';
-              return new Promise(function (res) { setTimeout(res, 3000); }).then(function () { return poll(jobId); });
-            });
-          }
-          return api(base + '/run', { method: 'POST', body: { input: input } })
-            .then(function (r) { if (!r.id) { out.textContent = JSON.stringify(r, null, 2); return true; } return poll(r.id); })
-            .catch(function (e) { out.textContent = 'Failed'; throw e; });
-        },
-      });
+    'sv-cat': function (el) { sv.cat = el.dataset.cat; sv.page = 1; svHubRefresh(); },
+    'sv-page': function (el) { sv.page = Number(el.dataset.p) || 1; svHubRefresh(true); },
+    'hf-page': function (el) { hf.page = Number(el.dataset.p) || 1; var b = document.getElementById('sv-hf'); if (b) { b.innerHTML = svHfList(); b.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); } },
+    'hf-task': function (el) {
+      hf.task = el.dataset.task;
+      document.querySelectorAll('[data-action="hf-task"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.task === hf.task)); });
+      svHfLoad();
+    },
+    'mk-kind': function (el) { marketKind = el.dataset.kind; sv.page = 1; render(); },
+    'sv-pool': function (el) {
+      var id = el.dataset.id, i = sv.sel.indexOf(id);
+      if (i > -1) sv.sel.splice(i, 1); else if (sv.sel.length < 6) sv.sel.push(id); else toast('Choose up to 6 GPUs.', 'err');
+      svSync();
+    },
+    'sv-env-add': function () {
+      var box = document.getElementById('sv-env');
+      box.insertAdjacentHTML('beforeend', svEnvRow('', ''));
+      box.lastElementChild.querySelector('input').focus();
+    },
+    'sv-env-del': function (el) { el.closest('.g24-env-row').remove(); },
+    'sv-tab': function (el) {
+      sv.tab = el.dataset.tab;
+      var box = document.getElementById('sv-tab');
+      if (box) box.classList.remove('g24-quiet');
+      svPaint();
+      if (sv.tab === 'metrics') svLoadMetrics();
+      var tabs = document.querySelector('.g24-sv-tabs');
+      if (tabs && el.getAttribute('role') !== 'tab') tabs.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    },
+    'sv-hours': function (el) { sv.hours = Number(el.dataset.h) || 24; sv.metrics = null; svPaint(); svLoadMetrics(); },
+    'sv-lang': function (el) { sv.lang = el.dataset.lang; svPaint(); },
+    'sv-run': function (el) { svRun(el.dataset.mode); },
+    'sv-cancel': function () {
+      var j = sv.job;
+      if (!j || !j.id) return;
+      api('endpoints/' + encodeURIComponent(j.ep) + '/cancel/' + encodeURIComponent(j.id), { method: 'POST' })
+        .then(function () { toast('Cancel sent'); }).catch(function (e) { toast(e.message, 'err'); });
+    },
+    'sv-purge': function () {
+      if (!confirm('Remove every request that is still waiting in the queue?')) return;
+      api('endpoints/' + encodeURIComponent(sv.ep.id) + '/purge-queue', { method: 'POST' })
+        .then(function () { toast('Queue cleared'); }).catch(function (e) { toast(e.message, 'err'); });
     },
     'tpl-search': function () {
       var q = document.getElementById('tpl-q').value.trim();
@@ -2944,6 +3580,7 @@
 
   view.addEventListener('submit', function (e) {
     if (e.target.id === 'g24-deploy') { e.preventDefault(); deploy(e.target); }
+    if (e.target.id === 'g24-ep-form') { e.preventDefault(); svSubmit(e.target); }
     if (e.target.id === 'g24-pricing') {
       e.preventDefault();
       saveSettings({ usd_ngn_rate: e.target.usd_ngn_rate.value, markup_percent: e.target.markup_percent.value, volume_run_usd_gb_month: e.target.volume_run_usd_gb_month.value, volume_usd_gb_month: e.target.volume_usd_gb_month.value }, 'Pricing saved');
@@ -2958,7 +3595,24 @@
 
   view.addEventListener('change', function (e) {
     if (e.target.closest && e.target.closest('#g24-deploy')) updateEstimate();
+    if (e.target.closest && e.target.closest('#g24-ep-form')) svSync();
   });
+  view.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.id === 'sv-q') { sv.q = t.value; sv.page = 1; svHubRefresh(); }
+    if (t.id === 'hf-q') { hf.q = t.value; clearTimeout(hf.timer); hf.timer = setTimeout(svHfLoad, 450); }
+    if (t.closest && t.closest('#g24-ep-form')) svSync();
+  });
+  view.addEventListener('toggle', function (e) {
+    var d = e.target;
+    if (d.id !== 'sv-about' || !d.open || !sv.ep || sv.about[sv.ep.hub_id]) return;
+    var hid = sv.ep.hub_id;
+    api('serverless/hub/' + encodeURIComponent(hid)).then(function (h) {
+      sv.about[hid] = h.readme || 'No guide is available for this worker.';
+      var b = document.getElementById('sv-about-body');
+      if (b) b.innerHTML = svMd(sv.about[hid]);
+    }).catch(function (x) { var b = document.getElementById('sv-about-body'); if (b) b.textContent = x.message; });
+  }, true);
 
   function deploy(form) {
     var btn = document.getElementById('d-submit');

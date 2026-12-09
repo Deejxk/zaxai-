@@ -73,11 +73,19 @@ class GPU24_REST
         ]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)', [
             ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'show'], 'permission_callback' => $u],
+            ['methods' => 'PATCH', 'callback' => ['GPU24_Endpoints', 'update'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => ['GPU24_Endpoints', 'destroy'], 'permission_callback' => $u],
         ]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<action>pause|resume)', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'scale'], 'permission_callback' => $u]);
-        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/run', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'run'], 'permission_callback' => $u]);
-        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/jobs/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'job'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<op>run|runsync|purge-queue)', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'op'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<op>cancel|retry)/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'op'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<op>status|stream|jobs)/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'op'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<op>health)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'op'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/metrics', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'metrics'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/serverless/hub', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'hub'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/serverless/hub/(?P<id>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'hub_show'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/serverless/hf', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'hf'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/serverless/options', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'options'], 'permission_callback' => $u]);
         register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [

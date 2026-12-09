@@ -24,7 +24,7 @@ class GPU24_RunPod
         return $this->key !== '';
     }
 
-    private function request($method, $path, $query = null, $body = null)
+    private function request($method, $path, $query = null, $body = null, $timeout = 30)
     {
         if (!$this->has_key()) {
             return new WP_Error('gpu24_no_key', 'GPU service is not configured yet. Please contact support.', ['status' => 503]);
@@ -37,7 +37,7 @@ class GPU24_RunPod
 
         $args = [
             'method'  => $method,
-            'timeout' => 30,
+            'timeout' => $timeout,
             'headers' => [
                 'Authorization' => 'Bearer ' . $this->key,
                 'Content-Type'  => 'application/json',
@@ -156,6 +156,12 @@ class GPU24_RunPod
         return $this->request('POST', '/serverless', null, $body);
     }
 
+    /** Raw read of any endpoint sub-resource, for admin troubleshooting only. */
+    public function endpoint_raw($id, $sub = '')
+    {
+        return $this->request('GET', '/serverless/' . rawurlencode($id) . ($sub !== '' ? '/' . $sub : ''));
+    }
+
     public function get_endpoint($id)
     {
         return $this->request('GET', '/serverless/' . rawurlencode($id));
@@ -205,6 +211,52 @@ class GPU24_RunPod
     public function serverless_billing($query)
     {
         return $this->request('GET', '/billing/serverless', $query);
+    }
+
+    /** Queue a job and wait up to $wait seconds for its result (RunPod /runsync). */
+    public function endpoint_runsync($id, $input, $wait = 50)
+    {
+        return $this->request('POST', self::RUN . '/' . rawurlencode($id) . '/runsync', ['wait' => max(1, min(55, (int) $wait)) * 1000], ['input' => $input], 65);
+    }
+
+    /** cancel/{job}, retry/{job}, purge-queue (POST) and health, stream/{job} (GET) on the job API. */
+    public function endpoint_op($id, $op, $job = '', $method = 'POST')
+    {
+        $path = self::RUN . '/' . rawurlencode($id) . '/' . $op . ($job !== '' ? '/' . rawurlencode($job) : '');
+        return $this->request($method, $path);
+    }
+
+    public function endpoint_metrics($id, $kind, $query)
+    {
+        return $this->request('GET', '/serverless/' . rawurlencode($id) . '/metrics/' . $kind, $query);
+    }
+
+    /* ---------- Hub: ready-to-deploy serverless repos ---------- */
+
+    public function list_repos($query = [])
+    {
+        return $this->request('GET', '/catalog/repos', $query);
+    }
+
+    public function get_repo($id)
+    {
+        return $this->request('GET', '/catalog/repos/' . rawurlencode($id));
+    }
+
+    /** The worker's README as Markdown text, or '' when it has none. */
+    public function repo_readme($id)
+    {
+        if (!$this->has_key()) {
+            return '';
+        }
+        $response = wp_remote_get(self::BASE . '/catalog/repos/' . rawurlencode($id) . '/readme', [
+            'timeout' => 20,
+            'headers' => ['Authorization' => 'Bearer ' . $this->key, 'Accept' => 'text/markdown'],
+        ]);
+        if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) {
+            return '';
+        }
+        return (string) wp_remote_retrieve_body($response);
     }
 
     public function endpoint_workers($id)
