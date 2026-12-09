@@ -607,13 +607,28 @@
 
     var nav = document.getElementById('g24-nav');
     var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' }]);
-    nav.innerHTML = items.map(function (it) {
+    var prevCur = nav.querySelector('a[aria-current="page"]');
+    var prevTop = prevCur ? prevCur.offsetTop : null;
+    nav.innerHTML = '<i class="g24-nav-glide" aria-hidden="true"></i>' + items.map(function (it) {
       var active = route === it.id || (it.id === 'pods' && route.indexOf('pods/') === 0);
       var badge = it.badge && state.pending ? pendingBadge() : '';
       return (it.group ? '<div class="g24-nav-label">' + esc(it.group) + '</div>' : '') +
         '<a href="#/' + it.id + '"' + (active ? ' aria-current="page"' : '') + '><span class="g24-nav-ic">' + ico(it.icon) + '</span><span class="grow">' + esc(it.label) + '</span>' + badge + '</a>';
     }).join('');
     var cur = nav.querySelector('a[aria-current="page"]');
+    var glide = nav.querySelector('.g24-nav-glide');
+    if (cur && glide) {
+      var to = cur.offsetTop;
+      glide.style.height = cur.offsetHeight + 'px';
+      glide.style.opacity = '1';
+      if (prevTop !== null && prevTop !== to) {
+        glide.style.transition = 'none';
+        glide.style.transform = 'translateY(' + prevTop + 'px)';
+        void glide.offsetWidth;
+        glide.style.transition = '';
+      }
+      glide.style.transform = 'translateY(' + to + 'px)';
+    }
     if (cur && nav.scrollHeight > nav.clientHeight) {
       var nr = nav.getBoundingClientRect(), cr = cur.getBoundingClientRect();
       if (cr.top < nr.top || cr.bottom > nr.bottom) nav.scrollTop += cr.top - nr.top - nr.height / 2;
@@ -714,11 +729,12 @@
 
   function sideWallet() {
     var low = state.me.balance_kobo < 50000;
-    return '<div class="sw-head"><span class="sw-ic">' + ico('wallet') + '</span><small>Wallet balance</small>' +
+    return '<div class="sw-head"><small>Wallet balance</small>' +
         '<button type="button" data-action="bal-eye" aria-label="' + (balHidden ? 'Show balance' : 'Hide balance') + '" aria-pressed="' + balHidden + '">' + ico(balHidden ? 'eyeoff' : 'eye') + '</button></div>' +
-      '<b class="sw-amt">' + (balHidden ? '₦ ••••••' : naira(state.me.balance_kobo)) + '</b>' +
-      '<span class="sw-note">' + (low ? 'Running low. Top up to keep pods on.' : 'Pay as you go, billed in naira') + '</span>' +
-      (state.mode === 'admin' ? '' : '<a class="sw-btn" href="#/billing">' + ico('plus') + 'Add funds</a>');
+      '<b class="sw-amt">' + (balHidden ? '₦ ••••••' : naira(state.me.balance_kobo).replace(/^₦/, '<i>₦</i>')) + '</b>' +
+      '<span class="sw-note"><i class="dot"></i>' + (low ? 'Low balance' : 'Ready to deploy') + '</span>' +
+      (state.mode === 'admin' ? '' : '<div class="sw-actions"><a class="sw-btn" href="#/billing">' + ico('plus') + 'Add funds</a>' +
+        '<a class="sw-btn ghost" href="#/analytics" title="Spending" aria-label="Spending">' + ico('chart') + '</a></div>');
   }
   function lowBalanceBanner() {
     if (!state.me || state.me.balance_kobo >= 50000) return '';
@@ -1367,11 +1383,6 @@
     var hasFlw = state.me.flutterwave;
     var min = naira(state.me.deposit_min_kobo || 0);
 
-    var bankHtml = banks.length ? '<div class="g24-wal-banks">' + banks.map(function (b) {
-      return '<div class="g24-wal-bank"><div class="grow"><small>' + esc(b.bank) + '</small><code>' + esc(b.number) + '</code><span>' + esc(b.name) + '</span></div>' +
-        '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(b.number) + '" aria-label="Copy account number">' + ico('copy') + ' Copy</button></div>';
-    }).join('') + '</div>' : '<div class="g24-muted">Bank details are being set up. Contact support to top up.</div>';
-
     function mini(icon, label, value, sub, cls) {
       return '<div class="g24-wal-mini ' + (cls || '') + '"><span class="ic">' + ico(icon) + '</span><div><small>' + label + '</small><b>' + value + '</b><em>' + sub + '</em></div></div>';
     }
@@ -1384,7 +1395,7 @@
           '<p>Usage is deducted every 5 minutes while pods run. Pods stop by themselves when the balance reaches zero.</p>' +
           '<div class="g24-wal-cta">' +
             (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open">' + ico('plus') + 'Add funds</button>' : '') +
-            '<button class="g24-btn ghost" type="button" data-action="manual-open">' + ico('bank') + 'I sent a transfer</button></div></div>' +
+            '<button class="g24-btn ghost" type="button" data-action="bank-open">' + ico('bank') + 'Pay by bank transfer</button></div></div>' +
         '<div class="g24-wal-minis">' +
           mini('download', 'Deposited', naira(tot.deposited_kobo || 0), 'Last 30 days', 'in') +
           mini('chart', 'Spent on GPUs', naira(tot.spent_kobo || 0), 'Last 30 days') +
@@ -1397,9 +1408,8 @@
           (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open">Pay with Flutterwave</button>' : '<button class="g24-btn ghost" type="button" disabled>Not available yet</button>') +
         '</div>' +
         '<div class="g24-card g24-wal-method"><div class="g24-wal-mhead"><span class="ic alt">' + ico('bank') + '</span><div><h4>Bank transfer</h4><small>Send to our account, then tell us</small></div><span class="g24-tag alt">Manual</span></div>' +
-          bankHtml +
-          (tgLink(state.me.telegram) ? '<p class="g24-hint">After you pay, send a screenshot of your payment to the admin on <a href="' + esc(tgLink(state.me.telegram)) + '" target="_blank" rel="noopener"><b>Telegram</b></a> for faster confirmation.</p>' : '') +
-          '<button class="g24-btn ghost" type="button" data-action="manual-open">I have sent the transfer</button>' +
+          '<ul class="g24-wal-points"><li>' + ico('check') + 'See our account number and account name</li><li>' + ico('check') + 'Transfer from your bank app, minimum ' + min + '</li><li>' + ico('check') + 'Send your receipt and we credit your wallet</li></ul>' +
+          '<button class="g24-btn ghost" type="button" data-action="bank-open">' + ico('bank') + 'Show account details</button>' +
         '</div>' +
       '</div>' +
       '<div class="g24-card g24-wal-hist" id="g24-wal-hist">' + walHistory() + '</div></div>';
@@ -1427,13 +1437,39 @@
     });
   }
 
+  function openBank() {
+    var banks = state.me.bank_accounts || [];
+    var tg = tgLink(state.me.telegram);
+    var min = naira(state.me.deposit_min_kobo || 0);
+    if (!banks.length) {
+      openModal({
+        title: 'Bank transfer', noForm: true,
+        body: '<p class="g24-muted">Our bank account details are not shown here yet. Message the admin to get the account number, then come back to this page to record your transfer.</p>',
+        actions: (tg ? '<a class="g24-btn" target="_blank" rel="noopener" href="' + esc(tg) + '">Ask on Telegram</a>' : '<a class="g24-btn" href="#/support" data-action="close-modal">Contact support</a>') +
+          '<button class="g24-btn ghost" type="button" data-action="close-modal">Close</button>',
+      });
+      return;
+    }
+    openModal({
+      title: 'Pay by bank transfer', noForm: true,
+      body: '<ol class="g24-bank-steps"><li><b>Transfer to ' + (banks.length > 1 ? 'one of these accounts' : 'this account') + '</b><span>Minimum deposit ' + min + '. Use your bank app or USSD.</span>' +
+          '<div class="g24-wal-banks">' + banks.map(function (b) {
+            return '<div class="g24-wal-bank"><div class="grow"><small>' + esc(b.bank) + '</small><code>' + esc(b.number) + '</code><span>' + esc(b.name) + '</span></div>' +
+              '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(b.number) + '" aria-label="Copy account number">' + ico('copy') + ' Copy</button></div>';
+          }).join('') + '</div></li>' +
+        '<li><b>Tell us about it</b><span>After you pay, press the button below and enter the amount and the name on your account.</span></li>' +
+        '<li><b>Send your receipt</b><span>' + (tg ? 'You get a Telegram button to send your payment screenshot to the admin.' : 'Send your payment receipt to support.') + ' We confirm and credit your wallet.</span></li></ol>',
+      actions: '<button class="g24-btn" type="button" data-action="manual-open">I have made the transfer</button><button class="g24-btn ghost" type="button" data-action="close-modal">Not yet</button>',
+    });
+  }
+
   function openManual() {
     var banks = state.me.bank_accounts || [];
     var min = state.me.deposit_min_kobo / 100;
     openModal({
       title: 'Record your bank transfer',
       submit: 'Submit for confirmation',
-      body: '<p class="g24-muted" style="margin-bottom:12px">Enter the details of the transfer you made. We will match it and credit your wallet, usually within minutes during business hours.</p>' +
+      body: '<p class="g24-muted" style="margin-bottom:12px">Enter the details of the transfer you made. Next you get a button to send your receipt on Telegram, and we credit your wallet once it is confirmed.</p>' +
         '<div class="g24-form-grid">' +
           '<div class="g24-field"><label for="m-amt">Amount sent (₦)</label><input class="g24-input" id="m-amt" name="amount" type="number" min="' + min + '" step="100" required></div>' +
           '<div class="g24-field"><label for="m-bank">Your bank</label><input class="g24-input" id="m-bank" name="bank" maxlength="120" placeholder="e.g. GTBank" required></div>' +
@@ -2663,6 +2699,7 @@
     'dep-reject': function (el) { decideDeposit(el.dataset.id, 'reject'); },
     'flw-open': function () { openFlutterwave(); },
     'manual-open': function () { openManual(); },
+    'bank-open': function () { openBank(); },
     'amount': function (el) {
       var input = document.getElementById(el.dataset.target);
       if (input) input.value = el.dataset.value;
