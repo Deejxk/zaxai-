@@ -59,7 +59,26 @@ $today = 'December 2026';
     <a class="s-logo" href="<?php echo esc_url($urls['home']); ?>" aria-label="<?php echo esc_attr($company); ?> home"><?php echo $mark; // phpcs:ignore ?><span><?php echo esc_html($company); ?></span></a>
     <?php if ($page === 'landing') : ?>
     <nav class="s-links" id="s-links" aria-label="Main">
-      <a href="#models">Models</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#faq">FAQ</a><a href="#about">About</a><a href="#contact">Contact</a>
+      <?php
+      $menu = [
+          ['#models', 'Models', 'See what you can create', 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M9 9h.01'],
+          ['#how', 'How it works', 'From sign-up to a running model', 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'],
+          ['#features', 'Features', 'Everything included', 'M13 2 4 14h7l-1 8 9-12h-7z'],
+          ['#faq', 'FAQ', 'Quick answers', 'M9.500 9a2.500 2.500 0 1 1 3.500 2.300c-.700.400-1 .900-1 1.700M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z'],
+          ['#about', 'About', 'Who we are', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0'],
+          ['#contact', 'Contact', 'Talk to our team', 'M3 6h18v12H3zM3 7l9 6 9-6'],
+      ];
+      foreach ($menu as $n => $it) : ?>
+      <a href="<?php echo esc_attr($it[0]); ?>" style="--n:<?php echo (int) $n; ?>"><svg class="s-mi" viewBox="0 0 24 24" aria-hidden="true"><path d="<?php echo esc_attr($it[3]); ?>"/></svg><span class="s-mt"><b><?php echo esc_html($it[1]); ?></b><small><?php echo esc_html($it[2]); ?></small></span><svg class="s-mc" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
+      <?php endforeach; ?>
+      <div class="s-menu-cta">
+        <?php if ($logged) : ?>
+          <a class="s-btn lg full" href="<?php echo esc_url($urls['app']); ?>">Open console</a>
+        <?php else : ?>
+          <a class="s-btn lg ghost" href="<?php echo esc_url($urls['login']); ?>">Sign in</a>
+          <a class="s-btn lg" href="<?php echo esc_url($urls['register']); ?>">Create free account</a>
+        <?php endif; ?>
+      </div>
     </nav>
     <?php endif; ?>
     <div class="s-nav-act">
@@ -76,7 +95,7 @@ $today = 'December 2026';
         <a class="s-btn" href="<?php echo esc_url($urls['register']); ?>">Get started</a>
       <?php endif; ?>
       <?php if ($page === 'landing') : ?>
-      <button class="s-icon s-burger" type="button" id="s-burger" aria-label="Menu" aria-expanded="false" aria-controls="s-links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button class="s-icon s-burger" type="button" id="s-burger" aria-label="Menu" aria-expanded="false" aria-controls="s-links"><span class="s-bars" aria-hidden="true"><i></i><i></i><i></i></span></button>
       <?php endif; ?>
     </div>
   </div>
@@ -359,6 +378,7 @@ $today = 'December 2026';
 </main>
 <?php endif; ?>
 
+<div class="s-scrim" id="s-scrim" hidden></div>
 <?php if (!$is_auth) : ?>
 <footer class="s-foot">
   <div class="s-wrap s-foot-in">
