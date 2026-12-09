@@ -36,6 +36,7 @@
   /* ---------- Icons & illustrations ---------- */
 
   var ICONS = {
+    download: '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v0a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/>',
     cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
@@ -373,13 +374,58 @@
   function go(route) { location.hash = '#/' + route; }
 
   function setTheme(theme) {
+    theme = theme === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('g24_theme', theme); } catch (e) {}
+    syncBarColor();
     var btn = document.getElementById('g24-theme');
     var next = theme === 'dark' ? 'light' : 'dark';
     btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
     btn.title = 'Switch to ' + next + ' mode';
   }
+  /* Phone status bar follows the page: it takes the colour of the top of the app. */
+  function syncBarColor() {
+    var meta = document.getElementById('g24-theme-color');
+    if (!meta) return;
+    var color = '';
+    try { color = getComputedStyle(document.documentElement).getPropertyValue('--bar').trim(); } catch (e) {}
+    if (!color) color = document.documentElement.getAttribute('data-theme') === 'light' ? '#f5f6fa' : '#000000';
+    if (meta.getAttribute('content') !== color) meta.setAttribute('content', color);
+  }
+
+  /* ---------- Install as an app ---------- */
+  var installEvt = null;
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  }
+  function isIos() {
+    var ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+  function canInstall() { return !isStandalone() && (!!installEvt || isIos()); }
+  function installRow() {
+    return canInstall() ? '<a href="#" data-action="install-app">' + ico('download') + 'Install app</a>' : '';
+  }
+  function installApp() {
+    if (installEvt) {
+      installEvt.prompt();
+      installEvt.userChoice.then(function (r) { if (r && r.outcome === 'accepted') toast('GPU24 is being installed.'); installEvt = null; });
+      return;
+    }
+    openModal({ title: 'Install GPU24', noForm: true,
+      body: isIos()
+        ? '<ol class="g24-steps-list"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button at the bottom of the screen.</li><li>Choose <b>Add to Home Screen</b>, then tap <b>Add</b>.</li></ol><p class="g24-muted">GPU24 then opens from your home screen like any other app.</p>'
+        : '<ol class="g24-steps-list"><li><b>Android:</b> open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</li><li><b>Windows or Mac:</b> in Chrome or Edge, click the install icon at the right of the address bar, or open the menu and choose <b>Install GPU24</b>.</li></ol>',
+      actions: '<button class="g24-btn" type="button" data-action="close-modal">Done</button>' });
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; var c = document.getElementById('g24-install-card'); if (c) c.hidden = false; });
+  window.addEventListener('appinstalled', function () { installEvt = null; var c = document.getElementById('g24-install-card'); if (c) c.hidden = true; });
+  if ('serviceWorker' in navigator && C.userUrl) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register(C.userUrl + '?g24_pwa=sw', { scope: new URL(C.userUrl).pathname }).catch(function () { /* the app works without it */ });
+    });
+  }
+
   function toggleTheme() {
     setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   }
@@ -1645,7 +1691,9 @@
     return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
       '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
         return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
-      }).join('') + '</div></div></div>';
+      }).join('') + '</div></div>' +
+      (isStandalone() ? '' : '<div class="g24-card" id="g24-install-card"' + (canInstall() ? '' : ' hidden') + ' style="margin-top:14px"><h3>Install the GPU24 app</h3><p class="g24-muted" style="margin:4px 0 12px">Add GPU24 to your phone or computer. It opens full screen from your home screen, like any other app.</p><button class="g24-btn" type="button" data-action="install-app">' + ico('download') + 'Install app</button></div>') +
+      '</div>';
   }
 
   /* ---------- v1.2: model workspace, install progress, assistant ---------- */
@@ -2236,6 +2284,7 @@
     },
     'nav-back': function () { go(state.prevRoute || defaultRoute(state.mode)); },
     'nav-home': function () { go(defaultRoute(state.mode)); },
+    'install-app': function () { var m = document.querySelector('.g24-user-menu'); if (m) m.remove(); installApp(); },
     'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
     'user-menu': function (el) {
       var existing = document.querySelector('.g24-user-menu');
@@ -2243,7 +2292,7 @@
       var menu = document.createElement('div');
       menu.className = 'g24-user-menu';
       menu.innerHTML = '<div class="who"><b>' + esc(C.user.name) + '</b><span class="g24-muted">' + esc(C.user.email) + '</span></div>' +
-        '<a href="#/settings">' + ico('gear') + 'Settings</a><a href="#/api-keys">' + ico('key') + 'API keys</a>' +
+        '<a href="#/settings">' + ico('gear') + 'Settings</a><a href="#/api-keys">' + ico('key') + 'API keys</a>' + installRow() +
         (C.logoutUrl ? '<a href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a>' : '');
       el.parentNode.appendChild(menu);
     },

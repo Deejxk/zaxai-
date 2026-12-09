@@ -665,8 +665,6 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
   .g24-logo, .g24-nav a, .g24-grid > .g24-card, .g24-nav a[aria-current="page"]::before { animation: none !important; transition: none !important; }
 }
 
-/* The console is black-only; the theme toggle is retired. */
-#g24-theme { display: none !important; }
 .g24-stat b { overflow-wrap: anywhere; line-height: 1.15; }
 @media (max-width: 640px) { .g24-stat b { font-size: 19px; letter-spacing: -.02em; } }
 
@@ -1001,4 +999,43 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
   .g24-gpu-card .g24-price-grid { grid-template-columns: 1fr !important; gap: 6px; padding: 8px; }
   .g24-gpu-card .g24-price-grid b { font-size: 12.5px; }
   .g24-gpu-card .g24-btn { padding: 8px 6px; font-size: 12.5px; margin-top: auto; }
+}
+
+
+/* =====================================================================
+   v2.0 — Light mode. Dark stays the default; the header switch flips it.
+   ===================================================================== */
+:root, html[data-theme="dark"] { --bar: #000000; }
+html[data-theme="light"] {
+  --bg: #f5f6fa; --surface: #ffffff; --surface-2: #eef0f6; --border: #e1e4ee;
+  --text: #12131a; --muted: #636779;
+  --accent: #6a58e8; --accent-hover: #5846d6; --accent-soft: rgba(106, 88, 232, .10);
+  --ok: #05875f; --warn: #a8690d; --danger: #d32f2f;
+  --shadow: 0 1px 2px rgba(18, 19, 26, .05), 0 10px 28px -18px rgba(18, 19, 26, .22);
+  --header-bg: rgba(245, 246, 250, .86);
+  --bar: #f5f6fa;
+  color-scheme: light;
+}
+html[data-theme="light"] { background: #f5f6fa; }
+html[data-theme="light"] body.g24-body { background: #f5f6fa; background-image: radial-gradient(900px 420px at 85% -10%, rgba(106,88,232,.10), transparent 60%); background-attachment: fixed; }
+html[data-theme="light"] .g24-side { background: #ffffff; }
+html[data-theme="light"] .g24-nav a[aria-current="page"],
+html[data-theme="light"] .g24-seg button[aria-pressed="true"] { background: #ffffff; box-shadow: 0 0 0 1px var(--border) inset, 0 1px 2px rgba(18,19,26,.06); }
+html[data-theme="light"] .g24-nav a[aria-current="page"] { background: var(--surface-2); }
+html[data-theme="light"] .g24-avatar { background: #e4e6f0; }
+html[data-theme="light"] .g24-user-menu { background: #ffffff; border-color: var(--border); box-shadow: 0 24px 60px -18px rgba(18,19,26,.35); }
+html[data-theme="light"] .g24-card { background: #ffffff; }
+html[data-theme="light"] .g24-btn.ghost { border-color: var(--border); }
+html[data-theme="light"] .g24-btn.ghost:hover { background: #e4e6f0; }
+html[data-theme="light"] .g24-table tbody tr:hover { background: rgba(18,19,26,.03); }
+html[data-theme="light"] .g24-modal-box { background: #ffffff; border-color: var(--border); box-shadow: 0 40px 80px -24px rgba(18,19,26,.45); }
+html[data-theme="light"] .g24-skel { background: linear-gradient(90deg, #eceef4 0%, #f6f7fb 50%, #eceef4 100%); background-size: 800px 100%; }
+html[data-theme="light"] .g24-tabbar { background: rgba(255,255,255,.94); border-color: var(--border); box-shadow: 0 16px 40px -14px rgba(18,19,26,.35); }
+html[data-theme="light"] .g24-osbadge { color: #05875f; }
+/* Panels that stay dark in both modes (banners, code and media) keep the dark palette inside. */
+html[data-theme="light"] .g24-mhero, html[data-theme="light"] .g24-market-hero, html[data-theme="light"] .g24-hero, html[data-theme="light"] .g24-ads,
+html[data-theme="light"] .g24-keybox, html[data-theme="light"] .g24-snippet, html[data-theme="light"] .g24-frame-wrap {
+  --bg: #000; --surface: #0b0b0d; --surface-2: #121216; --border: #25252c; --text: #f4f4f6; --muted: #9a9aa6;
+  --accent: #8b7cf6; --accent-hover: #a394ff; --accent-soft: rgba(139, 124, 246, .14);
+  color: var(--text);
 }

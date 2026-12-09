@@ -37,11 +37,77 @@ class GPU24_App
         }
     }
 
+    /** Web app manifest and service worker, served under /gpu24/ so the app can be installed. */
+    private static function pwa($what)
+    {
+        $settings = GPU24_Cloud::settings();
+        $name = trim((string) ($settings['company'] ?? '')) ?: 'GPU24';
+        $img  = GPU24_URL . 'assets/img/';
+        nocache_headers();
+        if ($what === 'manifest') {
+            header('Content-Type: application/manifest+json; charset=utf-8');
+            echo wp_json_encode([
+                'id'               => '/gpu24/',
+                'name'             => $name . ' Cloud',
+                'short_name'       => $name,
+                'description'      => 'Rent GPUs, deploy AI models and manage your wallet.',
+                'start_url'        => home_url('/gpu24/'),
+                'scope'            => home_url('/gpu24/'),
+                'display'          => 'standalone',
+                'orientation'      => 'any',
+                'background_color' => '#000000',
+                'theme_color'      => '#000000',
+                'icons'            => [
+                    ['src' => $img . 'icon-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+                    ['src' => $img . 'icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+                    ['src' => $img . 'icon-maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+                ],
+            ], JSON_UNESCAPED_SLASHES);
+            exit;
+        }
+        header('Content-Type: application/javascript; charset=utf-8');
+        header('Service-Worker-Allowed: /gpu24/');
+        $assets = wp_json_encode(GPU24_URL . 'assets/');
+        $ver    = wp_json_encode('g24-' . GPU24_VERSION);
+        echo "var CACHE = {$ver}, ASSETS = {$assets};\n";
+        echo <<<'JS'
+var OFFLINE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#000000"><title>Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#f4f4f6;font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px}button{margin-top:16px;border:0;border-radius:14px;padding:12px 22px;font:inherit;font-weight:700;background:#8b7cf6;color:#0b0b0d}</style></head><body><div><h1 style="font-size:22px;margin:0 0 6px">You are offline</h1><p style="color:#9a9aa6;margin:0">Check your internet connection and try again.</p><button onclick="location.reload()">Try again</button></div></body></html>';
+self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k.indexOf('g24-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).catch(function () { return new Response(OFFLINE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }); }));
+    return;
+  }
+  if (req.url.indexOf(ASSETS) === 0 && req.url.indexOf('/live/') === -1) {
+    e.respondWith(caches.open(CACHE).then(function (cache) {
+      return cache.match(req).then(function (hit) {
+        var net = fetch(req).then(function (res) { if (res && res.ok) cache.put(req, res.clone()); return res; });
+        return hit || net;
+      });
+    }));
+  }
+});
+JS;
+        exit;
+    }
+
     public static function render()
     {
         $app = get_query_var('gpu24_app');
         if (!$app) {
             return;
+        }
+
+        $pwa = isset($_GET['g24_pwa']) ? sanitize_key((string) wp_unslash($_GET['g24_pwa'])) : '';
+        if ($pwa === 'manifest' || $pwa === 'sw') {
+            self::pwa($pwa);
         }
 
         $settings = GPU24_Cloud::settings();

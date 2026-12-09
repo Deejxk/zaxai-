@@ -4,12 +4,19 @@ if (!defined('ABSPATH')) {
 }
 ?>
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="<?php echo esc_attr(get_bloginfo('charset')); ?>">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" id="g24-theme-color" content="#000000">
+<link rel="manifest" href="<?php echo esc_url(home_url('/gpu24/?g24_pwa=manifest')); ?>">
+<link rel="icon" type="image/png" sizes="192x192" href="<?php echo esc_url(GPU24_URL . 'assets/img/icon-192.png'); ?>">
+<link rel="apple-touch-icon" href="<?php echo esc_url(GPU24_URL . 'assets/img/apple-touch-icon.png'); ?>">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="<?php echo esc_attr($settings['company'] ?? 'GPU24'); ?>">
 <title><?php echo esc_html($settings['company'] ?? 'GPU24'); ?> Cloud · GPU Console</title>
 <script>
 // Apply saved theme before first paint to avoid a flash.
@@ -17,7 +24,10 @@ if (!defined('ABSPATH')) {
   var t = null;
   try { t = localStorage.getItem('g24_theme'); } catch (e) {}
   if (!t) t = 'dark';
+  if (t !== 'light') t = 'dark';
   document.documentElement.setAttribute('data-theme', t);
+  var m = document.getElementById('g24-theme-color');
+  if (m) m.setAttribute('content', t === 'light' ? '#f5f6fa' : '#000000');
 })();
 </script>
 <link rel="stylesheet" href="<?php echo esc_url(GPU24_URL . 'assets/app.css?v=' . GPU24_VERSION); ?>">
