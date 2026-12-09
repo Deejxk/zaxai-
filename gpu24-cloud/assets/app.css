@@ -1202,3 +1202,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html.g24-lock .g24-view > .g24-edge-pad { flex: 1; height: auto; }
   html.g24-lock .g24-view > .g24-chat { flex: 1; min-height: 0; height: auto; }
 }
+@media (max-width: 960px) {
+  html.g24-lock .g24 { min-height: 0 !important; height: auto !important; top: 0; bottom: var(--kb, 0px); transition: bottom .18s ease-out; }
+}

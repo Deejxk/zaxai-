@@ -125,6 +125,7 @@ class GPU24_REST
         $user = wp_get_current_user();
         $s = GPU24_Cloud::settings();
         return rest_ensure_response([
+            'app_version' => GPU24_VERSION,
             'id'                 => (int) $user->ID,
             'name'               => $user->display_name,
             'email'              => $user->user_email,

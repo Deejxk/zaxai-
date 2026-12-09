@@ -422,7 +422,7 @@
 
   /* Assistant on phones: the chat fills exactly the visible screen, so the message box
      sits on top of the keyboard and never scrolls away with the page. */
-  var vvProbe = null;
+  var vvProbe = null, floatingBars = false, chatFocusAt = 0;
   function syncViewport() {
     var vv = window.visualViewport;
     if (!vvProbe) {
@@ -437,20 +437,28 @@
     var typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
     var kb = vv ? Math.round(full - vv.height) : 0; // how much of the screen the keyboard covers
     if (kb < 120 || !typing) kb = 0; // only a keyboard is this tall
+    var ios = isIos(), app = isStandalone();
+    var portrait = window.innerHeight > window.innerWidth;
+    var sh = (window.screen && screen.height) || 0;
     var ios26 = false;
-    if (isIos()) {
+    if (ios) {
       var mv = /Version\/(\d+)/.exec(navigator.userAgent) || /OS (\d+)_/.exec(navigator.userAgent);
       ios26 = !!(mv && Number(mv[1]) >= 26);
     }
-    var lift = kb;
-    if (kb > 0 && ios26) {
-      // Newer iPhones float a typing toolbar (and the site name pill) over the page just above the keyboard.
-      lift += isStandalone() ? 54 : 94;
-    } else if (kb === 0 && ios26 && !isStandalone() && window.innerHeight > window.innerWidth && window.screen && screen.height) {
-      // Newer Safari floats its address bar over the bottom of the page. If the page really reaches
-      // the bottom of the screen, keep the message box clear of that bar.
-      var under = Math.round(full - (screen.height - 152)); // 152 = status bar area + address bar area
-      if (under > 0) lift = Math.min(96, under);
+    // Safari with a floating address bar: the page reaches the very bottom of the screen and the bar sits on top of it.
+    var under = (ios && !app && portrait && sh) ? Math.round(full - (sh - 152)) : 0; // 152 = status bar area + address bar area
+    if (under > 0) floatingBars = true;
+    var onChat = !!(ae && ae.id === 'g24-chat-input');
+    var lift = 0;
+    if (kb > 0) {
+      // Keyboard reported by the browser; newer iPhones also float a typing toolbar and a site-name pill above it.
+      lift = kb + ((ios26 || floatingBars) ? (app ? 54 : 94) : 0);
+    } else if (ios && onChat && portrait && sh && Date.now() - chatFocusAt > 650) {
+      // The keyboard is open but the browser did not report its size.
+      if (full < sh * 0.7) lift = (ios26 || floatingBars) ? (app ? 54 : 94) : 0; // page already shrank to the keyboard
+      else lift = Math.round(sh * 0.48);
+    } else if (under > 0) {
+      lift = Math.min(96, under);
     }
     document.documentElement.style.setProperty('--kb', lift + 'px');
     if (/g24debug/.test(location.search)) {
@@ -458,7 +466,7 @@
       if (!dbg) { dbg = document.createElement('div'); dbg.id = 'g24-dbg'; dbg.style.cssText = 'position:fixed;top:70px;left:8px;z-index:999;background:#000c;color:#0f0;font:11px/1.4 monospace;padding:6px 8px;border-radius:8px;pointer-events:none;white-space:pre'; document.body.appendChild(dbg); }
       dbg.textContent = 'v' + (C.version || '') + ' full ' + Math.round(full) + ' vv ' + (vv ? Math.round(vv.height) + '+' + Math.round(vv.offsetTop) : '-') + '\ninner ' + window.innerHeight + ' screen ' + (window.screen ? screen.height : '-') + '\nkb ' + kb + ' lift ' + lift + ' ios26 ' + ios26 + ' app ' + isStandalone();
     }
-    document.documentElement.classList.toggle('g24-kb', kb > 0);
+    document.documentElement.classList.toggle('g24-kb', kb > 0 || (onChat && lift > 100));
     if (document.documentElement.classList.contains('g24-lock')) {
       if (window.scrollY || (vv && vv.offsetTop)) window.scrollTo(0, 0);
       var sc = document.getElementById('g24-chat-scroll');
@@ -466,7 +474,7 @@
     }
   }
   document.addEventListener('focusin', function (e) {
-    if (e.target && e.target.id === 'g24-chat-input') { [30, 120, 250, 400, 600, 900, 1300].forEach(function (ms) { setTimeout(syncViewport, ms); }); }
+    if (e.target && e.target.id === 'g24-chat-input') { chatFocusAt = Date.now(); [30, 120, 250, 400, 700, 900, 1300, 2000].forEach(function (ms) { setTimeout(syncViewport, ms); }); }
   });
   document.addEventListener('focusout', function () { setTimeout(syncViewport, 80); });
   if (window.visualViewport) {
@@ -2399,6 +2407,11 @@
   async function loadMe() {
     if (C.loggedIn && !state.me) {
       state.me = await api('me');
+    }
+    // If a newer version of the console was published, load it straight away.
+    if (state.me && state.me.app_version && C.version && state.me.app_version !== C.version && !sessionStorage.getItem('g24_upd_' + state.me.app_version)) {
+      try { sessionStorage.setItem('g24_upd_' + state.me.app_version, '1'); } catch (e) {}
+      window.location.reload();
     }
     if (C.isAdmin) {
       try {
