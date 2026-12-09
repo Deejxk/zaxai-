@@ -1413,3 +1413,52 @@ html[data-theme="light"] .g24-side-wallet .sw-head button:hover { background: rg
 .g24-table tbody tr[hidden], .g24-list > [hidden] { display: none !important; }
 .g24-card { scroll-margin-top: calc(var(--top-fix, 0px) + 84px); }
 .g24-hgrid > [hidden] { display: none !important; }
+
+/* ---------- 2.7.0: tables ---------- */
+.g24-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.g24-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+.g24-table th, .g24-table td { text-align: left; padding: 13px 16px; border-top: 1px solid var(--border); white-space: nowrap; vertical-align: middle; }
+.g24-table thead th { position: sticky; top: 0; z-index: 1; border-top: 0; padding: 11px 16px; background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.g24-table thead th:first-child { border-top-left-radius: 15px; } .g24-table thead th:last-child { border-top-right-radius: 15px; }
+.g24-table tbody td { color: color-mix(in srgb, var(--text) 82%, var(--muted)); font-variant-numeric: tabular-nums; transition: background .2s ease, color .2s ease; }
+.g24-table tbody td:first-child { color: var(--text); font-weight: 600; position: relative; }
+.g24-table tbody td:first-child::after { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); transform: scaleY(0); transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+.g24-table tbody tr { transition: none; animation: g24-tr-in .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 22ms); }
+.g24-table tbody tr:hover { background: none; }
+.g24-table tbody tr:hover td { background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--text); }
+.g24-table tbody tr:hover td:first-child::after { transform: scaleY(1); }
+.g24-table code { font-size: 12.5px; }
+@keyframes g24-tr-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+html[data-theme="light"] .g24-table tbody tr:hover { background: none; }
+.g24-list > .g24-row { animation: g24-tr-in .45s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 22ms); }
+.g24-tblpager .g24-pager { margin: 16px 0 2px; }
+.g24-pager button { transition: background .2s, border-color .2s, color .2s, transform .2s; }
+.g24-pager button:not(:disabled):hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+.g24-pager button.on:hover { color: #fff; }
+
+@media (max-width: 720px) {
+  .g24-table-wrap { overflow: visible; border: 0; border-radius: 0; background: none; }
+  .g24-table, .g24-table tbody, .g24-table tr, .g24-table td { display: block; width: 100%; }
+  .g24-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .g24-table tbody tr { border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); padding: 12px 14px; margin-bottom: 10px; }
+  .g24-table tbody tr:last-child { margin-bottom: 0; }
+  .g24-table tbody tr:hover td { background: none; }
+  .g24-table tbody td { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 6px 0; border: 0; white-space: normal; text-align: right !important; overflow-wrap: anywhere; min-width: 0; font-size: 13.5px; }
+  .g24-table tbody td::before { content: attr(data-label); flex: none; max-width: 45%; text-align: left; color: var(--muted); font-size: 12px; font-weight: 500; }
+  .g24-table tbody td:first-child { display: block; text-align: left !important; font-size: 15px; font-weight: 650; padding: 0 0 9px; margin-bottom: 5px; border-bottom: 1px solid var(--border); }
+  .g24-table tbody td:first-child::before { display: block; max-width: none; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
+  .g24-table tbody td:first-child::after { display: none; }
+  .g24-table tbody td[data-label=""] { justify-content: flex-end; padding-top: 10px; }
+  .g24-table tbody td[data-label=""]::before { display: none; }
+  .g24-table tbody td[data-label=""] .g24-actions { width: 100%; justify-content: stretch !important; }
+  .g24-table tbody td[data-label=""] .g24-btn, .g24-table tbody td[data-label=""] > button { flex: 1; justify-content: center; }
+  .g24-table tbody td[data-empty] { display: none; }
+  .g24-table tbody td > * { min-width: 0; }
+  .g24-table tbody td code { word-break: break-all; }
+}
+@media (prefers-reduced-motion: reduce) { .g24-table tbody tr, .g24-list > .g24-row { animation: none !important; } }
+@media (max-width: 720px) {
+  /* a card that only holds a table: let the rows be the cards */
+  .g24-card:has(> .g24-table-wrap:first-child) { background: none; border: 0; padding: 0; box-shadow: none; border-radius: 0; }
+  .g24-card:has(> .g24-table-wrap:first-child) .g24-table tbody tr { background: var(--surface); }
+}

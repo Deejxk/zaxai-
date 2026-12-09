@@ -3000,6 +3000,23 @@
   function tblRows(el) {
     return Array.prototype.filter.call(el.children, function (r) { return r.nodeType === 1; });
   }
+  /* Gives each cell its column name (used for the stacked phone layout) and each row its place in the entrance animation. */
+  function tblDress(el) {
+    var heads = [];
+    if (el.tagName === 'TBODY') {
+      var table = el.closest('table');
+      heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) { return th.textContent.trim(); });
+      if (el.closest('.g24-table-wrap')) el.closest('.g24-table-wrap').classList.add('g24-tw');
+    }
+    tblRows(el).forEach(function (r, i) {
+      r.style.setProperty('--i', i % TBL_PER);
+      if (!heads.length) return;
+      Array.prototype.forEach.call(r.children, function (td, j) {
+        td.setAttribute('data-label', heads[j] || '');
+        if (!td.textContent.trim() && !td.children.length) td.setAttribute('data-empty', '1');
+      });
+    });
+  }
   function tblApply(el, scroll) {
     var rows = tblRows(el), key = el.getAttribute('data-pg');
     var pages = Math.max(1, Math.ceil(rows.length / TBL_PER));
@@ -3023,6 +3040,7 @@
       if (el.hasAttribute('data-pg')) return;
       var inModal = !!el.closest('#g24-modal');
       el.setAttribute('data-pg', (inModal ? 'modal' : location.hash.split('?')[0]) + ':' + i + ':' + (inModal ? ++tblSeq : 0));
+      tblDress(el);
       if (tblRows(el).length > TBL_PER) tblApply(el, false);
     });
   }
