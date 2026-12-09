@@ -433,16 +433,31 @@
     // Height the browser really gives to fixed content (it already stops above the browser's own bars),
     // minus what is still visible once the keyboard is up.
     var full = vvProbe.getBoundingClientRect().height || window.innerHeight;
-    var kb = vv ? Math.round(full - vv.height) : 0; // how much of the screen the keyboard covers
     var ae = document.activeElement;
     var typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
-    if (kb < 120 || !typing) kb = 0; // lift only for an open keyboard, never for the browser's own bars
-    if (kb > 0 && isIos()) {
-      // Newer iPhones float a typing toolbar (and the site name pill) over the page just above the keyboard.
+    var kb = vv ? Math.round(full - vv.height) : 0; // how much of the screen the keyboard covers
+    if (kb < 120 || !typing) kb = 0; // only a keyboard is this tall
+    var ios26 = false;
+    if (isIos()) {
       var mv = /Version\/(\d+)/.exec(navigator.userAgent) || /OS (\d+)_/.exec(navigator.userAgent);
-      if (mv && Number(mv[1]) >= 26) kb += isStandalone() ? 54 : 94;
+      ios26 = !!(mv && Number(mv[1]) >= 26);
     }
-    document.documentElement.style.setProperty('--kb', kb + 'px');
+    var lift = kb;
+    if (kb > 0 && ios26) {
+      // Newer iPhones float a typing toolbar (and the site name pill) over the page just above the keyboard.
+      lift += isStandalone() ? 54 : 94;
+    } else if (kb === 0 && ios26 && !isStandalone() && window.innerHeight > window.innerWidth && window.screen && screen.height) {
+      // Newer Safari floats its address bar over the bottom of the page. If the page really reaches
+      // the bottom of the screen, keep the message box clear of that bar.
+      var under = Math.round(full - (screen.height - 152)); // 152 = status bar area + address bar area
+      if (under > 0) lift = Math.min(96, under);
+    }
+    document.documentElement.style.setProperty('--kb', lift + 'px');
+    if (/g24debug/.test(location.search)) {
+      var dbg = document.getElementById('g24-dbg');
+      if (!dbg) { dbg = document.createElement('div'); dbg.id = 'g24-dbg'; dbg.style.cssText = 'position:fixed;top:70px;left:8px;z-index:999;background:#000c;color:#0f0;font:11px/1.4 monospace;padding:6px 8px;border-radius:8px;pointer-events:none;white-space:pre'; document.body.appendChild(dbg); }
+      dbg.textContent = 'v' + (C.version || '') + ' full ' + Math.round(full) + ' vv ' + (vv ? Math.round(vv.height) + '+' + Math.round(vv.offsetTop) : '-') + '\ninner ' + window.innerHeight + ' screen ' + (window.screen ? screen.height : '-') + '\nkb ' + kb + ' lift ' + lift + ' ios26 ' + ios26 + ' app ' + isStandalone();
+    }
     document.documentElement.classList.toggle('g24-kb', kb > 0);
     if (document.documentElement.classList.contains('g24-lock')) {
       if (window.scrollY || (vv && vv.offsetTop)) window.scrollTo(0, 0);

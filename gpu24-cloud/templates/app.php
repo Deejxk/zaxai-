@@ -21,6 +21,17 @@ if (!defined('ABSPATH')) {
 <meta name="apple-mobile-web-app-title" content="<?php echo esc_attr($settings['company'] ?? 'GPU24'); ?>">
 <title><?php echo esc_html($settings['company'] ?? 'GPU24'); ?> Cloud · GPU Console</title>
 <script>
+// In a browser tab the page must stay inside the area the browser leaves free (above its own bars).
+// Only the installed app draws edge to edge.
+(function () {
+  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (!standalone) {
+    var m = document.querySelector('meta[name="viewport"]');
+    if (m) m.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+  }
+})();
+</script>
+<script>
 // Apply saved theme before first paint to avoid a flash.
 (function () {
   var t = null;

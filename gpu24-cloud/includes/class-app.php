@@ -137,6 +137,7 @@ JS;
             'logoutUrl'    => $logged ? wp_logout_url(home_url('/')) : null,
             'resetUrl'     => wp_lostpassword_url($home),
             'homeUrl'      => $home,
+            'version'      => GPU24_VERSION,
             'siteUrl'      => home_url('/'),
             'company'      => $settings['company'],
             'supportEmail' => $settings['support_email'],
