@@ -534,6 +534,38 @@
     { id: 'xtts', tag: 'Voice', title: 'XTTS voice cloning', line: 'Clone a voice from a short sample and speak in many languages.', pts: ['Voice cloning', 'Many languages', 'Narration and podcasts'], icon: 'mic', bg: 'linear-gradient(135deg,#0c1a3b 0%,#1d4ed8 55%,#38bdf8 100%)' },
     { id: 'wan-video', tag: 'Video', title: 'Wan 2.2 video generator', line: 'Create cinematic clips from text or from a single image.', pts: ['Text to video', 'Image to video', 'Cinematic quality'], icon: 'video', bg: 'linear-gradient(135deg,#3b0764 0%,#be185d 55%,#fb7185 100%)' },
   ];
+  /* Illustrations of what each model produces, drawn in SVG */
+  var AD_ART = {
+    'comfyui-flux': '<svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><defs>' +
+      '<linearGradient id="fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".45" stop-color="#fb7185"/><stop offset="1" stop-color="#4c1d95"/></linearGradient>' +
+      '<linearGradient id="fb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#67e8f9"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient>' +
+      '<linearGradient id="fc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef3c7"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>' +
+      '<g transform="rotate(-6 200 150)"><rect x="60" y="40" width="210" height="230" rx="16" fill="url(#fa)"/><circle cx="200" cy="120" r="34" fill="#fff7ed" opacity=".95"/>' +
+      '<path d="M60 220l60-70 50 50 40-36 60 60v30a16 16 0 0 1-16 16H76a16 16 0 0 1-16-16z" fill="#1e1b4b" opacity=".85"/><path d="M60 246l70-50 60 40 80-30v48a16 16 0 0 1-16 16H76a16 16 0 0 1-16-16z" fill="#0f0a2e"/></g>' +
+      '<g transform="rotate(7 400 110)"><rect x="300" y="24" width="170" height="150" rx="14" fill="url(#fb)"/><circle cx="385" cy="84" r="30" fill="#f8fafc" opacity=".9"/><path d="M335 174c4-40 30-56 50-56s46 16 50 56z" fill="#0b1e4a"/></g>' +
+      '<g transform="rotate(-3 410 230)"><rect x="318" y="176" width="180" height="110" rx="14" fill="url(#fc)"/><text x="408" y="226" text-anchor="middle" font-size="30" font-weight="800" fill="#7c2d12" font-family="inherit">SALE</text><text x="408" y="254" text-anchor="middle" font-size="13" font-weight="700" fill="#9a3412" font-family="inherit">POSTER · TEXT</text></g></svg>',
+    'gpt-oss-120b': '<svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><g font-family="inherit">' +
+      '<rect x="210" y="26" width="260" height="46" rx="16" fill="#fff" opacity=".95"/><text x="228" y="55" font-size="15" font-weight="600" fill="#064e3b">Summarise this contract for me</text>' +
+      '<rect x="80" y="88" width="330" height="96" rx="16" fill="#022c22" opacity=".82" stroke="#6ee7b7" stroke-opacity=".5"/>' +
+      '<rect x="100" y="108" width="250" height="9" rx="4.5" fill="#a7f3d0"/><rect x="100" y="128" width="290" height="9" rx="4.5" fill="#6ee7b7" opacity=".8"/><rect x="100" y="148" width="190" height="9" rx="4.5" fill="#6ee7b7" opacity=".6"/>' +
+      '<rect x="150" y="200" width="330" height="80" rx="14" fill="#0b1210" opacity=".9" stroke="#34d399" stroke-opacity=".45"/>' +
+      '<text x="168" y="228" font-size="13" fill="#6ee7b7" font-family="ui-monospace,monospace">POST /v1/chat/completions</text>' +
+      '<text x="168" y="250" font-size="13" fill="#d1fae5" font-family="ui-monospace,monospace">{ "model": "gpt-oss-120b" }</text><circle cx="455" cy="262" r="6" fill="#34d399"/></g></svg>',
+    'xtts': '<svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><g fill="#e0f2fe">' +
+      [38,70,118,160,96,190,140,220,170,110,200,150,84,176,128,210,150,92,60,130,180,100,56,36].map(function (h, i) { return '<rect x="' + (60 + i * 18) + '" y="' + (150 - h / 2) + '" width="9" height="' + h + '" rx="4.5" opacity="' + (0.45 + (i % 5) * 0.12) + '"/>'; }).join('') + '</g>' +
+      '<g font-family="inherit" font-size="14" font-weight="700"><rect x="300" y="24" width="96" height="34" rx="17" fill="#fff" opacity=".95"/><text x="348" y="46" text-anchor="middle" fill="#1e3a8a">English</text>' +
+      '<rect x="404" y="52" width="88" height="34" rx="17" fill="#0b1b3f" opacity=".8" stroke="#7dd3fc"/><text x="448" y="74" text-anchor="middle" fill="#e0f2fe">Yorùbá</text>' +
+      '<rect x="322" y="236" width="94" height="34" rx="17" fill="#0b1b3f" opacity=".8" stroke="#7dd3fc"/><text x="369" y="258" text-anchor="middle" fill="#e0f2fe">Français</text>' +
+      '<rect x="424" y="212" width="74" height="34" rx="17" fill="#fff" opacity=".95"/><text x="461" y="234" text-anchor="middle" fill="#1e3a8a">Hausa</text></g></svg>',
+    'wan-video': '<svg viewBox="0 0 520 300" preserveAspectRatio="xMidYMid slice"><defs>' +
+      '<linearGradient id="wa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fecdd3"/><stop offset=".5" stop-color="#f472b6"/><stop offset="1" stop-color="#581c87"/></linearGradient>' +
+      '<linearGradient id="wb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bae6fd"/><stop offset="1" stop-color="#312e81"/></linearGradient></defs>' +
+      '<g transform="rotate(-5 300 150)"><rect x="90" y="52" width="420" height="196" rx="14" fill="#12061f" opacity=".9"/>' +
+      [0,1,2,3,4,5,6,7,8,9].map(function (i) { return '<rect x="' + (104 + i * 41) + '" y="62" width="22" height="13" rx="3" fill="#fff" opacity=".7"/><rect x="' + (104 + i * 41) + '" y="225" width="22" height="13" rx="3" fill="#fff" opacity=".7"/>'; }).join('') +
+      '<rect x="104" y="86" width="190" height="128" rx="8" fill="url(#wa)"/><circle cx="240" cy="126" r="22" fill="#fff1f2"/><path d="M104 196l50-44 40 30 50-38 50 46v16a8 8 0 0 1-8 8H112a8 8 0 0 1-8-8z" fill="#2e1065"/>' +
+      '<rect x="306" y="86" width="190" height="128" rx="8" fill="url(#wb)"/><path d="M306 190c40-30 70-30 100-8s60 14 90-6v30a8 8 0 0 1-8 8H314a8 8 0 0 1-8-8z" fill="#1e1b4b"/>' +
+      '<circle cx="300" cy="150" r="30" fill="#fff" opacity=".95"/><path d="M291 135l24 15-24 15z" fill="#be185d"/></g></svg>',
+  };
   var adTimer = null;
   function adMeta(id) {
     var m = ((state.models && state.models.models) || []).find(function (x) { return x.id === id; });
@@ -560,7 +592,7 @@
         '<div class="g24-ad-txt"><span class="g24-ad-tag">' + esc(a.tag) + '</span><h2>' + esc(a.title) + '</h2><p>' + esc(a.line) + '</p>' +
         '<ul>' + a.pts.map(function (x) { return '<li>' + ico('check') + esc(x) + '</li>'; }).join('') + '</ul>' +
         '<div class="g24-ad-btns"><span class="g24-ad-cta">Deploy now ' + ico('chevron') + '</span>' + adMeta(a.id) + '</div></div>' +
-        '<div class="g24-ad-art" aria-hidden="true"><i></i><i></i>' + ico(a.icon) + '</div></a>';
+        '<div class="g24-ad-scene" aria-hidden="true">' + (AD_ART[a.id] || '') + '</div></a>';
     }).join('') + '</div><div class="g24-ads-dots" id="g24-ads-dots">' + list.map(function (a, i) {
       return '<button type="button" data-action="ad-go" data-i="' + i + '" aria-label="Banner ' + (i + 1) + '"' + (i === 0 ? ' class="on"' : '') + '></button>';
     }).join('') + '</div></section>';
@@ -699,9 +731,27 @@
     '</article>';
   }
 
+  var marketPage = 1;
+  function marketPer() { return window.matchMedia && window.matchMedia('(max-width: 640px)').matches ? 12 : 24; }
+  function marketPager(pages, total, per) {
+    if (pages <= 1) return '';
+    var nums = [];
+    for (var i = 1; i <= pages; i++) {
+      if (i === 1 || i === pages || Math.abs(i - marketPage) <= 1) nums.push(i);
+      else if (nums[nums.length - 1] !== 0) nums.push(0);
+    }
+    var from = (marketPage - 1) * per + 1, to = Math.min(total, marketPage * per);
+    return '<nav class="g24-pager" aria-label="Model pages"><button type="button" data-action="mk-page" data-p="' + (marketPage - 1) + '"' + (marketPage === 1 ? ' disabled' : '') + ' aria-label="Previous page">' + ico('chevron', 'flip') + '</button>' +
+      nums.map(function (n) { return n ? '<button type="button" data-action="mk-page" data-p="' + n + '"' + (n === marketPage ? ' class="on" aria-current="page"' : '') + '>' + n + '</button>' : '<span>…</span>'; }).join('') +
+      '<button type="button" data-action="mk-page" data-p="' + (marketPage + 1) + '"' + (marketPage === pages ? ' disabled' : '') + ' aria-label="Next page">' + ico('chevron') + '</button>' +
+      '<small>' + from + '–' + to + ' of ' + total + '</small></nav>';
+  }
   function marketGrid(models, cats) {
     if (!models.length) return emptyState('No models match', 'Try another search, or clear the filters to see every model.', '<button class="g24-btn ghost" type="button" data-action="mf-clear">Clear filters</button>');
-    return '<div class="g24-mgrid g24-models" id="g24-model-grid">' + models.map(function (m) { return modelCard(m, cats); }).join('') + '</div>';
+    var per = marketPer(), pages = Math.max(1, Math.ceil(models.length / per));
+    if (marketPage > pages) marketPage = pages;
+    var slice = models.slice((marketPage - 1) * per, marketPage * per);
+    return '<div class="g24-mgrid g24-models" id="g24-model-grid">' + slice.map(function (m) { return modelCard(m, cats); }).join('') + '</div>' + marketPager(pages, models.length, per);
   }
 
   function mfGroup(key, opts) {
@@ -778,8 +828,9 @@
     });
   }
 
-  function refreshMarket() {
+  function refreshMarket(keepPage) {
     if (!state.models) return;
+    if (keepPage !== true) marketPage = 1;
     var cats = state.models.categories || {};
     var list = document.getElementById('g24-model-list');
     var found = filterModels(state.models.models);
@@ -2215,6 +2266,12 @@
       if (box) box.outerHTML = topBalance();
     },
     'ad-go': function (el) { adGo(Number(el.dataset.i)); },
+    'mk-page': function (el) {
+      marketPage = Math.max(1, Number(el.dataset.p) || 1);
+      refreshMarket(true);
+      var top = document.getElementById('g24-model-list');
+      if (top) top.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
     'pod-stop': function (el) {
       var vol = Number(el.dataset.vol || 0), fee = Number(el.dataset.fee || 0);
