@@ -328,7 +328,16 @@
     { id: 'admin/deposits', label: 'Deposits', icon: 'inbox', badge: true },
     { id: 'admin/users', label: 'Users', icon: 'users' },
     { id: 'admin/models', label: 'Models', icon: 'store' },
-    { id: 'admin/settings', label: 'Settings', icon: 'gear' },
+    { id: 'more', label: 'More', icon: 'menu' },
+  ];
+  var MORE_USER = [
+    ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'GPU Catalog', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
+    ['history', 'History', 'clock'], ['analytics', 'Analytics', 'chart'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'],
+    ['support', 'Support', 'life'], ['settings', 'Settings', 'gear'],
+  ];
+  var MORE_ADMIN = [
+    ['admin/analytics', 'Analytics', 'chart'], ['admin/pods', 'All pods', 'server'], ['admin/transactions', 'Transactions', 'list'],
+    ['admin/pricing', 'Pricing', 'tag'], ['admin/settings', 'Settings', 'gear'],
   ];
 
   var TITLES = {
@@ -385,14 +394,108 @@
     btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
     btn.title = 'Switch to ' + next + ' mode';
   }
-  /* Phone status bar follows the page: it takes the colour of the top of the app. */
+  /* Phone status bar follows the page: it takes the colour of the top of the app.
+     The meta tag is replaced, not just edited, because some mobile browsers only notice a new tag. */
   function syncBarColor() {
-    var meta = document.getElementById('g24-theme-color');
-    if (!meta) return;
+    var theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
     var color = '';
     try { color = getComputedStyle(document.documentElement).getPropertyValue('--bar').trim(); } catch (e) {}
-    if (!color) color = document.documentElement.getAttribute('data-theme') === 'light' ? '#f5f6fa' : '#000000';
-    if (meta.getAttribute('content') !== color) meta.setAttribute('content', color);
+    if (!color) color = theme === 'light' ? '#f5f6fa' : '#000000';
+    var meta = document.getElementById('g24-theme-color');
+    if (!meta || meta.getAttribute('content') !== color) {
+      var fresh = document.createElement('meta');
+      fresh.name = 'theme-color'; fresh.id = 'g24-theme-color'; fresh.content = color;
+      if (meta) meta.parentNode.replaceChild(fresh, meta); else document.head.appendChild(fresh);
+    }
+    var cs = document.getElementById('g24-color-scheme');
+    if (cs && cs.getAttribute('content') !== theme) cs.setAttribute('content', theme);
+    document.documentElement.style.colorScheme = theme;
+    document.documentElement.style.backgroundColor = color;
+    if (document.body) document.body.style.backgroundColor = color;
+  }
+
+  /* The app is not zoomable: no pinch, no double-tap zoom. */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+  });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+  /* Assistant on phones: the chat fills exactly the visible screen, so the message box
+     sits on top of the keyboard and never scrolls away with the page. */
+  function syncViewport() {
+    var vv = window.visualViewport;
+    var h = vv ? vv.height : window.innerHeight;
+    document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+    if (document.documentElement.classList.contains('g24-lock')) {
+      if (window.scrollY || (vv && vv.offsetTop)) window.scrollTo(0, 0);
+      var sc = document.getElementById('g24-chat-scroll');
+      if (sc && document.activeElement && document.activeElement.id === 'g24-chat-input') sc.scrollTop = sc.scrollHeight;
+    }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+  }
+  window.addEventListener('resize', syncViewport);
+  window.addEventListener('orientationchange', syncViewport);
+
+  /* ---------- "More" bottom sheet (phones) ---------- */
+  function closeSheet(instant) {
+    var sh = document.getElementById('g24-sheet');
+    if (!sh) return;
+    if (instant) { sh.remove(); return; }
+    sh.classList.remove('open');
+    setTimeout(function () { if (sh.parentNode) sh.remove(); }, 260);
+  }
+  function openSheet() {
+    if (document.getElementById('g24-sheet')) return closeSheet();
+    var admin = state.mode === 'admin';
+    var items = admin ? MORE_ADMIN : MORE_USER;
+    var route = currentRoute();
+    var extra = '';
+    if (C.isAdmin) extra += '<button class="g24-sheet-row" type="button" data-action="toggle-mode">' + ico('shield') + '<span>' + (admin ? 'Switch to user panel' : 'Switch to admin panel') + '</span>' + ico('chevron') + '</button>';
+    if (!isStandalone() && canInstall()) extra += '<button class="g24-sheet-row" type="button" data-action="install-app">' + ico('download') + '<span>Install the GPU24 app</span>' + ico('chevron') + '</button>';
+    if (C.logoutUrl) extra += '<a class="g24-sheet-row danger" href="' + esc(C.logoutUrl) + '">' + ico('logout') + '<span>Sign out</span></a>';
+    var sh = document.createElement('div');
+    sh.id = 'g24-sheet'; sh.className = 'g24-sheet';
+    sh.innerHTML = '<div class="g24-sheet-back" data-action="close-sheet"></div>' +
+      '<div class="g24-sheet-panel" role="dialog" aria-modal="true" aria-label="More pages">' +
+        '<div class="g24-sheet-grab" aria-hidden="true"><i></i></div>' +
+        '<div class="g24-sheet-head"><b>' + (admin ? 'Admin' : 'More') + '</b><button class="g24-sheet-x" type="button" data-action="close-sheet" aria-label="Close">✕</button></div>' +
+        '<div class="g24-sheet-grid">' + items.map(function (it, n) {
+          return '<a class="g24-sheet-item" style="--n:' + n + '" href="#/' + it[0] + '"' + (route === it[0] ? ' aria-current="page"' : '') + '><span class="tile">' + ico(it[2]) + '</span><span>' + esc(it[1]) + '</span></a>';
+        }).join('') + '</div>' +
+        (extra ? '<div class="g24-sheet-rows">' + extra + '</div>' : '') +
+        '<p class="g24-sheet-legal"><a href="' + esc(C.siteUrl + 'privacy/') + '" target="_blank" rel="noopener">Privacy Policy</a> · <a href="' + esc(C.siteUrl + 'terms/') + '" target="_blank" rel="noopener">Terms</a></p>' +
+      '</div>';
+    root.appendChild(sh);
+    var panel = sh.querySelector('.g24-sheet-panel');
+    void panel.offsetHeight;
+    sh.classList.add('open');
+
+    // Slide down to close.
+    var startY = 0, dy = 0, t0 = 0, dragging = false;
+    panel.addEventListener('touchstart', function (e) {
+      if (panel.scrollTop > 0) return;
+      dragging = true; startY = e.touches[0].clientY; dy = 0; t0 = Date.now();
+      panel.style.transition = 'none';
+    }, { passive: true });
+    panel.addEventListener('touchmove', function (e) {
+      if (!dragging) return;
+      dy = Math.max(0, e.touches[0].clientY - startY);
+      panel.style.transform = 'translateY(' + dy + 'px)';
+      sh.querySelector('.g24-sheet-back').style.opacity = String(Math.max(0, 1 - dy / 320));
+    }, { passive: true });
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      panel.style.transition = '';
+      var fast = dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5;
+      if (dy > 90 || fast) { panel.style.transform = 'translateY(100%)'; closeSheet(); }
+      else { panel.style.transform = ''; sh.querySelector('.g24-sheet-back').style.opacity = ''; }
+    }
+    panel.addEventListener('touchend', end);
+    panel.addEventListener('touchcancel', end);
   }
 
   /* ---------- Install as an app ---------- */
@@ -454,11 +557,18 @@
     }).join('');
 
     var tabs = state.mode === 'admin' ? ADMIN_TABS : (C.loggedIn ? USER_TABS : [{ id: 'market', label: 'Market', icon: 'store' }, { id: 'catalog', label: 'GPUs', icon: 'cpu' }]);
+    var inTabs = tabs.some(function (t) { return t.id !== 'more' && (route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0) || (t.id === 'market' && route.indexOf('market/') === 0)); });
     document.getElementById('g24-tabbar').innerHTML = tabs.map(function (t) {
-      var active = route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0);
       var badge = t.badge && state.pending ? '<span class="g24-badge">' + state.pending + '</span>' : '';
-      return '<a class="g24-tab" href="#/' + t.id + '"' + (active ? ' aria-current="page"' : '') + '><span class="pill-ico">' + ico(t.icon) + badge + '</span><span>' + esc(t.label) + '</span></a>';
+      var inner = '<span class="pill-ico">' + ico(t.icon) + badge + '</span><span class="lbl">' + esc(t.label) + '</span>';
+      if (t.id === 'more') {
+        return '<button class="g24-tab" type="button" data-action="open-more" aria-haspopup="dialog"' + (!inTabs ? ' aria-current="page"' : '') + '>' + inner + '</button>';
+      }
+      var active = route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0) || (t.id === 'market' && route.indexOf('market/') === 0);
+      return '<a class="g24-tab" href="#/' + t.id + '"' + (active ? ' aria-current="page"' : '') + '>' + inner + '</a>';
     }).join('');
+    closeSheet(true);
+    syncBarColor();
 
     var title = TITLES[route] || (route.indexOf('pods/') === 0 ? ['Pod details', 'Connection, status and billing'] : ['Console', '']);
     document.getElementById('g24-title').textContent = title[0];
@@ -1739,6 +1849,8 @@
 
     return '<div class="g24-enter">' +
       '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Model Market</a>' +
+      '<figure class="g24-model-banner"><img src="' + esc(C.assetsUrl + 'img/models/' + m.id + '.jpg?v=3') + '" alt="Example of what you can create with ' + esc(m.name) + '" width="1280" height="534" decoding="async" onerror="this.parentNode.remove()">' +
+        '<figcaption><b>What you can create with ' + esc(m.name) + '</b><span>AI-generated example</span></figcaption></figure>' +
       '<section class="g24-model-hero"><div class="g24-model-hero-ico">' + ico(CAT_ICON[m.category] || 'code') + '</div>' +
         '<div class="grow"><div class="g24-model-badges"><span class="g24-free">Free to install</span>' + openBadge(m) + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div>' +
         '<h2>' + esc(m.name) + '</h2><p>' + esc(m.summary) + '</p>' +
@@ -1972,10 +2084,10 @@
   function saveChat() { try { sessionStorage.setItem('g24_chat', JSON.stringify(chat.msgs.slice(-40))); } catch (e) {} }
 
   var SUGGESTIONS = [
-    'I want to clone my voice for a podcast',
-    'Set up a live face swap for my stream',
-    'I need to transcribe interview recordings',
     'Give me an image generator I can use today',
+    'I want to clone my voice for a podcast',
+    'Test my server and tell me if it is ready',
+    'How much is in my wallet and what am I paying for?',
   ];
 
   async function viewAssistant() {
@@ -2001,8 +2113,8 @@
   }
 
   function welcomeHtml() {
-    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + ico('spark') + '</div><h2>What do you want to build?</h2>' +
-      '<p class="g24-muted">Type or speak. I will suggest the right free model and GPU, and set it up once you confirm.</p>' +
+    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + ico('spark') + '</div><h2>How can I help?</h2>' +
+      '<p class="g24-muted">Type or speak. I can set up a server for you, test it, pause it, check your wallet and answer anything about GPU24.</p>' +
       '<div class="g24-suggest">' + SUGGESTIONS.map(function (s) {
         return '<button type="button" class="g24-suggest-btn" data-action="suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>';
       }).join('') + '</div></div>';
@@ -2012,15 +2124,70 @@
     return '<div class="g24-bubble bot typing"><span class="avatar">' + ico('spark') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
   }
 
-  function bubbleHtml(m, i) {
-    var who = m.role === 'user' ? 'me' : 'bot';
-    var body = '<p>' + esc(m.content).replace(/\n/g, '<br>') + '</p>';
-    var card = m.action ? actionCard(m.action, i) : '';
-    if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
-    return '<div class="g24-bubble bot"><span class="avatar">' + ico('spark') + '</span><div class="g24-bubble-body">' + body + card + '</div></div>';
+  function chatText(t) {
+    return esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
   }
 
-  function actionCard(a, i) {
+  function msgActions(m) {
+    if (m.actions && m.actions.length) return m.actions;
+    return m.action ? [Object.assign({ kind: 'deploy' }, m.action)] : [];
+  }
+
+  function bubbleHtml(m, i) {
+    var who = m.role === 'user' ? 'me' : 'bot';
+    var body = '<p>' + chatText(m.content) + '</p>';
+    if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
+    var cards = msgActions(m).map(function (a, j) { return actionCard(a, i, j); }).join('');
+    return '<div class="g24-bubble bot"><span class="avatar">' + ico('spark') + '</span><div class="g24-bubble-body">' + body + cards + '</div></div>';
+  }
+
+  var SETTING_LABEL = {
+    company: 'Company name', support_email: 'Support email', whatsapp: 'WhatsApp', telegram: 'Telegram', markup_percent: 'Markup (%)',
+    usd_ngn_rate: 'Dollar to naira rate', deposit_min_naira: 'Minimum deposit (₦)', bank_accounts: 'Bank accounts',
+    container_disk_max: 'Max container disk (GB)', volume_max: 'Max saved storage (GB)',
+    volume_run_usd_gb_month: 'Storage price, running ($/GB/month)', volume_usd_gb_month: 'Storage price, paused ($/GB/month)',
+  };
+
+  function simpleCard(i, j, a, icon, title, sub, rows, btnLabel, hint, danger) {
+    var foot = a.done
+      ? '<div class="g24-action-done">' + ico('check') + '<span>' + esc(a.done) + '</span></div>'
+      : '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl' + (danger ? ' danger' : '') + '" type="button" data-action="assistant-do" data-index="' + i + '" data-j="' + j + '">' + btnLabel + '</button>' +
+        '<span class="g24-hint">' + esc(hint || 'Nothing changes until you confirm.') + '</span></div>';
+    return '<div class="g24-action-card" data-index="' + i + '" data-j="' + j + '">' +
+      '<div class="g24-action-head">' + ico(icon) + '<div><b>' + esc(title) + '</b>' + (sub ? '<div class="g24-muted">' + esc(sub) + '</div>' : '') + '</div></div>' +
+      (rows && rows.length ? '<div class="g24-charges compact">' + rows.map(function (r) { return '<div><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>' : '') +
+      foot + '</div>';
+  }
+
+  function actionCard(a, i, j) {
+    j = j || 0;
+    if (a.kind === 'open_page') {
+      return '<a class="g24-btn ghost g24-action-link" href="#/' + esc(a.route) + '">' + esc(a.label || 'Open') + ico('chevron') + '</a>';
+    }
+    if (a.kind === 'resume_pod') {
+      return simpleCard(i, j, a, 'play', 'Resume ' + a.name, a.gpu_name, [['GPU rental', hourly(a.rate_kobo)]], ico('play') + 'Confirm &amp; resume', 'GPU billing starts again when you confirm.');
+    }
+    if (a.kind === 'delete_pod') {
+      return simpleCard(i, j, a, 'trash', 'Delete ' + a.name, a.gpu_name, a.volume_gb ? [['Saved storage removed', a.volume_gb + ' GB']] : [], ico('trash') + 'Confirm &amp; delete', 'This cannot be undone.', true);
+    }
+    if (a.kind === 'deploy_blank') {
+      return simpleCard(i, j, a, 'server', a.name || 'GPU server', a.gpu_name + ' × ' + a.gpu_count + ' · ' + (a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + ' cloud',
+        [['Image', String(a.image).split('/').pop()], ['GPU rental', hourly(a.rate_kobo)]], ico('rocket') + 'Confirm &amp; launch', 'Nothing is launched until you confirm.');
+    }
+    if (a.kind === 'settings') {
+      var rows = Object.keys(a.changes || {}).map(function (k) {
+        var before = (a.before || {})[k];
+        return [SETTING_LABEL[k] || k, (before !== undefined && before !== '' ? String(before).slice(0, 40) + ' → ' : '') + String(a.changes[k]).slice(0, 60)];
+      });
+      return simpleCard(i, j, a, 'gear', 'Change site settings', 'Applies to the whole site', rows, ico('check') + 'Confirm &amp; save');
+    }
+    if (a.kind === 'deposit') {
+      return simpleCard(i, j, a, 'wallet', (a.decision === 'reject' ? 'Reject' : 'Approve') + ' deposit #' + a.id, a.user, [['Amount', naira(a.amount_kobo)]],
+        ico('check') + (a.decision === 'reject' ? 'Confirm &amp; reject' : 'Confirm &amp; approve'), a.decision === 'reject' ? 'The customer is not credited.' : 'The customer\'s wallet is credited when you confirm.', a.decision === 'reject');
+    }
+    if (a.kind === 'credit') {
+      return simpleCard(i, j, a, 'wallet', (a.amount_naira < 0 ? 'Take from' : 'Add to') + ' wallet', a.user, [['Amount', '₦' + Math.abs(a.amount_naira).toLocaleString()], ['Note', a.note || '—']], ico('check') + 'Confirm');
+    }
     var m = modelById(a.model_id);
     if (!m) return '';
     var gpus = state.gpus || [];
@@ -2028,11 +2195,11 @@
     if (!gpu) return '';
     var unit = a.cloud_type === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo;
     var rate = (unit || gpu.secure_kobo || 0) * a.gpu_count;
-    return '<div class="g24-action-card" data-index="' + i + '">' +
-      '<div class="g24-action-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(gpu.name) + ' × ' + a.gpu_count + ' · ' + esc(a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + '</div></div></div>' +
+    return '<div class="g24-action-card" data-index="' + i + '" data-j="' + j + '">' +
+      '<div class="g24-action-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(gpu.name) + ' × ' + a.gpu_count + ' · ' + esc(a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + ' cloud</div></div></div>' +
       '<div class="g24-charges compact"><div><span>Installation</span><b class="ok-text">Free</b></div><div><span>GPU rental</span><b>' + hourly(rate) + '</b></div></div>' +
-      (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ac-consent-' + i + '"> <span>I have consent from everyone involved and accept the acceptable-use policy.</span></label>' : '') +
-      '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl" type="button" data-action="assistant-confirm" data-index="' + i + '"' + (m.image ? '' : ' disabled') + '>' + ico('rocket') + (m.image ? 'Confirm &amp; install' : 'Setup needed') + '</button>' +
+      (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ac-consent-' + i + '-' + j + '"> <span>I have consent from everyone involved and accept the acceptable-use policy.</span></label>' : '') +
+      '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl" type="button" data-action="assistant-do" data-index="' + i + '" data-j="' + j + '"' + (m.image ? '' : ' disabled') + '>' + ico('rocket') + (m.image ? 'Confirm &amp; install' : 'Setting up soon') + '</button>' +
       '<span class="g24-hint">Nothing is launched until you confirm.</span></div></div>';
   }
 
@@ -2065,7 +2232,7 @@
     paintChat(true);
     api('assistant', { method: 'POST', body: { messages: chat.msgs.map(function (m) { return { role: m.role, content: m.content }; }) } })
       .then(function (res) {
-        chat.msgs.push({ role: 'assistant', content: res.reply || 'Here is what I suggest.', action: res.action || null });
+        chat.msgs.push({ role: 'assistant', content: res.reply || 'Here is what I suggest.', action: res.action || null, actions: res.actions || null });
       })
       .catch(function (e) {
         chat.msgs.push({ role: 'assistant', content: e.message || 'Something went wrong. Please try again.' });
@@ -2077,33 +2244,70 @@
       });
   }
 
-  function confirmAssistantAction(i) {
+  function confirmAssistantAction(i, j) {
     var msg = chat.msgs[i];
-    var a = msg && msg.action;
-    var m = a && modelById(a.model_id);
+    var a = msg && msgActions(msg)[j || 0];
+    if (!a || a.done) return;
+    var box = document.querySelector('.g24-action-card[data-index="' + i + '"][data-j="' + (j || 0) + '"]');
+    var btn = box && box.querySelector('button');
+    var label = btn ? btn.innerHTML : '';
+    function busy(t) { if (btn) { btn.disabled = true; btn.innerHTML = t; } }
+    function fail(e) { toast(e.message, 'err'); if (btn) { btn.disabled = false; btn.innerHTML = label; } }
+    function done(text) {
+      a.done = text;
+      if (!msg.actions) msg.actions = [a];
+      state.me = null;
+      saveChat();
+      paintChat(false);
+    }
+
+    if (a.kind === 'resume_pod') {
+      busy('Resuming…');
+      return api('pods/' + a.pod_id + '/resume', { method: 'POST' }).then(function () { done('Resumed. It will be ready in a few minutes.'); toast(a.name + ' is resuming'); }).catch(fail);
+    }
+    if (a.kind === 'delete_pod') {
+      busy('Deleting…');
+      return api('pods/' + a.pod_id, { method: 'DELETE' }).then(function () { done('Deleted. All charges for it have stopped.'); toast(a.name + ' deleted'); }).catch(fail);
+    }
+    if (a.kind === 'settings') {
+      busy('Saving…');
+      return api('admin/settings', { method: 'POST', body: a.changes }).then(function () { state.gpus = null; done('Saved.'); toast('Settings saved'); }).catch(fail);
+    }
+    if (a.kind === 'deposit') {
+      busy('Working…');
+      return api('admin/deposits/' + a.id + '/' + a.decision, { method: 'POST' }).then(function () { done(a.decision === 'reject' ? 'Deposit rejected.' : 'Deposit approved and wallet credited.'); }).catch(fail);
+    }
+    if (a.kind === 'credit') {
+      busy('Working…');
+      return api('admin/users/' + a.user_id + '/credit', { method: 'POST', body: { amount_naira: a.amount_naira, note: a.note } }).then(function () { done('Wallet updated.'); }).catch(fail);
+    }
+    if (a.kind === 'deploy_blank') {
+      busy('Launching…');
+      return api('pods', { method: 'POST', body: { gpu_id: a.gpu_id, gpu_count: a.gpu_count, cloud_type: a.cloud_type, image: a.image, name: a.name } }).then(function (pod) {
+        a.done = 'Launched.'; if (!msg.actions) msg.actions = [a];
+        state.me = null; saveChat(); go('pods/' + pod.id);
+      }).catch(fail);
+    }
+
+    var m = modelById(a.model_id);
     if (!m) return;
-    var box = document.querySelector('.g24-action-card[data-index="' + i + '"]');
-    var consent = document.getElementById('ac-consent-' + i);
+    var consent = document.getElementById('ac-consent-' + i + '-' + (j || 0));
     if (m.consent_required && !(consent && consent.checked)) {
       return toast('Please confirm the consent and acceptable-use terms first.', 'err');
     }
     var gpus = state.gpus || [];
     var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
     if (!gpu) return toast('No GPU fits this model right now.', 'err');
-    var btn = box && box.querySelector('button');
-    if (btn) { btn.disabled = true; btn.innerHTML = 'Installing…'; }
+    busy('Installing…');
     api('pods', { method: 'POST', body: {
       gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
       model_id: m.id, image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
     } }).then(function (pod) {
       state.me = null;
-      chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. I will keep you posted in the pod view.' });
+      chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. Ask me to test it in a few minutes and I will check that it is ready.' });
       saveChat();
       go('pods/' + pod.id);
-    }).catch(function (e) {
-      toast(e.message, 'err');
-      if (btn) { btn.disabled = false; btn.innerHTML = ico('rocket') + 'Confirm &amp; install'; }
-    });
+    }).catch(fail);
   }
 
   /* Voice input (Web Speech API where the browser supports it) */
@@ -2214,6 +2418,8 @@
     if (route.indexOf('pods/') === 0) loadUsage();
     view.classList.toggle('g24-edge', route === 'assistant');
     root.classList.toggle('g24-assist', route === 'assistant');
+    document.documentElement.classList.toggle('g24-lock', route === 'assistant');
+    syncViewport();
     if (route.indexOf('market/') === 0) {
       var ids = ['ml-gpu', 'ml-count', 'ml-cloud'];
       ids.forEach(function (x) { var el = document.getElementById(x); if (el) { el.addEventListener('change', updateModelCharges); el.addEventListener('input', updateModelCharges); } });
@@ -2277,6 +2483,8 @@
 
   var actions = {
     'toggle-theme': function () { toggleTheme(); },
+    'open-more': function () { openSheet(); },
+    'close-sheet': function () { closeSheet(); },
     'toggle-mode': function () { toggleMode(); },
     'close-modal': function () { closeModal(); },
     'tg-proof': function (el) {
@@ -2286,7 +2494,7 @@
     },
     'nav-back': function () { go(state.prevRoute || defaultRoute(state.mode)); },
     'nav-home': function () { go(defaultRoute(state.mode)); },
-    'install-app': function () { var m = document.querySelector('.g24-user-menu'); if (m) m.remove(); installApp(); },
+    'install-app': function () { var m = document.querySelector('.g24-user-menu'); if (m) m.remove(); closeSheet(); installApp(); },
     'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
     'user-menu': function (el) {
       var existing = document.querySelector('.g24-user-menu');
@@ -2309,7 +2517,8 @@
     'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' }; render(); },
     'deploy-model': function (el) { go('market/' + el.dataset.id); },
     'model-launch': function (el) { launchModel(el.dataset.id); },
-    'assistant-confirm': function (el) { confirmAssistantAction(Number(el.dataset.index)); },
+    'assistant-confirm': function (el) { confirmAssistantAction(Number(el.dataset.index), 0); },
+    'assistant-do': function (el) { confirmAssistantAction(Number(el.dataset.index), Number(el.dataset.j || 0)); },
     'mic': function () { toggleMic(); },
     'suggest': function (el) { sendChat(el.dataset.text); },
     'range': function (el) {

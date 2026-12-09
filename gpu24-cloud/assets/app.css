@@ -1063,3 +1063,123 @@ html[data-theme="light"] .g24-mark { --logo-a: #35249b; --logo-b: #ffffff; }
   .g24-ad-photo { min-height: 300px; background-position: 72% center; }
   .g24-ad-photo::after { background: linear-gradient(0deg, rgba(5,5,10,.95) 0%, rgba(5,5,10,.78) 55%, rgba(5,5,10,.22) 100%) !important; }
 }
+
+/* Assistant agent cards */
+.g24-action-card + .g24-action-card, .g24-action-card + .g24-action-link, .g24-action-link + .g24-action-card { margin-top: 10px; }
+.g24-bubble-body > p + .g24-action-card, .g24-bubble-body > p + .g24-action-link { margin-top: 10px; }
+.g24-action-link { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; }
+.g24-action-link .ico { width: 16px; height: 16px; }
+.g24-action-done { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ok, #22c55e); font-size: 14px; }
+.g24-action-done .ico { width: 18px; height: 18px; }
+.g24-action-card .g24-btn.danger { background: #e5484d; border-color: #e5484d; color: #fff; }
+.g24-action-card .g24-charges b { text-align: right; overflow-wrap: anywhere; }
+.g24-bubble-body code { background: color-mix(in srgb, var(--text) 10%, transparent); padding: 1px 5px; border-radius: 5px; font-size: .92em; }
+
+/* =====================================================================
+   v2.3 — Compact mobile menu with animated icons, and the "More" sheet
+   ===================================================================== */
+html[data-theme="dark"] { background: #000; color-scheme: dark; }
+@media (max-width: 960px) {
+  :root { --tab-h: 58px; }
+  /* Solid top bar on phones so the status bar and the page are exactly one colour. */
+  .g24-top { background: var(--bar); backdrop-filter: none; -webkit-backdrop-filter: none; padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+  .g24-tabbar {
+    left: 50%; right: auto; transform: translateX(-50%); width: min(calc(100% - 28px), 400px);
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)); height: 54px; padding: 5px; gap: 2px;
+    border-radius: 20px; border: 1px solid #26262d; background: rgba(16,16,19,.9);
+    box-shadow: 0 14px 34px -12px rgba(0,0,0,.85);
+  }
+  .g24-tab { position: relative; gap: 1px; padding: 0; border: 0; background: none; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: .01em; border-radius: 15px; cursor: pointer; color: var(--muted); -webkit-tap-highlight-color: transparent; margin: 0; }
+  .g24-tab .pill-ico { position: relative; width: 38px; height: 24px; border-radius: 999px; background: none !important; transform: none !important; }
+  .g24-tab .pill-ico .ico { width: 20px; height: 20px; transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  .g24-tab .lbl { line-height: 1.1; transition: opacity .2s, transform .25s; opacity: .85; }
+  .g24-tab::before { content: ""; position: absolute; inset: 0; border-radius: 15px; background: var(--accent-soft); opacity: 0; transform: scale(.7); transition: opacity .25s, transform .3s cubic-bezier(.2,.8,.2,1); }
+  .g24-tab > * { position: relative; }
+  .g24-tab:active .pill-ico .ico { transform: scale(.82); }
+  .g24-tab[aria-current="page"] { color: var(--accent); }
+  .g24-tab[aria-current="page"]::before { opacity: 1; transform: none; }
+  .g24-tab[aria-current="page"] .lbl { opacity: 1; }
+  .g24-tab[aria-current="page"] .pill-ico .ico { animation: g24-tab-pop .55s cubic-bezier(.2,.8,.2,1) both; }
+  .g24-tab[aria-current="page"] .pill-ico .ico > * { stroke-dasharray: 80; animation: g24-tab-draw .7s ease-out both; }
+  .g24-tab .g24-badge { position: absolute; top: -4px; right: -2px; }
+  .g24-view { padding-bottom: calc(var(--tab-h) + 34px); }
+  html[data-theme="light"] .g24-tabbar { background: rgba(255,255,255,.94); border-color: var(--border); box-shadow: 0 12px 30px -14px rgba(18,19,26,.35); }
+}
+@keyframes g24-tab-pop { 0% { transform: scale(.6) rotate(-12deg); } 55% { transform: scale(1.18) rotate(4deg); } 100% { transform: none; } }
+@keyframes g24-tab-draw { from { stroke-dashoffset: 80; } to { stroke-dashoffset: 0; } }
+
+.g24-sheet { position: fixed; inset: 0; z-index: 80; }
+.g24-sheet-back { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .25s; }
+.g24-sheet.open .g24-sheet-back { opacity: 1; }
+.g24-sheet-panel {
+  position: absolute; left: 0; right: 0; bottom: 0; max-height: 86dvh; overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 auto; max-width: 520px; padding: 0 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--surface); border: 1px solid var(--border); border-bottom: 0; border-radius: 24px 24px 0 0;
+  box-shadow: 0 -20px 50px -20px rgba(0,0,0,.6);
+  transform: translateY(100%); transition: transform .3s cubic-bezier(.2,.8,.2,1); touch-action: pan-y;
+}
+.g24-sheet.open .g24-sheet-panel { transform: none; }
+.g24-sheet-grab { display: grid; place-items: center; padding: 9px 0 3px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.g24-sheet-grab i { width: 38px; height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.g24-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 12px; }
+.g24-sheet-head b { font-size: 17px; letter-spacing: -.01em; }
+.g24-sheet-x { width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--surface-2); color: var(--muted); font-size: 13px; cursor: pointer; }
+.g24-sheet-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 6px; }
+.g24-sheet-item { display: flex; flex-direction: column; align-items: center; gap: 7px; text-decoration: none; color: var(--text); font-size: 11.5px; font-weight: 600; text-align: center; line-height: 1.2; -webkit-tap-highlight-color: transparent; opacity: 0; transform: translateY(10px) scale(.94); }
+.g24-sheet.open .g24-sheet-item { animation: g24-sheet-in .38s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(60ms + var(--n) * 24ms); }
+@keyframes g24-sheet-in { to { opacity: 1; transform: none; } }
+.g24-sheet-item .tile { width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); transition: transform .15s, background .2s; }
+.g24-sheet-item .tile .ico { width: 22px; height: 22px; }
+.g24-sheet-item:active .tile { transform: scale(.9); }
+.g24-sheet-item[aria-current="page"] .tile { background: var(--accent); border-color: var(--accent); color: #fff; }
+.g24-sheet-rows { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; }
+.g24-sheet-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px; background: none; border: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; text-align: left; cursor: pointer; width: 100%; }
+.g24-sheet-row span { flex: 1; }
+.g24-sheet-row .ico { width: 19px; height: 19px; color: var(--muted); flex: none; }
+.g24-sheet-row.danger, .g24-sheet-row.danger .ico { color: #e5484d; }
+@media (min-width: 961px) { .g24-sheet { display: none; } }
+@media (prefers-reduced-motion: reduce) { .g24-tab .ico, .g24-tab .ico > *, .g24-sheet-item { animation: none !important; opacity: 1; transform: none; } }
+
+/* Model page banner */
+.g24-model-banner { position: relative; margin: 0 0 16px; border-radius: 20px; overflow: hidden; border: 1px solid var(--border); background: #0b0b0d; aspect-ratio: 12 / 5; max-height: 420px; width: 100%; }
+.g24-model-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g24-model-banner figcaption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; padding: 46px 18px 14px; color: #fff; background: linear-gradient(to top, rgba(0,0,0,.72), transparent); }
+.g24-model-banner figcaption b { font-size: 15px; font-weight: 700; letter-spacing: -.01em; text-shadow: 0 1px 8px rgba(0,0,0,.5); }
+.g24-model-banner figcaption span { flex: none; font-size: 10.5px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+@media (max-width: 640px) { .g24-model-banner { aspect-ratio: 16 / 9; border-radius: 16px; margin-bottom: 12px; } .g24-model-banner figcaption { padding: 36px 12px 10px; } .g24-model-banner figcaption b { font-size: 13px; } }
+
+/* No zoom anywhere in the app */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (max-width: 960px) {
+  /* 16px text in fields stops iPhones zooming in when a field is focused */
+  .g24 input, .g24 textarea, .g24 select, .g24-modal input, .g24-modal textarea, .g24-modal select { font-size: 16px !important; }
+
+  /* Assistant: locked to the visible screen */
+  html.g24-lock, html.g24-lock body { overflow: hidden; height: 100%; overscroll-behavior: none; }
+  html.g24-lock .g24 { position: fixed; top: 0; left: 0; right: 0; height: var(--vvh, 100dvh); overflow: hidden; display: flex; flex-direction: column; }
+  html.g24-lock .g24-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  html.g24-lock .g24-top { position: relative; flex: none; }
+  html.g24-lock .g24-view { flex: 1; min-height: 0; padding: 0 !important; overflow: hidden; }
+  html.g24-lock .g24-view > .g24-edge-pad { height: 100%; }
+  html.g24-lock .g24.g24-assist .g24-chat { height: 100%; }
+  html.g24-lock .g24-chat-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  html.g24-lock .g24-composer { flex: none; }
+}
+
+.g24-sheet-legal { text-align: center; font-size: 12px; color: var(--muted); margin: 12px 0 0; }
+.g24-sheet-legal a { color: inherit; }
+
+/* v2.3.1 — phones: header fixed to the top of the screen, slightly larger menu */
+@media (max-width: 960px) {
+  :root { --tab-h: 64px; --top-fix: calc(var(--top-h) + env(safe-area-inset-top, 0px)); }
+  .g24-top { position: fixed; top: 0; left: 0; right: 0; height: var(--top-fix); min-height: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: 0; z-index: 46; transform: translateZ(0); }
+  .g24-main { padding-top: var(--top-fix); }
+  html.g24-lock .g24-top { position: relative; top: auto; }
+  html.g24-lock .g24-main { padding-top: 0; }
+  .g24-chat { height: calc(100dvh - var(--top-fix) - var(--tab-h)); }
+  .g24-tabbar { height: 60px; padding: 6px; border-radius: 22px; width: min(calc(100% - 24px), 420px); }
+  .g24-tab { font-size: 10.5px; gap: 2px; border-radius: 16px; }
+  .g24-tab::before { border-radius: 16px; }
+  .g24-tab .pill-ico { width: 40px; height: 25px; }
+  .g24-tab .pill-ico .ico { width: 22px; height: 22px; }
+}

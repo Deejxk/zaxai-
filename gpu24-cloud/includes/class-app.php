@@ -17,7 +17,6 @@ class GPU24_App
             $vars[] = 'gpu24_app';
             return $vars;
         });
-        add_action('template_redirect', [__CLASS__, 'redirect_home'], 5);
         add_action('template_redirect', [__CLASS__, 'render']);
     }
 
@@ -110,6 +109,12 @@ JS;
             self::pwa($pwa);
         }
 
+        // The console is for signed-in customers only; visitors go to the sign-in page.
+        if (!is_user_logged_in()) {
+            wp_safe_redirect(add_query_arg('redirect_to', rawurlencode(home_url($app === 'admin' ? '/gpu24/admin/' : '/gpu24/')), home_url('/login/')), 302);
+            exit;
+        }
+
         $settings = GPU24_Cloud::settings();
         $user     = wp_get_current_user();
         $logged   = is_user_logged_in();
@@ -129,9 +134,10 @@ JS;
             'user'         => $logged ? ['id' => $user->ID, 'name' => $user->display_name, 'email' => $user->user_email] : null,
             'loginUrl'     => wp_login_url($start === 'admin' ? $admin_url : $home),
             'registerUrl'  => wp_registration_url(),
-            'logoutUrl'    => $logged ? wp_logout_url($home) : null,
+            'logoutUrl'    => $logged ? wp_logout_url(home_url('/')) : null,
             'resetUrl'     => wp_lostpassword_url($home),
             'homeUrl'      => $home,
+            'siteUrl'      => home_url('/'),
             'company'      => $settings['company'],
             'supportEmail' => $settings['support_email'],
         ];

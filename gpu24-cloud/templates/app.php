@@ -7,9 +7,10 @@ if (!defined('ABSPATH')) {
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="<?php echo esc_attr(get_bloginfo('charset')); ?>">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" id="g24-color-scheme" content="dark">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" id="g24-theme-color" content="#000000">
 <link rel="manifest" href="<?php echo esc_url(home_url('/gpu24/?g24_pwa=manifest')); ?>">
 <link rel="icon" type="image/svg+xml" id="g24-favicon" href="<?php echo esc_url(GPU24_URL . 'assets/img/favicon-dark.svg?v=' . GPU24_VERSION); ?>" data-base="<?php echo esc_url(GPU24_URL . 'assets/img/favicon-'); ?>" data-v="<?php echo esc_attr(GPU24_VERSION); ?>">
@@ -29,6 +30,9 @@ if (!defined('ABSPATH')) {
   document.documentElement.setAttribute('data-theme', t);
   var m = document.getElementById('g24-theme-color');
   if (m) m.setAttribute('content', t === 'light' ? '#f5f6fa' : '#000000');
+  var cs = document.getElementById('g24-color-scheme');
+  if (cs) cs.setAttribute('content', t);
+  document.documentElement.style.backgroundColor = t === 'light' ? '#f5f6fa' : '#000000';
   var f = document.getElementById('g24-favicon');
   if (f) f.setAttribute('href', f.getAttribute('data-base') + t + '.svg?v=' + f.getAttribute('data-v'));
 })();

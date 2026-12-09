@@ -44,7 +44,7 @@ class GPU24_REST
         $a = [__CLASS__, 'admin_ok'];
 
         register_rest_route($ns, '/me', ['methods' => 'GET', 'callback' => [__CLASS__, 'me'], 'permission_callback' => $u]);
-        register_rest_route($ns, '/gpus', ['methods' => 'GET', 'callback' => [__CLASS__, 'gpus'], 'permission_callback' => '__return_true']);
+        register_rest_route($ns, '/gpus', ['methods' => 'GET', 'callback' => [__CLASS__, 'gpus'], 'permission_callback' => $u]);
 
         register_rest_route($ns, '/pods', [
             ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_index'], 'permission_callback' => $u],
@@ -78,7 +78,7 @@ class GPU24_REST
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/(?P<action>pause|resume)', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'scale'], 'permission_callback' => $u]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/run', ['methods' => 'POST', 'callback' => ['GPU24_Endpoints', 'run'], 'permission_callback' => $u]);
         register_rest_route($ns, '/endpoints/(?P<id>[A-Za-z0-9_-]+)/jobs/(?P<job>[A-Za-z0-9_-]+)', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'job'], 'permission_callback' => $u]);
-        register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => '__return_true']);
+        register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [
             ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_models_get'], 'permission_callback' => $a],
