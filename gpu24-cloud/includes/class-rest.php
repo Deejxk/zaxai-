@@ -355,7 +355,7 @@ class GPU24_REST
             return $pod;
         }
         if (empty($pod['id'])) {
-            return self::error('gpu24_upstream', 'RunPod did not return a pod id.', 502);
+            return self::error('gpu24_upstream', 'The GPU service did not return a pod id. Please try again.', 502);
         }
 
         // RunPod reports the real hourly cost (GPU plus storage). Never charge less than that with markup.

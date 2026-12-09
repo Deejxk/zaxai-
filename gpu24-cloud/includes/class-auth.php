@@ -63,16 +63,33 @@ class GPU24_Auth
         return count($kept) !== count($keys);
     }
 
+    /** Record when a key was last used, at most once every five minutes. */
+    private static function touch($uid, $hash)
+    {
+        $keys = self::get_keys($uid);
+        foreach ($keys as $i => $key) {
+            if ($key['hash'] === $hash && time() - (int) $key['last_used'] > 300) {
+                $keys[$i]['last_used'] = time();
+                update_user_meta($uid, 'gpu24_api_keys', $keys);
+                break;
+            }
+        }
+    }
+
     public static function determine_user($user_id)
     {
         if ($user_id) {
             return $user_id;
         }
 
+        // "Authorization: Bearer <key>" is the standard; "X-API-Key: <key>" also works,
+        // for hosts and tools that drop the Authorization header.
         $header = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-        if (!preg_match('/^Bearer\s+(g24_live_[a-f0-9]{48})$/i', (string) $header, $m)) {
+        if (!preg_match('/^Bearer\s+(g24_live_[a-f0-9]{48})$/i', trim((string) $header), $m)
+            && !preg_match('/^(g24_live_[a-f0-9]{48})$/i', trim((string) ($_SERVER['HTTP_X_API_KEY'] ?? '')), $m)) {
             return $user_id;
         }
+        $m[1] = strtolower($m[1]);
 
         $hash  = hash('sha256', $m[1]);
         $index = get_option(self::INDEX_OPTION, []);
@@ -84,6 +101,7 @@ class GPU24_Auth
         if (!get_userdata($uid)) {
             return $user_id;
         }
+        self::touch($uid, $hash);
         return $uid;
     }
 }

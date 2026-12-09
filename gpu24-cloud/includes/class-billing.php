@@ -109,7 +109,7 @@ class GPU24_Billing
             $remote = $client->get_pod($row->pod_id);
 
             if (is_wp_error($remote)) {
-                if ($remote->get_error_code() === 'gpu24_runpod' && $remote->get_error_data()['status'] === 404) {
+                if ($remote->get_error_code() === 'gpu24_service' && $remote->get_error_data()['status'] === 404) {
                     $wpdb->update($table, ['status' => 'TERMINATED', 'last_billed_at' => null], ['id' => $row->id]);
                 }
                 continue; // transient error: try again on the next tick

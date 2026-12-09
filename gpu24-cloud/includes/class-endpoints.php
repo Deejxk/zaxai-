@@ -160,7 +160,7 @@ class GPU24_Endpoints
             return $res;
         }
         if (empty($res['id'])) {
-            return self::err('gpu24_upstream', 'RunPod did not return an endpoint id.', 502);
+            return self::err('gpu24_upstream', 'The GPU service did not return an endpoint id. Please try again.', 502);
         }
 
         $ids = self::owned($uid);

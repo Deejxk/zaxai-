@@ -799,7 +799,7 @@
     var gpuOptions = gpus.map(function (g) {
       return '<option value="' + esc(g.id) + '"' + (g.id === preset ? ' selected' : '') + '>' + esc(g.name) + ' · ' + g.memory_gb + ' GB</option>';
     }).join('');
-    var imageOptions = state.me.images.map(function (i) { return '<option value="' + esc(i) + '">' + esc(i) + '</option>'; }).join('');
+    var imageOptions = state.me.images.map(function (i) { return '<option value="' + esc(i) + '">' + esc(imageLabel(i)) + '</option>'; }).join('');
     return '<div class="g24-enter">' + pageHead('Deploy GPU', 'Choose hardware, a template and ports. Billing starts when the pod is running.') +
       '<form id="g24-deploy" class="g24-grid two" novalidate><div class="g24-card">' +
         '<div class="g24-field"><label for="d-gpu">GPU type</label><select class="g24-select" id="d-gpu" name="gpu_id">' + gpuOptions + '</select></div>' +
@@ -854,14 +854,14 @@
     var p = await api('pods/' + encodeURIComponent(id));
     var connect = (p.connect || []).map(function (c) {
       if (c.url) return '<div class="g24-row"><div class="grow"><strong>Port ' + c.port + ' · web</strong><div class="g24-muted">' + esc(c.url) + '</div></div><a class="g24-btn ghost sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open</a></div>';
-      return '<div class="g24-row"><div class="grow"><strong>Port ' + c.port + ' · TCP</strong><div class="g24-muted">Connection details are in the RunPod console</div></div></div>';
+      return '<div class="g24-row"><div class="grow"><strong>Port ' + c.port + ' · TCP</strong><div class="g24-muted">Contact support for connection details</div></div></div>';
     }).join('') || '<div class="g24-muted">No ports exposed.</div>';
     return '<div class="g24-enter">' + pageHead(p.name, p.gpu_count + '× ' + (p.gpu_name || p.gpu_id) + ' · ' + (p.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure'), '<div class="g24-actions">' + podButtons(p) + '</div>') +
       '<div class="g24-grid two"><div class="g24-card"><h3>Connect</h3>' + connect + '</div>' +
       '<div class="g24-card"><h3>Details</h3><div class="g24-list">' +
         '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
         '<div class="g24-row"><div class="grow g24-muted">Rate</div><b>' + hourly(p.rate_kobo) + '</b></div>' +
-        '<div class="g24-row"><div class="grow g24-muted">Image</div><span style="text-align:right;word-break:break-all" class="g24-muted">' + esc(p.image) + '</span></div>' +
+        '<div class="g24-row"><div class="grow g24-muted">Image</div><span style="text-align:right;word-break:break-all" class="g24-muted">' + esc(imageLabel(p.image)) + '</span></div>' +
         '<div class="g24-row"><div class="grow g24-muted">Public IP</div><b>' + esc(p.public_ip || '—') + '</b></div>' +
         '<div class="g24-row"><div class="grow g24-muted">Created</div><span>' + esc(dateStr(p.created_at)) + '</span></div>' +
       '</div></div></div></div>';
@@ -1011,7 +1011,7 @@
       var w = e.workers || {};
       var pool = e.gpu && e.gpu.pools ? e.gpu.pools.join(', ') : '';
       return '<div class="g24-row"><div class="grow"><strong>' + esc(e.name) + '</strong>' +
-        '<div class="g24-muted"><code>' + esc(e.image) + '</code></div>' +
+        '<div class="g24-muted"><code>' + esc(imageLabel(e.image)) + '</code></div>' +
         '<div class="g24-muted">Pool ' + esc(pool) + ' · up to ' + (w.max != null ? w.max : '?') + ' workers · idle timeout ' + (w.idleTimeout != null ? w.idleTimeout : '?') + 's</div></div>' +
         '<div class="g24-actions">' + (w.max === 0
           ? '<span class="g24-pill warn">Paused</span><button class="g24-btn sm" type="button" data-action="ep-scale" data-do="resume" data-id="' + esc(e.id) + '">' + ico('play') + 'Resume</button>'
@@ -1193,15 +1193,121 @@
 
   /* Customer: API keys, docs, support, settings, more */
 
+  // Image names as customers see them: the market model's name when there is one, never a provider prefix.
+  function imageLabel(image) {
+    var m = ((state.models && state.models.models) || []).find(function (x) { return x.image === image; });
+    if (m) return m.name;
+    return String(image || '').replace(/^(docker\.io\/)?runpod\//i, '');
+  }
+  function copyFallback(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* nothing more to try */ }
+    document.body.removeChild(ta);
+  }
+  function tsStr(ts) {
+    if (!ts) return 'Never';
+    return new Date(Number(ts) * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  function copyBtn(text, msg, label) {
+    return '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(text) + '" data-msg="' + esc(msg || 'Copied') + '" data-label="' + esc(label || 'Copy') + '">' + ico('copy') + ' ' + esc(label || 'Copy') + '</button>';
+  }
+
+  // The key just created in this visit. It is kept in memory only, so it is gone after a reload.
+  var freshKey = null;
+  var keyLang = 'curl';
+  var KEY_LANGS = [['curl', 'cURL'], ['python', 'Python'], ['node', 'JavaScript'], ['env', '.env file']];
+
+  function keySnippets(key) {
+    var base = C.restUrl.replace(/\/$/, '');
+    return {
+      curl: [
+        ['Check your wallet balance', 'curl ' + base + '/me \\\n  -H "Authorization: Bearer ' + key + '"'],
+        ['List GPUs and prices', 'curl ' + base + '/gpus \\\n  -H "Authorization: Bearer ' + key + '"'],
+        ['Deploy a GPU with a model', 'curl -X POST ' + base + '/pods \\\n  -H "Authorization: Bearer ' + key + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model_id": "comfyui", "gpu_id": "NVIDIA GeForce RTX 4090", "gpu_count": 1, "cloud_type": "SECURE"}\''],
+        ['Stop a GPU', 'curl -X POST ' + base + '/pods/POD_ID/stop \\\n  -H "Authorization: Bearer ' + key + '"'],
+      ],
+      python: [
+        ['Set up (pip install requests)', 'import requests\n\nAPI = "' + base + '"\nHEADERS = {"Authorization": "Bearer ' + key + '"}'],
+        ['Check your wallet balance', 'me = requests.get(f"{API}/me", headers=HEADERS).json()\nprint(me["balance_kobo"] / 100, "naira")'],
+        ['Deploy a GPU with a model', 'pod = requests.post(f"{API}/pods", headers=HEADERS, json={\n    "model_id": "comfyui",\n    "gpu_id": "NVIDIA GeForce RTX 4090",\n    "gpu_count": 1,\n    "cloud_type": "SECURE",\n}).json()\nprint(pod["id"], pod["status"])'],
+        ['Stop a GPU', 'requests.post(f"{API}/pods/{pod[\'id\']}/stop", headers=HEADERS)'],
+      ],
+      node: [
+        ['Set up (Node 18 or newer)', 'const API = "' + base + '";\nconst headers = {\n  Authorization: "Bearer ' + key + '",\n  "Content-Type": "application/json",\n};'],
+        ['Check your wallet balance', 'const me = await fetch(`${API}/me`, { headers }).then((r) => r.json());\nconsole.log(me.balance_kobo / 100, "naira");'],
+        ['Deploy a GPU with a model', 'const pod = await fetch(`${API}/pods`, {\n  method: "POST",\n  headers,\n  body: JSON.stringify({\n    model_id: "comfyui",\n    gpu_id: "NVIDIA GeForce RTX 4090",\n    gpu_count: 1,\n    cloud_type: "SECURE",\n  }),\n}).then((r) => r.json());\nconsole.log(pod.id, pod.status);'],
+        ['Stop a GPU', 'await fetch(`${API}/pods/${pod.id}/stop`, { method: "POST", headers });'],
+      ],
+      env: [
+        ['Add these two lines to your project\'s .env file', 'GPU24_API_URL=' + base + '\nGPU24_API_KEY=' + key],
+        ['Then read them in your code instead of pasting the key', '# Python\nimport os\nHEADERS = {"Authorization": "Bearer " + os.environ["GPU24_API_KEY"]}\n\n// JavaScript\nconst headers = { Authorization: "Bearer " + process.env.GPU24_API_KEY };'],
+      ],
+    };
+  }
+  function keyCodeHtml() {
+    var key = freshKey ? freshKey.key : 'YOUR_API_KEY';
+    return keySnippets(key)[keyLang].map(function (x) {
+      return '<div class="g24-snippet"><div class="g24-snippet-head"><span>' + esc(x[0]) + '</span>' + copyBtn(x[1], 'Code copied') + '</div><pre class="g24-pre"><code>' + esc(x[1]) + '</code></pre></div>';
+    }).join('');
+  }
+
   async function viewKeys() {
     var data = await api('keys');
     var keys = data.keys || [];
-    var list = keys.length ? '<div class="g24-list">' + keys.map(function (k) {
-      return '<div class="g24-row"><div class="grow"><strong>' + esc(k.label) + '</strong><div class="g24-muted"><code>' + esc(k.prefix) + '…</code> · last used ' + (k.last_used ? esc(dateStr(k.last_used)) : 'never') + '</div></div>' +
-        '<button class="g24-btn ghost sm" type="button" data-action="key-delete" data-id="' + esc(k.id) + '">' + ico('trash') + 'Revoke</button></div>';
-    }).join('') + '</div>' : emptyState('No API keys', 'Create a key to call the GPU24 API from your own code.');
-    return '<div class="g24-enter">' + pageHead('API Keys', 'Keys are shown once. Store them securely.', '<button class="g24-btn" type="button" data-action="key-create">' + ico('plus') + 'New key</button>') +
-      '<div class="g24-card">' + list + '</div></div>';
+    var base = C.restUrl.replace(/\/$/, '');
+    if (freshKey && !keys.some(function (k) { return k.id === freshKey.id; })) freshKey = null;
+
+    var fresh = freshKey ? '<section class="g24-card g24-newkey" id="g24-newkey">' +
+        '<div class="g24-newkey-head">' + ico('shieldcheck') + '<div><h3>Your new API key is ready</h3>' +
+        '<p>Copy it now and keep it somewhere safe. For your security it will not be shown again after you leave this page.</p></div></div>' +
+        '<div class="g24-keybox"><code id="g24-newkey-val">' + esc(freshKey.key) + '</code>' + copyBtn(freshKey.key, 'API key copied', 'Copy key') + '</div>' +
+        '<p class="g24-hint">The code examples below already include this key, so you can copy and paste them straight into your project.</p>' +
+      '</section>' : '';
+
+    var steps = '<div class="g24-key-steps">' + [
+      ['1', 'Create a key', 'Give it a name you will recognise, such as the project that will use it.'],
+      ['2', 'Copy it', 'The full key is shown once. Copy it and store it safely.'],
+      ['3', 'Paste it in your project', 'Send it with every request to control your GPUs from your own code.'],
+    ].map(function (x) {
+      return '<div class="g24-key-step"><span class="g24-key-num">' + x[0] + '</span><div><b>' + x[1] + '</b><p>' + x[2] + '</p></div></div>';
+    }).join('') + '</div>';
+
+    var table = keys.length
+      ? '<div class="g24-table-wrap"><table class="g24-table g24-keys-table"><thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>' +
+        keys.map(function (k) {
+          var isNew = freshKey && freshKey.id === k.id;
+          return '<tr><td><strong>' + esc(k.label) + '</strong>' + (isNew ? ' <span class="g24-pill ok">New</span>' : '') + '</td>' +
+            '<td><code class="g24-keymask">' + esc(k.prefix) + '••••••••••••</code></td>' +
+            '<td class="g24-muted">' + esc(tsStr(k.created)) + '</td>' +
+            '<td class="g24-muted">' + esc(tsStr(k.last_used)) + '</td>' +
+            '<td style="text-align:right"><button class="g24-btn ghost sm" type="button" data-action="key-delete" data-id="' + esc(k.id) + '" data-name="' + esc(k.label) + '">' + ico('trash') + 'Revoke</button></td></tr>';
+        }).join('') + '</tbody></table></div>'
+      : emptyState('No API keys yet', 'Create your first key to control your GPUs from your own project.', '<button class="g24-btn" type="button" data-action="key-create">' + ico('plus') + 'Create API key</button>');
+
+    return '<div class="g24-enter">' +
+      pageHead('API Keys', 'Control your GPUs from your own code, apps and scripts.', '<button class="g24-btn" type="button" data-action="key-create">' + ico('plus') + 'Create API key</button>') +
+      fresh +
+      '<div class="g24-card g24-key-intro"><h3>How it works</h3>' + steps + '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><div class="g24-card-head"><h3>Your keys</h3><span class="g24-muted">' + keys.length + ' of 10</span></div>' + table + '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><div class="g24-card-head"><h3>Use it in your project</h3><a class="g24-btn ghost sm" href="#/docs">' + ico('book') + 'Full API reference</a></div>' +
+        '<div class="g24-kv"><span class="g24-muted">API address</span><code>' + esc(base) + '</code>' + copyBtn(base, 'API address copied') + '</div>' +
+        '<div class="g24-kv"><span class="g24-muted">Send this header</span><code>Authorization: Bearer ' + esc(freshKey ? freshKey.key : 'YOUR_API_KEY') + '</code>' + copyBtn('Authorization: Bearer ' + (freshKey ? freshKey.key : 'YOUR_API_KEY'), 'Header copied') + '</div>' +
+        (freshKey ? '' : '<p class="g24-hint" style="margin:10px 0 0">Replace <code>YOUR_API_KEY</code> with your key. Create a new key and the examples fill it in for you.</p>') +
+        '<div class="g24-tabs" role="tablist" aria-label="Code language">' + KEY_LANGS.map(function (l) {
+          return '<button type="button" role="tab" class="g24-tab" data-action="key-lang" data-lang="' + l[0] + '" aria-selected="' + (keyLang === l[0]) + '">' + l[1] + '</button>';
+        }).join('') + '</div>' +
+        '<div id="g24-key-code">' + keyCodeHtml() + '</div>' +
+      '</div>' +
+      '<div class="g24-card g24-key-safe" style="margin-top:14px"><h3>Keep your key safe</h3><ul class="g24-uses">' + [
+        'Treat a key like a password. Anyone who has it can start GPUs that are billed to your wallet.',
+        'Keep it on your server or in a .env file. Never put it in website or mobile app code that other people can open.',
+        'Do not commit it to GitHub or share it in chats and screenshots.',
+        'Use a separate key for each project, so you can revoke one without breaking the others.',
+        'If a key is exposed, revoke it here straight away and create a new one.',
+      ].map(function (t) { return '<li>' + ico('check') + '<span>' + t + '</span></li>'; }).join('') + '</ul></div>' +
+    '</div>';
   }
 
   async function viewDocs() {
@@ -1825,9 +1931,14 @@
     },
     'copy': function (el) {
       var text = el.dataset.copy;
-      if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast('Account number copied'); });
+      var msg = el.dataset.msg || 'Account number copied';
+      var label = el.dataset.label || 'Copy';
+      var done = function () { toast(msg); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { copyFallback(text); done(); });
+      } else { copyFallback(text); done(); }
       el.innerHTML = ico('check') + ' Copied';
-      setTimeout(function () { el.innerHTML = ico('copy') + ' Copy'; }, 1600);
+      setTimeout(function () { el.innerHTML = ico('copy') + ' ' + esc(label); }, 1600);
     },
     'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
     'pod-stop': function (el) { podAction(el.dataset.id, 'stop'); },
@@ -1845,20 +1956,28 @@
     },
     'key-create': function () {
       openModal({
-        title: 'New API key',
-        body: '<div class="g24-field"><label for="k-label">Label</label><input class="g24-input" id="k-label" name="label" maxlength="60" required placeholder="e.g. training-script"></div>',
+        title: 'Create API key',
+        body: '<div class="g24-field"><label for="k-label">Key name</label><input class="g24-input" id="k-label" name="label" maxlength="60" required placeholder="e.g. my-website or training-script"><div class="g24-hint">A name only you see, to tell your keys apart.</div></div>',
         submit: 'Create key',
         onSubmit: function (fd) {
-          return api('keys', { method: 'POST', body: { label: fd.get('label') } }).then(function (res) {
-            openModal({
-              title: 'Your new API key',
-              body: '<p class="g24-muted" style="margin-bottom:10px">Copy it now. You will not be able to see it again.</p><div class="g24-secret">' + esc(res.key) + '</div>',
-              noForm: true,
-            });
-            render();
+          var label = String(fd.get('label') || '').trim();
+          if (!label) return Promise.reject(new Error('Give the key a name.'));
+          return api('keys', { method: 'POST', body: { label: label } }).then(function (res) {
+            freshKey = { id: res.id, key: res.key };
+            toast('API key created');
+            return render();
+          }).then(function () {
+            var box = document.getElementById('g24-newkey');
+            if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
           });
         },
       });
+    },
+    'key-lang': function (el) {
+      keyLang = el.dataset.lang;
+      document.querySelectorAll('.g24-tab[data-action="key-lang"]').forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.lang === keyLang)); });
+      var box = document.getElementById('g24-key-code');
+      if (box) box.innerHTML = keyCodeHtml();
     },
     'ep-create': function () {
       ensureGpus().then(function (gpus) {
@@ -1867,7 +1986,7 @@
         openModal({
           title: 'New serverless endpoint',
           body: '<div class="g24-field"><label for="ep-name">Name</label><input class="g24-input" id="ep-name" name="name" maxlength="64" required placeholder="e.g. image-generator"></div>' +
-            '<div class="g24-field"><label for="ep-image">Docker image</label><input class="g24-input" id="ep-image" name="image" required placeholder="e.g. runpod/worker-comfyui:latest"><div class="g24-hint">Must be a serverless worker image that implements the RunPod handler.</div></div>' +
+            '<div class="g24-field"><label for="ep-image">Docker image</label><input class="g24-input" id="ep-image" name="image" required placeholder="e.g. yourname/your-worker:latest"><div class="g24-hint">Must be a serverless worker image with a queue handler.</div></div>' +
             '<div class="g24-field"><label for="ep-pool">GPU pool</label><select class="g24-select" id="ep-pool" name="pool">' + pools.map(function (p) {
               return '<option value="' + esc(p.id) + '">' + esc(p.names.slice(0, 2).join(' / ')) + ' · ' + p.mem + ' GB · ' + hourly(p.kobo) + ' while active</option>';
             }).join('') + '</select></div>' +
@@ -1936,7 +2055,7 @@
       }).catch(function (e) { box.innerHTML = '<p class="g24-muted">' + esc(e.message) + '</p>'; });
     },
     'key-delete': function (el) {
-      if (!confirm('Revoke this API key? Apps using it will stop working.')) return;
+      if (!confirm('Revoke the key "' + (el.dataset.name || '') + '"? Any project using it will stop working immediately.')) return;
       api('keys/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' })
         .then(function () { toast('API key revoked'); render(); })
         .catch(function (e) { toast(e.message, 'err'); });

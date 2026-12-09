@@ -27,7 +27,7 @@ class GPU24_RunPod
     private function request($method, $path, $query = null, $body = null)
     {
         if (!$this->has_key()) {
-            return new WP_Error('gpu24_no_key', 'The RunPod API key is not configured yet.', ['status' => 503]);
+            return new WP_Error('gpu24_no_key', 'GPU service is not configured yet. Please contact support.', ['status' => 503]);
         }
 
         $url = strpos($path, 'https://') === 0 ? $path : self::BASE . $path;
@@ -50,7 +50,7 @@ class GPU24_RunPod
 
         $response = wp_remote_request($url, $args);
         if (is_wp_error($response)) {
-            return new WP_Error('gpu24_upstream', 'Could not reach RunPod. Please try again.', ['status' => 502]);
+            return new WP_Error('gpu24_upstream', 'Could not reach the GPU service. Please try again.', ['status' => 502]);
         }
 
         $code = (int) wp_remote_retrieve_response_code($response);
@@ -58,7 +58,7 @@ class GPU24_RunPod
         $data = json_decode($raw, true);
 
         if ($code >= 400) {
-            $message = 'RunPod returned HTTP ' . $code . '.';
+            $message = 'The GPU service returned an error (HTTP ' . $code . ').';
             if (is_array($data)) {
                 if (!empty($data['detail'])) {
                     $message = (string) $data['detail'];
@@ -72,11 +72,13 @@ class GPU24_RunPod
                 }
             }
             $status  = $code === 404 ? 404 : 502;
-            return new WP_Error('gpu24_runpod', $message, ['status' => $status]);
+            // Customers see GPU24 only: provider names never appear in messages.
+            $message = preg_replace('/\brunpod\b/i', 'GPU24', $message);
+            return new WP_Error('gpu24_service', $message, ['status' => $status]);
         }
 
         if ($data === null && trim($raw) !== '') {
-            return new WP_Error('gpu24_runpod', 'RunPod returned an unreadable response.', ['status' => 502]);
+            return new WP_Error('gpu24_service', 'The GPU service returned an unreadable response.', ['status' => 502]);
         }
         return is_array($data) ? $data : [];
     }
