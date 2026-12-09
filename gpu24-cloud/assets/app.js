@@ -579,7 +579,7 @@
   var modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' };
   var MF_VRAM = [['0', 'Any GPU size'], ['8', 'Runs on 8 GB'], ['12', 'Runs on 12 GB'], ['16', 'Runs on 16 GB'], ['24', 'Runs on 24 GB']];
   var MF_CONSENT = [['all', 'All models'], ['no', 'No consent needed'], ['yes', 'Consent required']];
-  var MF_SORT = [['featured', 'Sort: Featured first'], ['name', 'Sort: Name A to Z'], ['vram', 'Sort: Smallest GPU first']];
+  var MF_SORT = [['featured', 'Sort: Popular first'], ['price', 'Sort: Lowest GPU price'], ['vram', 'Sort: Smallest GPU first'], ['name', 'Sort: Name A to Z']];
   var gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' };
   var GF_MEM = [['0', 'Any memory'], ['12', '12 GB or more'], ['16', '16 GB or more'], ['24', '24 GB or more'], ['48', '48 GB or more'], ['80', '80 GB or more']];
   var GF_CLOUD = [['all', 'Secure and Community'], ['secure', 'Secure cloud'], ['community', 'Community cloud']];
@@ -587,93 +587,136 @@
   var GF_SORT = [['price', 'Sort: Lowest price'], ['price-desc', 'Sort: Highest price'], ['mem', 'Sort: Most memory'], ['name', 'Sort: Name A to Z']];
   function marketFiltered() { return modelFilter.cat !== 'all' || modelFilter.q || modelFilter.vram !== '0' || modelFilter.consent !== 'all' || modelFilter.sort !== 'featured'; }
 
+  function modelFrom(m) {
+    var g = state.gpus ? cheapestFit(state.gpus, m) : null;
+    if (!g && state.gpus) {
+      var fits = state.gpus.filter(function (x) { return gpuFits(x, m) && (x.secure_kobo || x.community_kobo); })
+        .sort(function (x, y) { return (x.secure_kobo || x.community_kobo) - (y.secure_kobo || y.community_kobo); });
+      g = fits[0] || null;
+    }
+    return g ? (g.secure_kobo || g.community_kobo) : null;
+  }
+
   function modelCard(m, cats) {
     var ready = !!m.image;
     var icon = CAT_ICON[m.category] || 'code';
-    return '<article class="g24-card g24-model lift" data-model="' + esc(m.id) + '">' +
-      '<div class="g24-model-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
-      '<div class="g24-model-badges"><span class="g24-free">Free</span>' + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div></div>' +
-      '<h3><a class="g24-model-link" href="#/market/' + esc(m.id) + '">' + esc(m.name) + '</a></h3>' +
-      '<div class="g24-muted g24-cat">' + esc(cats[m.category] || m.category) + ' · ' + esc(m.license || 'Open source') + '</div>' +
+    var from = modelFrom(m);
+    return '<article class="g24-card g24-model g24-mcard lift" data-model="' + esc(m.id) + '">' +
+      '<div class="g24-mcard-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
+        '<div class="g24-mcard-title"><h3><a class="g24-model-link" href="#/market/' + esc(m.id) + '">' + esc(m.name) + '</a></h3>' +
+        '<span class="g24-mcard-cat">' + esc(cats[m.category] || m.category) + '</span></div>' +
+        (m.featured ? '<span class="g24-mcard-star" title="Popular">' + ico('spark') + '</span>' : '') + '</div>' +
       '<p class="g24-summary">' + esc(m.summary) + '</p>' +
-      '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
-      '<div class="g24-model-meta"><span>' + ico('cpu') + ' Min ' + m.min_vram_gb + ' GB VRAM</span>' +
-      '<span>' + ico('server') + ' ' + esc((m.ports[0] || '').split('/')[0] || '—') + ' port</span></div>' +
-      '<div class="g24-model-foot">' +
-        (ready ? '<span class="g24-pill ok">Ready to deploy</span>' : '<span class="g24-pill warn">Setup needed</span>') +
-        '<div class="g24-actions">' +
-          '<a class="g24-btn ghost sm" href="#/market/' + esc(m.id) + '">' + ico('book') + 'Read more</a>' +
-          '<button class="g24-btn sm" type="button" data-action="deploy-model" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled title="Admin has not added the Docker image yet"') + '>' + ico('rocket') + 'Deploy</button>' +
-        '</div></div>' +
+      '<div class="g24-chips">' + m.tags.slice(0, 3).map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') +
+        (m.consent_required ? '<span class="g24-chip g24-chip-warn">Consent required</span>' : '') + '</div>' +
+      '<div class="g24-mcard-meta"><div><span>GPU memory</span><b>' + m.min_vram_gb + ' GB+</b></div>' +
+        '<div><span>GPU from</span><b>' + (from ? hourly(from) : '—') + '</b></div>' +
+        '<div><span>Install</span><b class="ok-text">Free</b></div></div>' +
+      '<div class="g24-mcard-foot">' +
+        '<a class="g24-btn ghost sm" href="#/market/' + esc(m.id) + '">' + ico('book') + 'Read more</a>' +
+        '<button class="g24-btn sm" type="button" data-action="deploy-model" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled title="Admin has not added the Docker image yet"') + '>' + ico('rocket') + 'Deploy</button>' +
+      '</div>' +
     '</article>';
   }
 
   function marketGrid(models, cats) {
-    if (!models.length) return emptyState('No models match', 'Try another category or search term.');
-    return '<div class="g24-grid cards g24-models" id="g24-model-grid">' + models.map(function (m) { return modelCard(m, cats); }).join('') + '</div>';
+    if (!models.length) return emptyState('No models match', 'Try another search, or clear the filters to see every model.', '<button class="g24-btn ghost" type="button" data-action="mf-clear">Clear filters</button>');
+    return '<div class="g24-mgrid g24-models" id="g24-model-grid">' + models.map(function (m) { return modelCard(m, cats); }).join('') + '</div>';
+  }
+
+  function mfGroup(key, opts) {
+    return '<div class="g24-seg" role="group">' + opts.map(function (o) {
+      return '<button type="button" class="g24-seg-btn" data-action="mf-set" data-key="' + key + '" data-val="' + o[0] + '" aria-pressed="' + (String(modelFilter[key]) === o[0]) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
+  function marketChips(cats) {
+    var chips = [];
+    if (modelFilter.cat !== 'all') chips.push(['cat', 'all', cats[modelFilter.cat] || modelFilter.cat]);
+    if (modelFilter.vram !== '0') chips.push(['vram', '0', 'Runs on ' + modelFilter.vram + ' GB']);
+    if (modelFilter.consent !== 'all') chips.push(['consent', 'all', modelFilter.consent === 'no' ? 'No consent needed' : 'Consent required']);
+    if (modelFilter.q) chips.push(['q', '', '"' + modelFilter.q + '"']);
+    return chips.map(function (c) {
+      return '<button type="button" class="g24-fchip" data-action="mf-set" data-key="' + c[0] + '" data-val="' + c[1] + '" aria-label="Remove filter ' + esc(c[2]) + '">' + esc(c[2]) + ' <span aria-hidden="true">✕</span></button>';
+    }).join('');
   }
 
   async function viewMarket() {
     var data = await ensureModels();
+    try { await ensureGpus(); } catch (e) { /* prices are optional on this page */ }
     var models = data.models || [];
     var cats = data.categories || {};
     var featured = models.filter(function (m) { return m.featured; });
-    var chips = [['all', 'All models']].concat(Object.keys(cats).map(function (k) { return [k, cats[k]]; }));
+    var counts = {};
+    models.forEach(function (m) { counts[m.category] = (counts[m.category] || 0) + 1; });
+    var catList = [['all', 'All models', 'grid', models.length]].concat(Object.keys(cats).filter(function (k) { return counts[k]; }).map(function (k) { return [k, cats[k], CAT_ICON[k] || 'code', counts[k]]; }));
 
-    return '<div class="g24-enter">' +
-      '<section class="g24-market-hero">' +
-        '<div><span class="g24-eyebrow">' + ico('spark') + ' Model Market</span>' +
-        '<h2>Deploy free AI models in one click</h2>' +
-        '<p>Curated open-source models for image, video, voice, speech, language, training and 3D. Each one launches on a GPU you choose. You only pay for GPU time.</p>' +
-        '<div class="g24-market-stats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span>' +
-        '<span><b>No</b> licence fees</span><span><b>1-click</b> deploy</span></div></div>' +
-        '<div class="g24-market-art">' + heroArt() + '</div>' +
+    return '<div class="g24-enter g24-market">' +
+      '<section class="g24-mhero">' +
+        '<span class="g24-eyebrow">' + ico('spark') + ' Model Market</span>' +
+        '<h2>Deploy open AI models in one click</h2>' +
+        '<p>Image, video, voice, language, training and 3D. Pick a model, choose a GPU, and it installs itself. You only pay for GPU time.</p>' +
+        '<div class="g24-msearch">' + ico('search') + '<input type="search" id="g24-model-search" placeholder="Search ' + models.length + ' models, for example video, voice clone or Flux" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
+        '<div class="g24-mstats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span><span><b>' + catList.length + '</b> categories</span><span><b>₦0</b> licence fees</span><span><b>1-click</b> deploy</span></div>' +
       '</section>' +
-      '<div class="g24-toolbar">' +
-        '<div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="g24-model-search" placeholder="Search models, tags or uses" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
-        '<div class="g24-cats" role="group" aria-label="Filter by category">' +
-          chips.map(function (c) {
-            return '<button type="button" class="g24-cat-btn" data-action="cat" data-cat="' + esc(c[0]) + '" aria-pressed="' + (modelFilter.cat === c[0]) + '">' + esc(c[1]) + '</button>';
-          }).join('') +
+      '<div class="g24-mlayout">' +
+        '<aside class="g24-mside" id="g24-mside">' +
+          '<div class="g24-mside-head"><h3>Filters</h3><button type="button" class="g24-link-btn" data-action="mf-clear">Clear all</button></div>' +
+          '<div class="g24-mside-block"><h4>Category</h4><div class="g24-mcats">' + catList.map(function (c) {
+            return '<button type="button" class="g24-mcat g24-cat-btn" data-action="cat" data-cat="' + esc(c[0]) + '" aria-pressed="' + (modelFilter.cat === c[0]) + '">' + ico(c[2]) + '<span>' + esc(c[1]) + '</span><em>' + c[3] + '</em></button>';
+          }).join('') + '</div></div>' +
+          '<div class="g24-mside-block"><h4>Runs on a GPU with</h4>' + mfGroup('vram', [['0', 'Any'], ['8', '8 GB'], ['12', '12 GB'], ['16', '16 GB'], ['24', '24 GB']]) + '</div>' +
+          '<div class="g24-mside-block"><h4>Consent</h4>' + mfGroup('consent', [['all', 'All'], ['no', 'Not needed'], ['yes', 'Required']]) + '</div>' +
+        '</aside>' +
+        '<div class="g24-mmain">' +
+          '<div class="g24-mbar"><button type="button" class="g24-btn ghost sm g24-mfilter-toggle" data-action="mf-toggle">' + ico('list') + 'Filters</button>' +
+            '<span class="g24-mcount" id="mf-count"></span><div class="g24-fchips" id="mf-chips"></div>' +
+            '<select class="g24-select g24-filter" id="mf-sort" aria-label="Sort models">' + MF_SORT.map(function (o) { return '<option value="' + o[0] + '"' + (modelFilter.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+          (featured.length ? '<div id="g24-featured"' + (marketFiltered() ? ' hidden' : '') + '><h3 class="g24-section">' + ico('spark') + ' Popular right now</h3><div class="g24-mgrid">' + featured.slice(0, 6).map(function (m) { return modelCard(m, cats); }).join('') + '</div><h3 class="g24-section">All models</h3></div>' : '') +
+          '<div id="g24-model-list">' + marketGrid(filterModels(models), cats) + '</div>' +
         '</div>' +
-        '<div class="g24-filters">' + '<select class="g24-select g24-filter" id="mf-vram" aria-label="GPU size">' + MF_VRAM.map(function (o) { return '<option value="' + o[0] + '"' + (String(modelFilter.vram) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="mf-consent" aria-label="Consent">' + MF_CONSENT.map(function (o) { return '<option value="' + o[0] + '"' + (String(modelFilter.consent) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="mf-sort" aria-label="Sort">' + MF_SORT.map(function (o) { return '<option value="' + o[0] + '"' + (String(modelFilter.sort) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
-          '<button type="button" class="g24-btn ghost sm" data-action="mf-clear">Clear filters</button><span class="g24-muted g24-count" id="mf-count"></span></div>' +
       '</div>' +
-      (featured.length ? '<div id="g24-featured"' + (marketFiltered() ? ' hidden' : '') + '><h3 class="g24-section">Featured</h3><div class="g24-grid cards">' + featured.map(function (m) { return modelCard(m, cats); }).join('') + '</div><h3 class="g24-section">All models</h3></div>' : '') +
-      '<div id="g24-model-list">' + marketGrid(filterModels(models), cats) + '</div>' +
       '<div class="g24-policy">' + ico('shieldcheck') + '<div><b>Responsible use.</b> Models marked "Consent required" (face swap, voice cloning, lip sync) may only be used with the consent of everyone whose face or voice is involved. Label synthetic media and follow local law. Misuse leads to suspension.</div></div>' +
     '</div>';
   }
 
   function filterModels(models) {
-    var q = modelFilter.q.toLowerCase();
+    var q = modelFilter.q.toLowerCase().trim();
+    var words = q ? q.split(/\s+/) : [];
     return models.filter(function (m) {
       if (modelFilter.cat !== 'all' && m.category !== modelFilter.cat) return false;
       if (modelFilter.vram !== '0' && m.min_vram_gb > Number(modelFilter.vram)) return false;
       if (modelFilter.consent === 'no' && m.consent_required) return false;
       if (modelFilter.consent === 'yes' && !m.consent_required) return false;
-      if (!q) return true;
-      return (m.name + ' ' + m.summary + ' ' + m.tags.join(' ') + ' ' + (m.about || '') + ' ' + (m.uses || []).join(' ')).toLowerCase().indexOf(q) > -1;
+      if (!words.length) return true;
+      var hay = (m.name + ' ' + m.summary + ' ' + m.tags.join(' ') + ' ' + (m.about || '') + ' ' + (m.uses || []).join(' ')).toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) > -1; });
     }).sort(function (a, b) {
       if (modelFilter.sort === 'name') return a.name.localeCompare(b.name);
       if (modelFilter.sort === 'vram') return a.min_vram_gb - b.min_vram_gb || a.name.localeCompare(b.name);
-      return 0;
+      if (modelFilter.sort === 'price') return (modelFrom(a) || 1e12) - (modelFrom(b) || 1e12);
+      return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
     });
   }
 
   function refreshMarket() {
     if (!state.models) return;
+    var cats = state.models.categories || {};
     var list = document.getElementById('g24-model-list');
     var found = filterModels(state.models.models);
     if (list) {
-      list.innerHTML = marketGrid(found, state.models.categories);
+      list.innerHTML = marketGrid(found, cats);
     }
     var feat = document.getElementById('g24-featured');
     if (feat) feat.hidden = !!marketFiltered();
     var cnt = document.getElementById('mf-count');
     if (cnt) cnt.textContent = found.length + (found.length === 1 ? ' model' : ' models');
+    var chips = document.getElementById('mf-chips');
+    if (chips) chips.innerHTML = marketChips(cats);
     document.querySelectorAll('.g24-cat-btn').forEach(function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.cat === modelFilter.cat));
+    });
+    document.querySelectorAll('.g24-seg-btn[data-action="mf-set"]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(String(modelFilter[b.dataset.key]) === b.dataset.val));
     });
   }
 
@@ -1860,7 +1903,7 @@
     if (route === 'market') {
       var s = document.getElementById('g24-model-search');
       if (s) s.addEventListener('input', function () { modelFilter.q = s.value; refreshMarket(); });
-      [['mf-vram', 'vram'], ['mf-consent', 'consent'], ['mf-sort', 'sort']].forEach(function (x) {
+      [['mf-sort', 'sort']].forEach(function (x) {
         var el = document.getElementById(x[0]);
         if (el) el.addEventListener('change', function () { modelFilter[x[1]] = el.value; refreshMarket(); });
       });
@@ -1918,6 +1961,12 @@
       el.parentNode.appendChild(menu);
     },
     'cat': function (el) { modelFilter.cat = el.dataset.cat; refreshMarket(); },
+    'mf-set': function (el) {
+      modelFilter[el.dataset.key] = el.dataset.val;
+      if (el.dataset.key === 'q') { var si = document.getElementById('g24-model-search'); if (si) si.value = ''; }
+      refreshMarket();
+    },
+    'mf-toggle': function () { var sd = document.getElementById('g24-mside'); if (sd) sd.classList.toggle('open'); },
     'mf-clear': function () { modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' }; render(); },
     'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' }; render(); },
     'deploy-model': function (el) { go('market/' + el.dataset.id); },
