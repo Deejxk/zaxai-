@@ -437,6 +437,11 @@
     var ae = document.activeElement;
     var typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
     if (kb < 120 || !typing) kb = 0; // lift only for an open keyboard, never for the browser's own bars
+    if (kb > 0 && isIos()) {
+      // Newer iPhones float a typing toolbar (and the site name pill) over the page just above the keyboard.
+      var mv = /Version\/(\d+)/.exec(navigator.userAgent) || /OS (\d+)_/.exec(navigator.userAgent);
+      if (mv && Number(mv[1]) >= 26) kb += isStandalone() ? 54 : 94;
+    }
     document.documentElement.style.setProperty('--kb', kb + 'px');
     document.documentElement.classList.toggle('g24-kb', kb > 0);
     if (document.documentElement.classList.contains('g24-lock')) {
