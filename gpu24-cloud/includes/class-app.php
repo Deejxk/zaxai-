@@ -56,6 +56,7 @@ class GPU24_App
             'adminUrl'     => $admin_url,
             'userUrl'      => $home,
             'restUrl'      => rest_url(GPU24_REST::NS),
+            'assetsUrl'    => GPU24_URL . 'assets/',
             'nonce'        => wp_create_nonce('wp_rest'),
             'loggedIn'     => $logged,
             'isAdmin'      => $logged && current_user_can('manage_options'),

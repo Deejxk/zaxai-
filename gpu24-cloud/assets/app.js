@@ -56,6 +56,8 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     play: '<polygon points="6 4 20 12 6 20 6 4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.3 6.3C3.6 8.1 2 12 2 12s3.6 7 10 7c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
@@ -428,7 +430,7 @@
 
     var userBox = document.getElementById('g24-user');
     if (C.loggedIn && C.user) {
-      userBox.innerHTML = '<button class="g24-avatar" type="button" data-action="user-menu" aria-haspopup="true" aria-label="Account menu">' +
+      userBox.innerHTML = topBalance() + '<button class="g24-avatar" type="button" data-action="user-menu" aria-haspopup="true" aria-label="Account menu">' +
         esc((C.user.name || '?').charAt(0).toUpperCase()) + '</button>';
     } else {
       userBox.innerHTML = '<a class="g24-btn sm ghost" href="' + esc(C.loginUrl) + '">Sign in</a> <a class="g24-btn sm" href="' + esc(C.registerUrl) + '">Create account</a>';
@@ -515,7 +517,76 @@
 
   /* ---------- Views: customer ---------- */
 
+  /* Balance in the header, with a hide/show eye */
+  var balHidden = false;
+  try { balHidden = localStorage.getItem('g24_hidebal') === '1'; } catch (e) {}
+  function topBalance() {
+    if (state.mode === 'admin' || !state.me) return '';
+    return '<div class="g24-topbal"><a href="#/billing" title="Wallet"><small>Balance</small><b id="g24-topbal-v">' + (balHidden ? '₦ ••••••' : naira(state.me.balance_kobo)) + '</b></a>' +
+      '<button type="button" data-action="bal-eye" aria-label="' + (balHidden ? 'Show balance' : 'Hide balance') + '" aria-pressed="' + balHidden + '">' + ico(balHidden ? 'eyeoff' : 'eye') + '</button></div>';
+  }
+
+  /* Dashboard banners: featured models, swipeable, auto-advance every 5 seconds */
+  var ADS = [
+    { id: 'edenlive-5b', eden: true },
+    { id: 'comfyui-flux', tag: 'Images', title: 'Flux image studio', line: 'Photorealistic pictures, clean hands and readable text from a prompt.', pts: ['Text to image', 'Posters and graphics', 'Ready workflows'], icon: 'image', bg: 'linear-gradient(135deg,#1e1b4b 0%,#6d28d9 55%,#c084fc 100%)' },
+    { id: 'gpt-oss-120b', tag: 'AI chat API', title: 'GPT-OSS 120B', line: 'Run OpenAI\'s open model on your own GPU with a private API key.', pts: ['OpenAI-compatible API', 'No per-token fees', 'Your data stays yours'], icon: 'brain', bg: 'linear-gradient(135deg,#022c22 0%,#047857 55%,#34d399 100%)' },
+    { id: 'xtts', tag: 'Voice', title: 'XTTS voice cloning', line: 'Clone a voice from a short sample and speak in many languages.', pts: ['Voice cloning', 'Many languages', 'Narration and podcasts'], icon: 'mic', bg: 'linear-gradient(135deg,#0c1a3b 0%,#1d4ed8 55%,#38bdf8 100%)' },
+    { id: 'wan-video', tag: 'Video', title: 'Wan 2.2 video generator', line: 'Create cinematic clips from text or from a single image.', pts: ['Text to video', 'Image to video', 'Cinematic quality'], icon: 'video', bg: 'linear-gradient(135deg,#3b0764 0%,#be185d 55%,#fb7185 100%)' },
+  ];
+  var adTimer = null;
+  function adSlider() {
+    var have = {};
+    ((state.models && state.models.models) || []).forEach(function (m) { have[m.id] = 1; });
+    var list = ADS.filter(function (a) { return have[a.id]; });
+    if (!list.length) return '';
+    return '<section class="g24-ads" aria-label="Featured models"><div class="g24-ads-track" id="g24-ads-track">' + list.map(function (a, i) {
+      if (a.eden) {
+        return '<div class="g24-ad g24-ad-eden" style="background-image:url(' + esc((C.assetsUrl || '') + 'img/edenlive-banner.jpg') + ')">' +
+          '<div class="g24-ad-txt"><span class="g24-ad-tag g24-ad-live"><i></i>New · EdenLive by VAST</span>' +
+          '<h2>EdenLive 5B &amp; 14B</h2><p>The real-time video model. Give it a rough game or 3D recording and it renders a realistic, cinematic video that follows every move.</p>' +
+          '<ul><li>' + ico('check') + '720p with 5B</li><li>' + ico('check') + 'Highest detail with 14B</li><li>' + ico('check') + 'Installs itself in minutes</li></ul>' +
+          '<div class="g24-ad-btns"><a class="g24-ad-cta" href="#/market/edenlive-5b">' + ico('play') + 'Deploy 5B</a>' +
+          (have['edenlive-14b'] ? '<a class="g24-ad-cta alt" href="#/market/edenlive-14b">Deploy 14B ' + ico('chevron') + '</a>' : '') + '</div></div>' +
+          '<span class="g24-ad-shot">Rendered on GPU24</span></div>';
+      }
+      return '<a class="g24-ad" href="#/market/' + a.id + '" style="background:' + a.bg + '" aria-label="' + esc(a.title) + '">' +
+        '<div class="g24-ad-txt"><span class="g24-ad-tag">' + esc(a.tag) + '</span><h2>' + esc(a.title) + '</h2><p>' + esc(a.line) + '</p>' +
+        '<ul>' + a.pts.map(function (x) { return '<li>' + ico('check') + esc(x) + '</li>'; }).join('') + '</ul>' +
+        '<span class="g24-ad-cta">Deploy now ' + ico('chevron') + '</span></div>' +
+        '<div class="g24-ad-art" aria-hidden="true"><i></i><i></i>' + ico(a.icon) + '</div></a>';
+    }).join('') + '</div><div class="g24-ads-dots" id="g24-ads-dots">' + list.map(function (a, i) {
+      return '<button type="button" data-action="ad-go" data-i="' + i + '" aria-label="Banner ' + (i + 1) + '"' + (i === 0 ? ' class="on"' : '') + '></button>';
+    }).join('') + '</div></section>';
+  }
+  function adGo(i) {
+    var t = document.getElementById('g24-ads-track');
+    if (!t || !t.children.length) return;
+    var n = t.children.length;
+    i = ((i % n) + n) % n;
+    t.scrollTo({ left: t.children[i].offsetLeft - t.offsetLeft, behavior: 'smooth' });
+  }
+  function adIndex(t) { return Math.round(t.scrollLeft / Math.max(1, t.clientWidth)); }
+  function startAds() {
+    if (adTimer) { clearInterval(adTimer); adTimer = null; }
+    var t = document.getElementById('g24-ads-track');
+    if (!t) return;
+    var hold = false;
+    ['pointerdown', 'touchstart', 'mouseenter'].forEach(function (ev) { t.addEventListener(ev, function () { hold = true; }, { passive: true }); });
+    ['pointerup', 'touchend', 'mouseleave'].forEach(function (ev) { t.addEventListener(ev, function () { setTimeout(function () { hold = false; }, 2500); }, { passive: true }); });
+    t.addEventListener('scroll', function () {
+      var i = adIndex(t), d = document.getElementById('g24-ads-dots');
+      if (d) Array.prototype.forEach.call(d.children, function (b, k) { b.classList.toggle('on', k === i); });
+    }, { passive: true });
+    adTimer = setInterval(function () {
+      var el = document.getElementById('g24-ads-track');
+      if (!el) { clearInterval(adTimer); adTimer = null; return; }
+      if (!hold && !document.hidden) adGo(adIndex(el) + 1);
+    }, 5000);
+  }
+
   async function viewDashboard() {
+    await ensureModels();
     var results = await Promise.all([api('pods'), api('analytics?range=30'), api('deposits')]);
     var pods = results[0].pods || [];
     var an = results[1];
@@ -525,14 +596,9 @@
     var spent30 = an.totals.spent_kobo;
 
     return '<div class="g24-enter">' +
-      '<section class="g24-hero"><div>' +
-        '<p style="opacity:.85;font-weight:600">Welcome back, ' + esc(C.user ? C.user.name : '') + '</p>' +
-        '<h2>Your GPU wallet</h2>' +
-        '<div class="g24-hero-bal" data-count="' + state.me.balance_kobo + '" data-fmt="naira">' + naira(state.me.balance_kobo) + '</div>' +
-        '<p>' + (hoursLeft !== null ? 'About ' + hoursLeft + ' hours left at your current burn rate.' : 'No pods running. Deploy a model or a GPU to start.') + '</p>' +
-        '<div class="g24-actions" style="margin-top:16px"><a class="g24-btn" href="#/billing">' + ico('wallet') + 'Add funds</a>' +
-        '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Browse models</a></div>' +
-      '</div>' + heroArt() + '</section>' +
+      adSlider() +
+      '<div class="g24-dashline"><div><b>Welcome back, ' + esc(C.user ? C.user.name : '') + '</b><span>' + (hoursLeft !== null ? 'About ' + hoursLeft + ' hours left at your current usage.' : 'No pods running. Deploy a model or a GPU to start.') + '</span></div>' +
+        '<div class="g24-actions"><a class="g24-btn sm" href="#/billing">' + ico('wallet') + 'Add funds</a><a class="g24-btn ghost sm" href="#/market">' + ico('store') + 'Browse models</a></div></div>' +
       lowBalanceBanner() +
       '<div class="g24-grid stats" style="margin-bottom:14px">' +
         statCard('Running pods', running.length, 'int', 'of ' + pods.length + ' total', 'server') +
@@ -2002,6 +2068,7 @@
     animateCounts(view);
     animateDonut(view);
     if (route === 'deploy') updateEstimate();
+    if (route === 'dashboard') startAds(); else if (adTimer) { clearInterval(adTimer); adTimer = null; }
     if (route.indexOf('pods/') === 0) loadUsage();
     view.classList.toggle('g24-edge', route === 'assistant');
     root.classList.toggle('g24-assist', route === 'assistant');
@@ -2131,6 +2198,13 @@
       if (!confirm('Delete this item from your history?')) return;
       api('history/' + el.dataset.id, { method: 'DELETE' }).then(function () { closeModal(); toast('Removed from history'); render(); }).catch(function (e) { toast(e.message, 'err'); });
     },
+    'bal-eye': function () {
+      balHidden = !balHidden;
+      try { localStorage.setItem('g24_hidebal', balHidden ? '1' : '0'); } catch (e) {}
+      var box = document.querySelector('.g24-topbal');
+      if (box) box.outerHTML = topBalance();
+    },
+    'ad-go': function (el) { adGo(Number(el.dataset.i)); },
     'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
     'pod-stop': function (el) {
       var vol = Number(el.dataset.vol || 0), fee = Number(el.dataset.fee || 0);

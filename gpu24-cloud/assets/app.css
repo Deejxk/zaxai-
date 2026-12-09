@@ -863,3 +863,72 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
   .g24-htabs { display: flex; }
   .g24-htabs button { flex: 1; justify-content: center; padding: 8px 6px; }
 }
+
+/* ---------- v1.9.0: header balance, dashboard model banners ---------- */
+.g24-user { display: flex; align-items: center; gap: 8px; }
+.g24-topbal { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.g24-topbal a { display: flex; flex-direction: column; line-height: 1.15; text-decoration: none; color: var(--text); min-width: 0; }
+.g24-topbal small { font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.g24-topbal b { font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.g24-topbal button { width: 32px; height: 32px; border: 0; background: none; color: var(--muted); border-radius: 9px; cursor: pointer; display: grid; place-items: center; flex: none; }
+.g24-topbal button:hover { color: var(--text); background: var(--surface-2); }
+.g24-topbal button .ico { width: 17px; height: 17px; }
+.g24-ads { position: relative; margin-bottom: 14px; }
+.g24-ads-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: 22px; -webkit-overflow-scrolling: touch; }
+.g24-ads-track::-webkit-scrollbar { display: none; }
+.g24-ad { position: relative; flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; display: grid; grid-template-columns: minmax(0,1fr) 240px; align-items: center; gap: 12px; min-height: 230px; padding: 26px 28px 40px; color: #fff; text-decoration: none; overflow: hidden; }
+.g24-ad::after { content: ""; position: absolute; inset: 0; background: radial-gradient(520px 220px at 100% 0%, rgba(255,255,255,.2), transparent 60%), linear-gradient(90deg, rgba(0,0,0,.28), transparent 60%); pointer-events: none; }
+.g24-ad-txt { position: relative; z-index: 1; min-width: 0; }
+.g24-ad-tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(6px); }
+.g24-ad h2 { font-size: 28px; line-height: 1.1; letter-spacing: -.02em; margin: 12px 0 6px; color: #fff; }
+.g24-ad p { margin: 0; max-width: 44ch; opacity: .92; line-height: 1.45; }
+.g24-ad ul { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; font-weight: 600; }
+.g24-ad li { display: inline-flex; align-items: center; gap: 5px; }
+.g24-ad li .ico { width: 14px; height: 14px; }
+.g24-ad-cta { display: inline-flex; align-items: center; gap: 4px; margin-top: 16px; padding: 9px 16px; border-radius: 12px; background: #fff; color: #111; font-weight: 700; font-size: 13.5px; transition: transform .2s; }
+.g24-ad:hover .g24-ad-cta { transform: translateX(3px); }
+.g24-ad-cta .ico { width: 15px; height: 15px; }
+.g24-ad-art { position: relative; z-index: 1; height: 170px; display: grid; place-items: center; }
+.g24-ad-art > .ico { width: 78px; height: 78px; padding: 22px; border-radius: 30px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); backdrop-filter: blur(8px); box-shadow: 0 20px 50px rgba(0,0,0,.35); animation: g24-float 5s ease-in-out infinite; box-sizing: content-box; }
+.g24-ad-art i { position: absolute; border-radius: 50%; border: 1px solid rgba(255,255,255,.22); }
+.g24-ad-art i:nth-child(1) { width: 170px; height: 170px; }
+.g24-ad-art i:nth-child(2) { width: 240px; height: 240px; opacity: .5; }
+.g24-ads-dots { position: absolute; left: 28px; bottom: 16px; display: flex; gap: 6px; z-index: 2; }
+.g24-ads-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: rgba(255,255,255,.4); cursor: pointer; transition: width .3s, background .3s; }
+.g24-ads-dots button.on { width: 24px; background: #fff; }
+.g24-dashline { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.g24-dashline b { display: block; font-size: 16px; }
+.g24-dashline span { color: var(--muted); font-size: 13px; }
+@media (max-width: 760px) {
+  .g24-ad { grid-template-columns: 1fr; min-height: 250px; padding: 20px 20px 40px; }
+  .g24-ad-art { position: absolute; right: -26px; top: -18px; height: 150px; width: 150px; opacity: .55; }
+  .g24-ad-art > .ico { width: 44px; height: 44px; padding: 16px; border-radius: 22px; }
+  .g24-ad-art i:nth-child(1) { width: 120px; height: 120px; } .g24-ad-art i:nth-child(2) { width: 170px; height: 170px; }
+  .g24-ad h2 { font-size: 23px; max-width: 80%; }
+  .g24-ad ul { flex-direction: column; gap: 5px; }
+  .g24-ads-dots { left: 20px; }
+  .g24-topbal { height: 38px; padding-left: 10px; }
+  .g24-topbal small { display: none; }
+  .g24-topbal b { font-size: 13px; }
+}
+
+/* EdenLive lead banner */
+.g24-ad-eden { grid-template-columns: 1fr; background-size: cover; background-position: center; min-height: 270px; }
+.g24-ad-eden::after { background: linear-gradient(90deg, rgba(5,5,10,.92) 0%, rgba(5,5,10,.72) 42%, rgba(5,5,10,.12) 100%), linear-gradient(0deg, rgba(5,5,10,.55), transparent 45%); }
+.g24-ad-eden p { max-width: 50ch; }
+.g24-ad-live { display: inline-flex; align-items: center; gap: 7px; background: rgba(239,68,68,.18); border-color: rgba(248,113,113,.55); }
+.g24-ad-live i { width: 7px; height: 7px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 0 rgba(248,113,113,.7); animation: g24-livedot 1.6s infinite; }
+@keyframes g24-livedot { 0% { box-shadow: 0 0 0 0 rgba(248,113,113,.7); } 100% { box-shadow: 0 0 0 9px rgba(248,113,113,0); } }
+.g24-ad-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.g24-ad-cta.alt { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.4); backdrop-filter: blur(6px); }
+.g24-ad-cta .ico { fill: none; }
+.g24-ad-eden .g24-ad-cta:first-child .ico { width: 12px; height: 12px; fill: currentColor; margin-right: 4px; }
+.g24-ad-shot { position: absolute; right: 16px; bottom: 14px; z-index: 1; font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 99px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25); backdrop-filter: blur(6px); }
+@media (max-width: 760px) {
+  .g24-ad-eden { min-height: 300px; }
+  .g24-ad-eden::after { background: linear-gradient(0deg, rgba(5,5,10,.95) 0%, rgba(5,5,10,.78) 55%, rgba(5,5,10,.25) 100%); }
+  .g24-ad-eden h2 { max-width: 100%; }
+}
+
+.g24-ad-cta, .g24-ad-cta:hover { text-decoration: none; }
+.g24-ad-eden .g24-ad-cta { color: #111; } .g24-ad-eden .g24-ad-cta.alt { color: #fff; }
