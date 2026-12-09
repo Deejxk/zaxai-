@@ -433,7 +433,7 @@
     // Height the browser really gives to fixed content (it already stops above the browser's own bars),
     // minus what is still visible once the keyboard is up.
     var full = vvProbe.getBoundingClientRect().height || window.innerHeight;
-    var kb = vv ? Math.round(full - vv.height - vv.offsetTop) : 0;
+    var kb = vv ? Math.round(full - vv.height) : 0; // how much of the screen the keyboard covers
     var ae = document.activeElement;
     var typing = !!(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
     if (kb < 120 || !typing) kb = 0; // lift only for an open keyboard, never for the browser's own bars
@@ -451,7 +451,7 @@
     }
   }
   document.addEventListener('focusin', function (e) {
-    if (e.target && e.target.id === 'g24-chat-input') { setTimeout(syncViewport, 60); setTimeout(syncViewport, 350); }
+    if (e.target && e.target.id === 'g24-chat-input') { [30, 120, 250, 400, 600, 900, 1300].forEach(function (ms) { setTimeout(syncViewport, ms); }); }
   });
   document.addEventListener('focusout', function () { setTimeout(syncViewport, 80); });
   if (window.visualViewport) {
