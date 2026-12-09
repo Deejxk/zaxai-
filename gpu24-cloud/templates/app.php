@@ -38,6 +38,7 @@ if (!defined('ABSPATH')) {
 })();
 </script>
 <link rel="stylesheet" href="<?php echo esc_url(GPU24_URL . 'assets/app.css?v=' . GPU24_VERSION); ?>">
+<?php include GPU24_DIR . 'templates/nozoom.php'; ?>
 </head>
 <body class="g24-body">
 <a class="g24-skip" href="#g24-view">Skip to content</a>

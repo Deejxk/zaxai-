@@ -50,6 +50,7 @@ $today = 'December 2026';
 })();
 </script>
 <link rel="stylesheet" href="<?php echo esc_url($assets . 'site.css?v=' . $v); ?>">
+<?php include GPU24_DIR . 'templates/nozoom.php'; ?>
 </head>
 <body class="s-body s-<?php echo esc_attr($page); ?>">
 
