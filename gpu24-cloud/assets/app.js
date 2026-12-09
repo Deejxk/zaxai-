@@ -290,19 +290,19 @@
   /* ---------- Navigation ---------- */
 
   var USER_NAV = [
-    { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
+    { id: 'dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace' },
     { id: 'market', label: 'Model Market', icon: 'store' },
     { id: 'assistant', label: 'AI Assistant', icon: 'spark' },
-    { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' },
+    { id: 'catalog', label: 'GPU Catalog', icon: 'cpu', group: 'Compute' },
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
     { id: 'pods', label: 'My Pods', icon: 'server' },
     { id: 'endpoints', label: 'Serverless', icon: 'waves' },
-    { id: 'history', label: 'History', icon: 'clock' },
+    { id: 'history', label: 'History', icon: 'clock', group: 'Account' },
     { id: 'analytics', label: 'Analytics', icon: 'chart' },
     { id: 'billing', label: 'Wallet & Deposits', icon: 'wallet' },
-    { id: 'api-keys', label: 'API Keys', icon: 'key' },
+    { id: 'api-keys', label: 'API Keys', icon: 'key', group: 'Developer' },
     { id: 'docs', label: 'API Docs', icon: 'book' },
-    { id: 'support', label: 'Support', icon: 'life' },
+    { id: 'support', label: 'Support', icon: 'life', group: 'Help' },
     { id: 'settings', label: 'Settings', icon: 'gear' },
   ];
   var USER_TABS = [
@@ -313,13 +313,13 @@
     { id: 'more', label: 'More', icon: 'menu' },
   ];
   var ADMIN_NAV = [
-    { id: 'admin', label: 'Overview', icon: 'shield' },
+    { id: 'admin', label: 'Overview', icon: 'shield', group: 'Platform' },
     { id: 'admin/analytics', label: 'Analytics', icon: 'chart' },
     { id: 'admin/deposits', label: 'Deposits', icon: 'inbox', badge: true },
     { id: 'admin/users', label: 'Users', icon: 'users' },
     { id: 'admin/pods', label: 'All pods', icon: 'server' },
     { id: 'admin/transactions', label: 'Transactions', icon: 'list' },
-    { id: 'admin/models', label: 'Model Market', icon: 'store' },
+    { id: 'admin/models', label: 'Model Market', icon: 'store', group: 'Configure' },
     { id: 'admin/pricing', label: 'Pricing', icon: 'tag' },
     { id: 'admin/settings', label: 'Settings', icon: 'gear' },
   ];
@@ -610,8 +610,14 @@
     nav.innerHTML = items.map(function (it) {
       var active = route === it.id || (it.id === 'pods' && route.indexOf('pods/') === 0);
       var badge = it.badge && state.pending ? pendingBadge() : '';
-      return '<a href="#/' + it.id + '"' + (active ? ' aria-current="page"' : '') + '>' + ico(it.icon) + '<span class="grow">' + esc(it.label) + '</span>' + badge + '</a>';
+      return (it.group ? '<div class="g24-nav-label">' + esc(it.group) + '</div>' : '') +
+        '<a href="#/' + it.id + '"' + (active ? ' aria-current="page"' : '') + '><span class="g24-nav-ic">' + ico(it.icon) + '</span><span class="grow">' + esc(it.label) + '</span>' + badge + '</a>';
     }).join('');
+    var cur = nav.querySelector('a[aria-current="page"]');
+    if (cur && nav.scrollHeight > nav.clientHeight) {
+      var nr = nav.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+      if (cr.top < nr.top || cr.bottom > nr.bottom) nav.scrollTop += cr.top - nr.top - nr.height / 2;
+    }
 
     var tabs = state.mode === 'admin' ? ADMIN_TABS : (C.loggedIn ? USER_TABS : [{ id: 'market', label: 'Market', icon: 'store' }, { id: 'catalog', label: 'GPUs', icon: 'cpu' }]);
     var inTabs = tabs.some(function (t) { return t.id !== 'more' && (route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0) || (t.id === 'market' && route.indexOf('market/') === 0)); });
@@ -653,8 +659,10 @@
 
     var foot = document.getElementById('g24-side-foot');
     if (C.loggedIn && state.me) {
-      foot.innerHTML = 'Wallet balance<br><b>' + naira(state.me.balance_kobo) + '</b><br><span>Support: ' + esc(C.supportEmail || '') + '</span>';
+      foot.className = 'g24-side-foot g24-side-wallet' + (state.me.balance_kobo < 50000 ? ' low' : '');
+      foot.innerHTML = sideWallet();
     } else {
+      foot.className = 'g24-side-foot';
       foot.innerHTML = 'Pay as you go in naira. Hourly billing, no commitments.';
     }
   }
@@ -704,6 +712,14 @@
       }).join('') + '</tbody></table></div>';
   }
 
+  function sideWallet() {
+    var low = state.me.balance_kobo < 50000;
+    return '<div class="sw-head"><span class="sw-ic">' + ico('wallet') + '</span><small>Wallet balance</small>' +
+        '<button type="button" data-action="bal-eye" aria-label="' + (balHidden ? 'Show balance' : 'Hide balance') + '" aria-pressed="' + balHidden + '">' + ico(balHidden ? 'eyeoff' : 'eye') + '</button></div>' +
+      '<b class="sw-amt">' + (balHidden ? '₦ ••••••' : naira(state.me.balance_kobo)) + '</b>' +
+      '<span class="sw-note">' + (low ? 'Running low. Top up to keep pods on.' : 'Pay as you go, billed in naira') + '</span>' +
+      (state.mode === 'admin' ? '' : '<a class="sw-btn" href="#/billing">' + ico('plus') + 'Add funds</a>');
+  }
   function lowBalanceBanner() {
     if (!state.me || state.me.balance_kobo >= 50000) return '';
     return '<div class="g24-banner"><span style="color:var(--text)">Your wallet is running low. Top up so your pods keep running.</span>' +
@@ -1298,40 +1314,95 @@
   }
 
   /* Wallet & deposits */
+  var WAL_PER = 20, walTab = 'all', walPage = 1, walTx = [], walDeps = [];
+  function walRow(kind, title, sub, when, right) {
+    return '<li class="g24-hx"><span class="g24-hx-ic ' + kind + '">' + ico(kind === 'wait' ? 'clock' : kind === 'bad' ? 'stop' : 'download') + '</span>' +
+      '<div class="g24-hx-main"><b>' + title + '</b><span>' + sub + '</span></div>' +
+      '<time>' + esc(when) + '</time><div class="g24-hx-amt">' + right + '</div></li>';
+  }
+  function walHistory() {
+    var list = walTab === 'deposits' ? walDeps : walTx;
+    var pages = Math.max(1, Math.ceil(list.length / WAL_PER));
+    walPage = Math.min(Math.max(1, walPage), pages);
+    var rows = list.slice((walPage - 1) * WAL_PER, walPage * WAL_PER);
+    var tabs = [['all', 'All activity', walTx.length], ['deposits', 'Deposits', walDeps.length]].map(function (t) {
+      return '<button type="button" data-action="wal-tab" data-t="' + t[0] + '" aria-pressed="' + (walTab === t[0]) + '">' + t[1] + '<i>' + t[2] + '</i></button>';
+    }).join('');
+    var body;
+    if (!rows.length) {
+      body = walTab === 'deposits' ? emptyState('No deposits yet', 'Your top-ups will show here.') : emptyState('No activity yet', 'Deposits and GPU usage will appear here.');
+    } else if (walTab === 'deposits') {
+      body = '<ul class="g24-hx-list">' + rows.map(function (d) {
+        var kind = d.status === 'paid' ? 'in' : d.status === 'pending' ? 'wait' : 'bad';
+        return walRow(kind, d.method === 'manual' ? 'Bank transfer' : 'Card or transfer (Flutterwave)',
+          d.reference ? 'Ref ' + esc(d.reference) : (d.tx_ref ? 'Ref ' + esc(d.tx_ref) : 'Top-up'),
+          dateStr(d.created_at), '<b>' + naira(d.amount_kobo) + '</b>' + depositPill(d.status));
+      }).join('') + '</ul>';
+    } else {
+      body = '<ul class="g24-hx-list">' + rows.map(function (t) {
+        var pos = t.amount_kobo >= 0;
+        return walRow(pos ? 'in' : 'out', esc(t.type === 'credit' && !pos ? 'Admin adjustment' : txLabel(t.type)), esc(t.note || (pos ? 'Added to wallet' : 'Charged to wallet')),
+          dateStr(t.created_at), '<b class="' + (pos ? 'pos' : '') + '">' + (pos ? '+' : '−') + naira(Math.abs(t.amount_kobo)) + '</b>');
+      }).join('') + '</ul>';
+    }
+    return '<div class="g24-wal-hhead"><div><h3>History</h3><p class="g24-muted">' + (list.length ? list.length + (walTab === 'deposits' ? ' deposit' : ' record') + (list.length === 1 ? '' : 's') + ', ' + WAL_PER + ' per page' : 'Nothing to show yet') + '</p></div>' +
+      '<div class="g24-wal-tabs" role="group" aria-label="History type">' + tabs + '</div></div>' + body +
+      pagerHtml('wal-page', walPage, pages, list.length, WAL_PER, 'History pages');
+  }
+  function walRefresh(scroll) {
+    var box = document.getElementById('g24-wal-hist');
+    if (!box) return;
+    box.innerHTML = walHistory();
+    if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   async function viewBilling() {
-    var data = await Promise.all([api('transactions'), api('deposits')]);
-    var txs = data[0].transactions || [];
-    var deps = data[1].deposits || [];
+    var data = await Promise.all([api('transactions'), api('deposits'), api('analytics?range=30').catch(function () { return null; })]);
+    walTx = data[0].transactions || [];
+    walDeps = data[1].deposits || [];
+    walPage = 1;
+    var tot = (data[2] && data[2].totals) || {};
+    var pend = walDeps.filter(function (d) { return d.status === 'pending'; });
+    var pendSum = pend.reduce(function (n, d) { return n + d.amount_kobo; }, 0);
     var banks = state.me.bank_accounts || [];
     var hasFlw = state.me.flutterwave;
+    var min = naira(state.me.deposit_min_kobo || 0);
 
-    var bankHtml = banks.length ? banks.map(function (b, i) {
-      return '<div class="g24-bank"><div class="grow"><b>' + esc(b.bank) + '</b><div class="g24-muted">' + esc(b.name) + '</div><code>' + esc(b.number) + '</code></div>' +
-        '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(b.number) + '">' + ico('copy') + ' Copy</button></div>';
-    }).join('') : '<div class="g24-muted">Bank details are being set up. Contact support to top up.</div>';
+    var bankHtml = banks.length ? '<div class="g24-wal-banks">' + banks.map(function (b) {
+      return '<div class="g24-wal-bank"><div class="grow"><small>' + esc(b.bank) + '</small><code>' + esc(b.number) + '</code><span>' + esc(b.name) + '</span></div>' +
+        '<button class="g24-copy" type="button" data-action="copy" data-copy="' + esc(b.number) + '" aria-label="Copy account number">' + ico('copy') + ' Copy</button></div>';
+    }).join('') + '</div>' : '<div class="g24-muted">Bank details are being set up. Contact support to top up.</div>';
 
-    return '<div class="g24-enter">' + pageHead('Wallet & Deposits', 'Fund your account in naira. Credits appear as soon as your payment is confirmed.') +
-      '<section class="g24-hero" style="margin-bottom:16px"><div><p style="opacity:.85;font-weight:600">Available balance</p>' +
-        '<div class="g24-hero-bal" data-count="' + state.me.balance_kobo + '" data-fmt="naira">' + naira(state.me.balance_kobo) + '</div>' +
-        '<p>Usage is deducted every 5 minutes while pods run. Pods stop automatically when the balance reaches zero.</p></div>' + heroArt() + '</section>' +
+    function mini(icon, label, value, sub, cls) {
+      return '<div class="g24-wal-mini ' + (cls || '') + '"><span class="ic">' + ico(icon) + '</span><div><small>' + label + '</small><b>' + value + '</b><em>' + sub + '</em></div></div>';
+    }
+
+    return '<div class="g24-enter g24-wal">' + pageHead('Wallet & Deposits', 'Fund your account in naira. Credits appear as soon as your payment is confirmed.') +
       lowBalanceBanner() +
-      '<div class="g24-methods">' +
-        '<div class="g24-card g24-method lift"><div class="g24-stat-ico">' + ico('shieldcheck') + '</div><span class="g24-tag">Instant</span><h4>Pay by card or transfer</h4>' +
-          '<p class="g24-muted">Secure checkout by Flutterwave. Your wallet is credited automatically after payment.</p>' +
-          (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open" style="margin-top:auto">Pay with Flutterwave</button>' : '<button class="g24-btn ghost" type="button" disabled style="margin-top:auto">Not available yet</button>') +
+      '<section class="g24-wal-top">' +
+        '<div class="g24-wal-bal"><div class="g24-wal-bal-head"><span>' + ico('wallet') + 'Available balance</span><i>NGN</i></div>' +
+          '<div class="g24-wal-amt" data-count="' + state.me.balance_kobo + '" data-fmt="naira">' + naira(state.me.balance_kobo) + '</div>' +
+          '<p>Usage is deducted every 5 minutes while pods run. Pods stop by themselves when the balance reaches zero.</p>' +
+          '<div class="g24-wal-cta">' +
+            (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open">' + ico('plus') + 'Add funds</button>' : '') +
+            '<button class="g24-btn ghost" type="button" data-action="manual-open">' + ico('bank') + 'I sent a transfer</button></div></div>' +
+        '<div class="g24-wal-minis">' +
+          mini('download', 'Deposited', naira(tot.deposited_kobo || 0), 'Last 30 days', 'in') +
+          mini('chart', 'Spent on GPUs', naira(tot.spent_kobo || 0), 'Last 30 days') +
+          mini('clock', 'Awaiting confirmation', naira(pendSum), pend.length ? pend.length + ' deposit' + (pend.length === 1 ? '' : 's') + ' being checked' : 'Nothing pending', pend.length ? 'wait' : '') +
+        '</div></section>' +
+      '<h3 class="g24-wal-h">Add funds</h3>' +
+      '<div class="g24-wal-methods">' +
+        '<div class="g24-card g24-wal-method"><div class="g24-wal-mhead"><span class="ic">' + ico('shieldcheck') + '</span><div><h4>Card, transfer or USSD</h4><small>Secure checkout by Flutterwave</small></div><span class="g24-tag">Instant</span></div>' +
+          '<ul class="g24-wal-points"><li>' + ico('check') + 'Your wallet is credited automatically after payment</li><li>' + ico('check') + 'Minimum deposit ' + min + '</li><li>' + ico('check') + 'You come straight back to your wallet</li></ul>' +
+          (hasFlw ? '<button class="g24-btn" type="button" data-action="flw-open">Pay with Flutterwave</button>' : '<button class="g24-btn ghost" type="button" disabled>Not available yet</button>') +
         '</div>' +
-        '<div class="g24-card g24-method lift"><div class="g24-stat-ico">' + ico('bank') + '</div><span class="g24-tag" style="background:var(--accent-soft);color:var(--accent)">Bank transfer</span><h4>Transfer to our account</h4>' +
-          '<p class="g24-muted">Transfer to one of the accounts below, then submit your payment details. We confirm and credit your wallet.</p>' + bankHtml +
-          (tgLink(state.me.telegram) ? '<p class="g24-hint" style="margin-top:10px">After you pay, send a screenshot of your payment to the admin on <a href="' + esc(tgLink(state.me.telegram)) + '" target="_blank" rel="noopener"><b>Telegram</b></a> for faster confirmation.</p>' : '') +
-          '<button class="g24-btn ghost" type="button" data-action="manual-open" style="margin-top:auto">I have sent the transfer</button>' +
+        '<div class="g24-card g24-wal-method"><div class="g24-wal-mhead"><span class="ic alt">' + ico('bank') + '</span><div><h4>Bank transfer</h4><small>Send to our account, then tell us</small></div><span class="g24-tag alt">Manual</span></div>' +
+          bankHtml +
+          (tgLink(state.me.telegram) ? '<p class="g24-hint">After you pay, send a screenshot of your payment to the admin on <a href="' + esc(tgLink(state.me.telegram)) + '" target="_blank" rel="noopener"><b>Telegram</b></a> for faster confirmation.</p>' : '') +
+          '<button class="g24-btn ghost" type="button" data-action="manual-open">I have sent the transfer</button>' +
         '</div>' +
       '</div>' +
-      '<div class="g24-grid two" style="margin-top:14px">' +
-        '<div class="g24-card"><h3>Deposits</h3>' + (deps.length ? '<div class="g24-list">' + deps.map(function (d) {
-          return '<div class="g24-row"><div class="grow"><strong>' + naira(d.amount_kobo) + '</strong><div class="g24-muted">' + (d.method === 'manual' ? 'Bank transfer' : 'Flutterwave') + ' · ' + esc(dateStr(d.created_at, true)) + (d.reference ? ' · ref ' + esc(d.reference) : '') + '</div></div>' + depositPill(d.status) + '</div>';
-        }).join('') + '</div>' : emptyState('No deposits yet', 'Your top-ups will show here.')) + '</div>' +
-        '<div class="g24-card"><h3>Transactions</h3>' + txRows(txs) + '</div>' +
-      '</div></div>';
+      '<div class="g24-card g24-wal-hist" id="g24-wal-hist">' + walHistory() + '</div></div>';
   }
 
   function openFlutterwave() {
@@ -2622,8 +2693,12 @@
       try { localStorage.setItem('g24_hidebal', balHidden ? '1' : '0'); } catch (e) {}
       var box = document.querySelector('.g24-topbal');
       if (box) box.outerHTML = topBalance();
+      var sw = document.querySelector('.g24-side-wallet');
+      if (sw) sw.innerHTML = sideWallet();
     },
     'ad-go': function (el) { adGo(Number(el.dataset.i)); },
+    'wal-tab': function (el) { walTab = el.dataset.t === 'deposits' ? 'deposits' : 'all'; walPage = 1; walRefresh(false); },
+    'wal-page': function (el) { walPage = Math.max(1, Number(el.dataset.p) || 1); walRefresh(true); },
     'gpu-page': function (el) {
       gpuPage = Math.max(1, Number(el.dataset.p) || 1);
       refreshCatalog(true);

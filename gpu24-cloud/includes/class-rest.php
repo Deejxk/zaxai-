@@ -505,7 +505,7 @@ class GPU24_REST
     {
         global $wpdb;
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 100", get_current_user_id()));
+            "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 1000", get_current_user_id()));
         return rest_ensure_response(['transactions' => array_map([__CLASS__, 'format_tx'], $rows)]);
     }
 
@@ -521,7 +521,7 @@ class GPU24_REST
 
     public static function deposits_index()
     {
-        return rest_ensure_response(['deposits' => GPU24_Deposits::list_for(get_current_user_id())]);
+        return rest_ensure_response(['deposits' => GPU24_Deposits::list_for(get_current_user_id(), '', 500)]);
     }
 
     public static function deposits_admin(WP_REST_Request $request)
