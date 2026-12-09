@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""GPU24 Live: camera in, EdenLive 5B out.
+
+The browser sends webcam frames and one reference image over a WebSocket.
+Each chunk, EdenLive renders the camera movement in the look of the reference
+image and the frames go back to the browser. Everything runs on this pod and
+travels over the pod's normal HTTPS address, so no extra network setup is needed.
+"""
+import argparse
+import asyncio
+import base64
+import collections
+import io
+import json
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+from aiohttp import WSMsgType, web
+from PIL import Image
+
+W, H = 1280, 704
+EX = ThreadPoolExecutor(max_workers=1)  # the model lives on one thread
+ENC = ThreadPoolExecutor(max_workers=4)
+STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time()}
+MODEL = None
+TYPES = None
+CURRENT = None  # the one live session; a new visitor takes over
+WORLD = [0]
+
+
+def load(source, weights):
+    global MODEL, TYPES
+    try:
+        sys.path.insert(0, str(source / "reactor"))
+        import edenlive_model as em
+
+        model = em.EdenModel()
+        model.load(source=source, weights=weights)
+        TYPES = em
+        MODEL = model
+        STATUS.update(state="warming", detail="Warming up")
+        rng = np.random.default_rng(0)
+        anchor = em.EdenAnchor(image=rng.integers(0, 256, (H, W, 3), np.uint8), prompt="A person in a room.", seed=0)
+        for i in range(3):
+            began = time.time()
+            model.generate(em.EdenInput(world_id=-1, anchor=anchor if i == 0 else None, prompt="A person in a room.",
+                                        condition=rng.integers(0, 256, (3, H, W, 3), np.uint8)))
+            print("warmup chunk %d: %.2fs" % (i, time.time() - began), flush=True)
+        model.reset()
+        STATUS.update(state="ready", detail="Ready")
+        print("GPU24 LIVE READY", flush=True)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        STATUS.update(state="error", detail=str(e)[:300])
+
+
+def cover(img):
+    img = img.convert("RGB")
+    s = max(W / img.width, H / img.height)
+    nw, nh = max(W, round(img.width * s)), max(H, round(img.height * s))
+    img = img.resize((nw, nh), Image.BILINEAR)
+    l, t = (nw - W) // 2, (nh - H) // 2
+    return img.crop((l, t, l + W, t + H))
+
+
+def decode_frame(data):
+    return np.asarray(cover(Image.open(io.BytesIO(data))), dtype=np.uint8)
+
+
+def encode_frame(arr, width, quality):
+    img = Image.fromarray(arr)
+    if width < W:
+        img = img.resize((width, round(width * H / W) // 2 * 2), Image.BILINEAR)
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=quality)
+    return buf.getvalue()
+
+
+class Session:
+    def __init__(self, ws):
+        self.ws = ws
+        self.frames = collections.deque(maxlen=90)
+        self.alive = True
+        self.running = False
+        self.anchor = None
+        self.prompt = ""
+        self.world = None
+        self.last_t = 0.0
+        self.out_w = 960
+        self.quality = 72
+        self.chunks = 0
+
+    async def send(self, **kw):
+        try:
+            await self.ws.send_str(json.dumps(kw))
+        except Exception:  # noqa: BLE001
+            self.alive = False
+
+
+def generate(sess, cond):
+    em = TYPES
+    fresh = sess.anchor
+    sess.anchor = None
+    res = MODEL.generate(em.EdenInput(world_id=sess.world, anchor=fresh, prompt=sess.prompt, condition=cond))
+    return res.frames
+
+
+async def run(sess):
+    loop = asyncio.get_running_loop()
+    prev_done = None
+    while sess.alive and CURRENT is sess:
+        if not sess.running or MODEL is None or STATUS["state"] != "ready":
+            prev_done = None
+            await asyncio.sleep(0.05)
+            continue
+        new = [f for f in sess.frames if f[0] > sess.last_t]
+        if len(new) < 3:
+            await asyncio.sleep(0.01)
+            continue
+        recent = [f for f in new if f[0] >= new[-1][0] - 1.0]
+        if len(recent) >= 3:
+            new = recent
+        else:
+            new = new[-3:]
+        picks = [new[0], new[len(new) // 2], new[-1]]
+        sess.last_t = new[-1][0]
+        try:
+            began = time.time()
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks]))
+            frames = await loop.run_in_executor(EX, generate, sess, cond)
+            gen_s = time.time() - began
+            jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            sess.running = False
+            await loop.run_in_executor(EX, MODEL.reset)
+            await sess.send(type="error", message="The model stopped: %s. Press Go live to start again." % str(e)[:200])
+            continue
+        if not sess.running:
+            continue
+        now = time.time()
+        cycle = (now - prev_done) if prev_done else gen_s
+        prev_done = now
+        fps = max(4.0, min(30.0, len(jpgs) / max(cycle, 0.05)))
+        sess.chunks += 1
+        await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
+        try:
+            for j in jpgs:
+                await sess.ws.send_bytes(j)
+        except Exception:  # noqa: BLE001
+            sess.alive = False
+    if sess.running:
+        sess.running = False
+
+
+async def ws_handler(request):
+    global CURRENT
+    ws = web.WebSocketResponse(max_msg_size=30 * 1024 * 1024, heartbeat=20)
+    await ws.prepare(request)
+    loop = asyncio.get_running_loop()
+    old = CURRENT
+    sess = Session(ws)
+    CURRENT = sess
+    if old is not None:
+        old.alive = False
+        old.running = False
+        await old.send(type="error", message="Another browser connected to this pod and took over the stream.")
+    await sess.send(type="status", **STATUS)
+    task = asyncio.create_task(run(sess))
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY:
+                sess.frames.append((time.time(), msg.data))
+            elif msg.type == WSMsgType.TEXT:
+                try:
+                    d = json.loads(msg.data)
+                except ValueError:
+                    continue
+                kind = d.get("type")
+                if kind == "start":
+                    if STATUS["state"] != "ready":
+                        await sess.send(type="error", message="The model is still loading. Wait until it says Ready.")
+                        continue
+                    try:
+                        raw = base64.b64decode(d.get("image", "").split(",")[-1])
+                        if not raw or len(raw) > 25 * 1024 * 1024:
+                            raise ValueError("Choose an image up to 25 MB")
+                        pic = Image.open(io.BytesIO(raw))
+                        if pic.width * pic.height > 16_000_000 or min(pic.size) < 32:
+                            raise ValueError("The image is too large or too small")
+                        image = np.asarray(pic.convert("RGB"), dtype=np.uint8)
+                    except Exception as e:  # noqa: BLE001
+                        await sess.send(type="error", message="Could not read the reference image: %s" % str(e)[:120])
+                        continue
+                    prompt = (d.get("prompt") or "").strip() or "A person, detailed, cinematic lighting."
+                    sess.running = False
+                    await loop.run_in_executor(EX, MODEL.reset)
+                    WORLD[0] += 1
+                    sess.world = WORLD[0]
+                    sess.prompt = prompt[:1500]
+                    sess.anchor = TYPES.EdenAnchor(image=image, prompt=sess.prompt, seed=int(d.get("seed") or 0) % (2 ** 31))
+                    sess.out_w = {"low": 640, "mid": 960, "high": 1280}.get(d.get("quality"), 960)
+                    sess.last_t = time.time() - 0.6
+                    sess.chunks = 0
+                    sess.running = True
+                    await sess.send(type="started")
+                elif kind == "prompt":
+                    p = (d.get("prompt") or "").strip()
+                    if p:
+                        sess.prompt = p[:1500]
+                elif kind == "stop":
+                    sess.running = False
+                    if MODEL is not None:
+                        await loop.run_in_executor(EX, MODEL.reset)
+                    await sess.send(type="stopped")
+                elif kind == "ping":
+                    await sess.send(type="status", **STATUS)
+            elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
+                break
+    finally:
+        sess.alive = False
+        was_running = sess.running
+        sess.running = False
+        task.cancel()
+        if CURRENT is sess:
+            CURRENT = None
+            if was_running and MODEL is not None:
+                await loop.run_in_executor(EX, MODEL.reset)
+    return ws
+
+
+async def status(request):
+    return web.json_response(STATUS)
+
+
+async def index(request):
+    return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GPU24 Live</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#050506;color:#f4f4f6;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #1c1c22;position:sticky;top:0;background:#050506;z-index:5}
+.logo{font-weight:800;letter-spacing:-.02em;font-size:18px}.logo b{color:#8b7cf6}
+.pill{margin-left:auto;display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:#111116;border:1px solid #24242c;font-size:13px;color:#b9b9c6}
+.dot{width:8px;height:8px;border-radius:50%;background:#e0a23a}.ok .dot{background:#35d08a}.bad .dot{background:#ef5b5b}.live .dot{background:#ef4444;box-shadow:0 0 0 4px rgba(239,68,68,.25)}
+main{max-width:1240px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px}
+@media(max-width:900px){main{grid-template-columns:1fr;padding:12px}}
+.stage{position:relative;background:#0b0b0f;border:1px solid #1c1c22;border-radius:18px;overflow:hidden;aspect-ratio:1280/704}
+.stage canvas{width:100%;height:100%;display:block;background:#000}
+.badge{position:absolute;left:14px;top:14px;background:#ef4444;color:#fff;font-weight:700;font-size:12px;letter-spacing:.08em;padding:5px 10px;border-radius:7px;display:none}
+.live-on .badge{display:block}
+.hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#8f8fa0}
+.live-on .hint{display:none}
+.pip{position:absolute;right:12px;bottom:12px;width:24%;min-width:110px;border-radius:12px;overflow:hidden;border:1px solid #2a2a33;background:#000;aspect-ratio:1280/704}
+.pip video{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}
+.fs{position:absolute;right:12px;top:12px;background:rgba(10,10,14,.7);border:1px solid #2a2a33;color:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;font-size:13px}
+.stats{margin-top:10px;color:#8f8fa0;font-size:13px;display:flex;gap:16px;flex-wrap:wrap}
+.card{background:#0b0b0f;border:1px solid #1c1c22;border-radius:18px;padding:16px;margin-bottom:14px}
+.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 12px;color:#8f8fa0;font-size:13px}
+.step{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#8b7cf6;color:#0b0b0f;font-weight:800;font-size:12px;align-items:center;justify-content:center;margin-right:8px}
+.drop{display:block;border:1.5px dashed #2f2f3a;border-radius:14px;padding:16px;text-align:center;color:#8f8fa0;cursor:pointer;background:#08080b}
+.drop img{max-width:100%;max-height:170px;border-radius:10px;display:block;margin:0 auto 8px}
+input[type=file]{display:none}
+textarea,select{width:100%;background:#08080b;border:1px solid #24242c;color:#f4f4f6;border-radius:12px;padding:10px 12px;font:inherit;resize:vertical}
+label.sm{display:block;font-size:12px;color:#8f8fa0;margin:10px 0 5px}
+button.btn{width:100%;border:0;border-radius:14px;padding:13px 16px;font:inherit;font-weight:700;cursor:pointer;background:#8b7cf6;color:#0b0b0f}
+button.btn:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:#15151b;color:#f4f4f6;border:1px solid #2a2a33}
+button.stop{background:#ef4444;color:#fff}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.msg{margin-top:10px;font-size:13px;color:#f0b35a;min-height:18px}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:#b9b9c6;margin-top:10px}
+</style></head><body>
+<header><div class="logo">GPU24 <b>Live</b></div><div class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting</span></div></header>
+<main>
+<section>
+  <div class="stage" id="stage">
+    <canvas id="out" width="1280" height="704"></canvas>
+    <div class="hint" id="hint">Upload a reference image, turn on your camera, then press Go live.<br>The picture follows your movement in the look of your image.</div>
+    <div class="badge">LIVE</div>
+    <button class="fs" id="fs" type="button">Full screen</button>
+    <div class="pip"><video id="cam" autoplay playsinline muted></video></div>
+  </div>
+  <div class="stats"><span id="s-fps">Output: -</span><span id="s-gen">Render: -</span><span id="s-lat">Chunks: 0</span></div>
+</section>
+<aside>
+  <div class="card"><h3><span class="step">1</span>Reference image</h3><p>The look you want on screen. Best when it is framed like your camera, for example a person facing forward, head and shoulders.</p>
+    <label class="drop" id="drop"><input type="file" id="file" accept="image/png,image/jpeg,image/webp"><span id="droptext">Tap to choose an image</span></label>
+  </div>
+  <div class="card"><h3><span class="step">2</span>Camera</h3><p>Allow camera access when your browser asks.</p>
+    <button class="btn ghost" id="camb" type="button">Turn on camera</button>
+    <label class="check"><input type="checkbox" id="mirror" checked> Mirror my camera</label>
+  </div>
+  <div class="card"><h3><span class="step">3</span>Go live</h3>
+    <label class="sm" for="prompt">Describe the look (optional, you can change it while live)</label>
+    <textarea id="prompt" rows="3" placeholder="A woman in a red dress in a bright studio, cinematic lighting"></textarea>
+    <label class="sm" for="quality">Picture size sent to your browser</label>
+    <select id="quality"><option value="low">Small, for slow internet</option><option value="mid" selected>Medium</option><option value="high">Full 1280 x 704</option></select>
+    <div style="height:12px"></div>
+    <button class="btn" id="go" type="button" disabled>Go live</button>
+    <div style="height:8px"></div>
+    <button class="btn ghost" id="upd" type="button" disabled>Update look</button>
+    <div class="msg" id="msg"></div>
+  </div>
+</aside>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0;
+var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
+var grab=document.createElement('canvas');grab.width=768;grab.height=422;var gctx=grab.getContext('2d');
+function pill(cls,t){$('pill').className='pill '+cls;$('pilltext').textContent=t}
+function msg(t){$('msg').textContent=t||''}
+function refresh(){$('go').disabled=!(live||(ready&&refData&&stream));$('upd').disabled=!live;$('go').textContent=live?'Stop':'Go live';$('go').className='btn'+(live?' stop':'');$('stage').className='stage'+(live?' live-on':'')}
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname.replace(/\/[^\/]*$/,'/')+'ws');
+  ws.binaryType='blob';
+  ws.onopen=function(){pill('','Connected')};
+  ws.onclose=function(){ready=false;if(live){live=false;stopSend()}pill('bad','Disconnected, retrying');refresh();setTimeout(connect,2500)};
+  ws.onmessage=function(e){
+    if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play()}return}
+    var d=JSON.parse(e.data);
+    if(d.type==='status'){ready=d.state==='ready';if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{pill('',d.detail+'. This takes a few minutes after the pod starts');setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
+    else if(d.type==='started'){live=true;queue=[];startSend();pill('live','Live');msg('Starting. The first picture takes a few seconds.');refresh()}
+    else if(d.type==='chunk'){expect=d.n;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1)msg('')}
+    else if(d.type==='stopped'){live=false;stopSend();pill('ok','Ready');refresh()}
+    else if(d.type==='error'){msg(d.message);live=false;stopSend();if(ready)pill('ok','Ready');refresh()}
+  };
+}
+function play(){
+  if(playing)return;playing=true;
+  (function next(){
+    if(!queue.length){playing=false;return}
+    var b=queue.shift(),gap=1000/Math.max(4,fps);
+    if(queue.length>30)gap*=0.7;
+    createImageBitmap(b).then(function(bm){octx.drawImage(bm,0,0,out.width,out.height);bm.close&&bm.close()}).catch(function(){}).then(function(){
+      var now=performance.now(),wait=Math.max(0,gap-(now-lastDraw));lastDraw=now+wait;setTimeout(next,wait)});
+  })();
+}
+function sendFrame(){
+  if(!live||!ws||ws.readyState!==1||!cam.videoWidth)return;
+  if(ws.bufferedAmount>400000)return;
+  var vw=cam.videoWidth,vh=cam.videoHeight,s=Math.max(grab.width/vw,grab.height/vh),dw=vw*s,dh=vh*s;
+  gctx.save();
+  if($('mirror').checked){gctx.translate(grab.width,0);gctx.scale(-1,1)}
+  gctx.drawImage(cam,(grab.width-dw)/2,(grab.height-dh)/2,dw,dh);gctx.restore();
+  grab.toBlob(function(b){if(b&&live&&ws.readyState===1)ws.send(b)},'image/jpeg',0.72);
+}
+function startSend(){stopSend();sendTimer=setInterval(sendFrame,83)}
+function stopSend(){if(sendTimer){clearInterval(sendTimer);sendTimer=null}}
+$('file').onchange=function(e){var f=e.target.files[0];if(!f)return;if(f.size>25*1024*1024){msg('Choose an image up to 25 MB.');return}
+  var r=new FileReader();r.onload=function(){refData=r.result;$('droptext').textContent=f.name;var old=$('drop').querySelector('img');if(old)old.remove();var im=new Image();im.src=refData;$('drop').insertBefore(im,$('droptext'));refresh()};r.readAsDataURL(f)};
+$('camb').onclick=function(){
+  if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null;cam.srcObject=null;$('camb').textContent='Turn on camera';refresh();return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('This browser cannot use the camera. Try Chrome or Safari.');return}
+  navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false}).then(function(s){stream=s;cam.srcObject=s;$('camb').textContent='Turn off camera';msg('');refresh()}).catch(function(){msg('Camera access was blocked. Allow the camera for this page and try again.')})};
+$('mirror').onchange=function(){cam.style.transform=$('mirror').checked?'scaleX(-1)':'none'};
+$('go').onclick=function(){
+  if(live){ws.send(JSON.stringify({type:'stop'}));return}
+  if(!ws||ws.readyState!==1)return;
+  msg('Sending your image');
+  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,seed:Math.floor(Math.random()*1e9)}));
+};
+$('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
+$('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
+connect();
+})();
+</script></body></html>
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", default="/workspace/EdenLive")
+    ap.add_argument("--weights", default="/workspace/EdenLive/models/EdenLive")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8089)
+    a = ap.parse_args()
+    EX.submit(load, Path(a.source), Path(a.weights))
+    app = web.Application(client_max_size=40 * 1024 * 1024)
+    app.add_routes([web.get("/", index), web.get("/ws", ws_handler), web.get("/status", status)])
+    web.run_app(app, host=a.host, port=a.port, print=None)
+
+
+if __name__ == "__main__":
+    main()

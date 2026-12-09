@@ -69,53 +69,62 @@ class GPU24_Billing
         }
     }
 
-    /** Monthly fee in kobo for keeping a paused pod's files. */
+    /** Hourly fee in kobo for keeping a paused pod's files. */
+    public static function storage_hour_kobo($row)
+    {
+        $gb = (int) ($row->volume_gb ?? 0);
+        return $gb > 0 ? (int) ceil($gb * GPU24_Cloud::volume_kobo_gb_hour(false)) : 0;
+    }
+
+    /** Kept for the app: what a full month (730 hours) of paused storage comes to. */
     public static function storage_month_kobo($row)
     {
         $gb = (int) ($row->volume_gb ?? 0);
         return $gb > 0 ? (int) ceil($gb * GPU24_Cloud::volume_kobo_gb_month()) : 0;
     }
 
-    public static function storage_is_paid($row)
-    {
-        if ((int) ($row->volume_gb ?? 0) <= 0) {
-            return true;
-        }
-        return !empty($row->storage_paid_until) && strtotime($row->storage_paid_until . ' UTC') > time();
-    }
-
     /**
-     * Saved storage is paid monthly. Takes 30 days of storage from the wallet when the
-     * current period has run out. Returns true when storage is paid up.
+     * Saved storage is billed by the hour while a pod is paused, the same way the
+     * GPU is billed while it runs. Charges the time since the last storage charge.
+     * A period already paid in advance (older monthly billing) is honoured first.
      */
     public static function charge_storage($row)
     {
-        if (self::storage_is_paid($row)) {
-            return true;
-        }
-        $fee = self::storage_month_kobo($row);
-        if ($fee <= 0) {
-            return true;
-        }
-        if (self::balance($row->user_id) < $fee) {
-            return false;
-        }
         global $wpdb;
-        self::adjust($row->user_id, -$fee, 'usage', 'Pod ' . $row->pod_id . ' saved storage, ' . (int) $row->volume_gb . ' GB for 30 days');
-        $until = gmdate('Y-m-d H:i:s', time() + 30 * DAY_IN_SECONDS);
-        $wpdb->update($wpdb->prefix . 'gpu24_pods', ['storage_paid_until' => $until], ['id' => $row->id]);
-        $row->storage_paid_until = $until;
-        return true;
+        $gb = (int) ($row->volume_gb ?? 0);
+        if ($gb <= 0 || !in_array($row->status, ['EXITED', 'STOPPED_LOW_BALANCE'], true)) {
+            return;
+        }
+        $now  = time();
+        $last = !empty($row->volume_billed_at) ? strtotime($row->volume_billed_at . ' UTC') : $now;
+        if (!empty($row->storage_paid_until)) {
+            $last = max($last, strtotime($row->storage_paid_until . ' UTC'));
+        }
+        $elapsed = $now - $last;
+        if ($elapsed <= 0) {
+            if (empty($row->volume_billed_at)) {
+                $wpdb->update($wpdb->prefix . 'gpu24_pods', ['volume_billed_at' => gmdate('Y-m-d H:i:s', $now)], ['id' => $row->id]);
+            }
+            return;
+        }
+        $charge = (int) floor($gb * GPU24_Cloud::volume_kobo_gb_hour(false) * $elapsed / 3600);
+        if ($charge < 1) {
+            return; // too small to charge yet; the time carries over to the next run
+        }
+        self::adjust($row->user_id, -$charge, 'usage', 'Pod ' . $row->pod_id . ' saved storage, ' . $gb . ' GB');
+        $stamp = gmdate('Y-m-d H:i:s', $now);
+        $wpdb->update($wpdb->prefix . 'gpu24_pods', ['volume_billed_at' => $stamp], ['id' => $row->id]);
+        $row->volume_billed_at = $stamp;
     }
 
-    /** Paused pods keep their files. Renew the monthly storage fee when a period ends. */
+    /** Paused pods keep their files and pay for storage by the hour. Files are never removed for non-payment. */
     public static function bill_volumes()
     {
         global $wpdb;
         $table = $wpdb->prefix . 'gpu24_pods';
         $rows = $wpdb->get_results("SELECT * FROM {$table} WHERE volume_gb > 0 AND status IN ('EXITED','STOPPED_LOW_BALANCE')");
         foreach ((array) $rows as $row) {
-            self::charge_storage($row); // unpaid storage stays saved; it is collected before the pod can start again
+            self::charge_storage($row);
         }
     }
 

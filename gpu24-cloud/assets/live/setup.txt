@@ -1,0 +1,24 @@
+#!/bin/bash
+# GPU24 Live Camera setup for EdenLive 5B. Runs on every pod start; finished steps are skipped or quick.
+set -x
+export PIP_BREAK_SYSTEM_PACKAGES=1 HF_HUB_ENABLE_HF_TRANSFER=0
+mkdir -p /workspace && cd /workspace || exit 1
+[ -d EdenLive/.git ] || git clone --depth 1 https://github.com/VAST-AI-Research/EdenLive.git || exit 1
+cd /workspace/EdenLive || exit 1
+pip install -q "huggingface_hub[cli]" av decord pandas pyarrow imageio imageio-ffmpeg ftfy "diffusers>=0.38" "transformers>=4.50" "accelerate>=1.0" safetensors PyYAML || exit 1
+pip install -q --no-deps -e . || exit 1
+hf download VAST-AI/EdenLive --local-dir models/EdenLive --include "dit-5b/*" --include "vae-5b/*" --include "decoder-5b/*" --include "scheduler-5b/*" --include "umt5/*" --include "vision-encoder/*" || exit 1
+touch /workspace/EDENLIVE_READY
+cd /workspace/EdenLive/realtime || exit 1
+pip install -q --ignore-installed cryptography
+pip install -q --no-deps -e ./flashdreams -e ./integrations_v2/eden || exit 1
+grep -v -E "^(numpy|huggingface-hub|transformers|diffusers|accelerate|safetensors|filelock|urllib3|playwright)==" requirements.txt > /tmp/req-live.txt
+pip install -q -r /tmp/req-live.txt
+pip install -q aiohttp pillow || exit 1
+curl -fsSL -o /workspace/g24live.new "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24live.txt?v=$(date +%s)" && mv /workspace/g24live.new /workspace/g24live.py
+[ -f /workspace/g24live.py ] || exit 1
+export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 EDEN_MODEL_ROOT=/workspace/EdenLive/models/EdenLive
+if [ -f /tmp/g24live.pid ]; then kill "$(cat /tmp/g24live.pid)" 2>/dev/null; sleep 2; fi
+nohup python /workspace/g24live.py --port 8089 > /workspace/eden-live.log 2>&1 &
+echo $! > /tmp/g24live.pid
+echo EDENLIVE LIVE STARTED

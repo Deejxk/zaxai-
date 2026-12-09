@@ -135,6 +135,7 @@ class GPU24_REST
             'company'            => $s['company'],
             'support_email'      => $s['support_email'],
             'whatsapp'           => $s['whatsapp'],
+            'telegram'           => (string) ($s['telegram'] ?? ''),
             'deposit_min_kobo'   => GPU24_Deposits::min_kobo(),
             'bank_accounts'      => GPU24_Cloud::bank_accounts($s),
             'flutterwave'        => GPU24_Deposits::flw_enabled(),
@@ -213,7 +214,8 @@ class GPU24_REST
             'volume_gb'   => (int) ($row->volume_gb ?? 0),
             'storage_month_kobo' => GPU24_Billing::storage_month_kobo($row),
             'storage_paid_until' => $row->storage_paid_until ?? null,
-            'storage_due' => in_array($row->status, ['EXITED', 'STOPPED_LOW_BALANCE'], true) && !GPU24_Billing::storage_is_paid($row),
+            'storage_hour_kobo' => GPU24_Billing::storage_hour_kobo($row),
+            'storage_due' => in_array($row->status, ['EXITED', 'STOPPED_LOW_BALANCE'], true) && (int) $row->volume_gb > 0 && GPU24_Billing::balance($row->user_id) <= 0,
             'password'    => (string) ($row->secret ?? ''),
             'created_at'  => $row->created_at,
         ];
@@ -413,9 +415,7 @@ class GPU24_REST
             return self::error('gpu24_pod_deleted', 'This pod was deleted and cannot be started again.', 409);
         }
         if ($action === 'start') {
-            if (!GPU24_Billing::charge_storage($row)) {
-                return self::error('gpu24_insufficient_funds', sprintf('The monthly storage fee of NGN %s for this pod is due. Add funds, then start it again.', number_format(GPU24_Billing::storage_month_kobo($row) / 100, 2)), 402);
-            }
+            GPU24_Billing::charge_storage($row); // storage used up to this moment
             if (GPU24_Billing::balance($row->user_id) < (int) $row->rate_cents) {
                 return self::error('gpu24_insufficient_funds', 'Add funds before starting this pod.', 402);
             }
@@ -431,7 +431,6 @@ class GPU24_REST
             }
             GPU24_Billing::settle($row);
             $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null, 'volume_billed_at' => current_time('mysql', true)], ['id' => $row->id]);
-            GPU24_Billing::charge_storage($row); // first month of saved storage; later months renew automatically
         }
         return rest_ensure_response(self::format_pod(self::find_pod($row->pod_id)));
     }
@@ -481,6 +480,7 @@ class GPU24_REST
             return $res;
         }
         global $wpdb;
+        GPU24_Billing::charge_storage($row);
         GPU24_Billing::settle($row);
         $wpdb->update($wpdb->prefix . 'gpu24_pods', ['status' => 'TERMINATED', 'last_billed_at' => null], ['id' => $row->id]);
         return rest_ensure_response(['deleted' => true, 'id' => $row->pod_id]);
@@ -549,6 +549,7 @@ class GPU24_REST
         return rest_ensure_response([
             'deposit'  => GPU24_Deposits::format($row),
             'whatsapp' => $settings['whatsapp'],
+            'telegram' => (string) ($settings['telegram'] ?? ''),
         ]);
     }
 
@@ -692,6 +693,7 @@ class GPU24_REST
             'deposit_min_naira'  => (int) $s['deposit_min_naira'],
             'support_email'      => (string) $s['support_email'],
             'whatsapp'           => (string) $s['whatsapp'],
+            'telegram'           => (string) ($s['telegram'] ?? ''),
             'company'            => (string) $s['company'],
             'container_disk_max' => (int) $s['container_disk_max'],
             'volume_max'         => (int) $s['volume_max'],
@@ -706,7 +708,7 @@ class GPU24_REST
         $s = GPU24_Cloud::settings();
         $clear_catalog = false;
 
-        $text = ['company' => 'sanitize_text_field', 'whatsapp' => 'sanitize_text_field', 'flw_public_key' => 'sanitize_text_field'];
+        $text = ['company' => 'sanitize_text_field', 'whatsapp' => 'sanitize_text_field', 'telegram' => 'sanitize_text_field', 'flw_public_key' => 'sanitize_text_field'];
         foreach ($text as $k => $fn) {
             if (isset($p[$k])) {
                 $s[$k] = $fn((string) $p[$k]);

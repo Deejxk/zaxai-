@@ -505,7 +505,7 @@
     var st = String(p.status).toUpperCase();
     var out = '';
     if (st === 'RUNNING' || st === 'PENDING') {
-      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" data-vol="' + (p.volume_gb || 0) + '" data-fee="' + (p.storage_month_kobo || 0) + '" data-paid="' + esc(p.storage_paid_until || '') + '" aria-label="Pause pod">' + ico('pause') + 'Pause</button>';
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" data-vol="' + (p.volume_gb || 0) + '" data-fee="' + (p.storage_hour_kobo || 0) + '" data-paid="' + esc(p.storage_paid_until || '') + '" aria-label="Pause pod">' + ico('pause') + 'Pause</button>';
     } else if (st !== 'TERMINATED') {
       out += '<button class="g24-btn sm" type="button" data-action="pod-start" data-id="' + esc(p.id) + '" aria-label="Resume pod">' + ico('play') + 'Resume</button>';
     }
@@ -1107,6 +1107,7 @@
         '</div>' +
         '<div class="g24-card g24-method lift"><div class="g24-stat-ico">' + ico('bank') + '</div><span class="g24-tag" style="background:var(--accent-soft);color:var(--accent)">Bank transfer</span><h4>Transfer to our account</h4>' +
           '<p class="g24-muted">Transfer to one of the accounts below, then submit your payment details. We confirm and credit your wallet.</p>' + bankHtml +
+          (tgLink(state.me.telegram) ? '<p class="g24-hint" style="margin-top:10px">After you pay, send a screenshot of your payment to the admin on <a href="' + esc(tgLink(state.me.telegram)) + '" target="_blank" rel="noopener"><b>Telegram</b></a> for faster confirmation.</p>' : '') +
           '<button class="g24-btn ghost" type="button" data-action="manual-open" style="margin-top:auto">I have sent the transfer</button>' +
         '</div>' +
       '</div>' +
@@ -1168,17 +1169,29 @@
     });
   }
 
+  function tgLink(v) {
+    v = String(v || '').trim();
+    if (!v) return '';
+    if (/^https?:\/\//i.test(v)) return /^https?:\/\/(t\.me|telegram\.me)\//i.test(v) ? v : '';
+    if (/^\+?\d[\d\s]{6,}$/.test(v)) return 'https://t.me/+' + v.replace(/\D/g, '');
+    v = v.replace(/^@/, '').replace(/^t\.me\//i, '');
+    return /^[A-Za-z0-9_]{4,32}$/.test(v) ? 'https://t.me/' + v : '';
+  }
+
   function openSubmitted(res) {
     var d = res.deposit;
     var wa = res.whatsapp ? '<a class="g24-btn" target="_blank" rel="noopener" href="https://wa.me/' + String(res.whatsapp).replace(/\D/g, '') +
       '?text=' + encodeURIComponent('Hi, I just sent a bank transfer of ' + naira(d.amount_kobo) + '. Reference: ' + d.tx_ref + '. Please confirm and top up my GPU24 wallet.') + '">Send proof on WhatsApp</a>' : '';
+    var tg = tgLink(res.telegram || (state.me && state.me.telegram));
+    var tgText = 'Hi, I just sent a bank transfer of ' + naira(d.amount_kobo) + '. Reference: ' + d.tx_ref + '. Here is my payment screenshot.';
+    var tgBtn = tg ? '<a class="g24-btn' + (wa ? ' ghost' : '') + '" target="_blank" rel="noopener" href="' + esc(tg) + '" data-action="tg-proof" data-text="' + esc(tgText) + '">Send screenshot on Telegram</a>' : '';
     openModal({
       title: 'Deposit submitted',
       noForm: true,
       body: '<div style="text-align:center"><div class="g24-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>' +
         '<h3 style="margin-bottom:6px">We have your ' + naira(d.amount_kobo) + ' transfer details</h3>' +
-        '<p class="g24-muted">Reference <b>' + esc(d.tx_ref) + '</b>. Send your transfer receipt to speed up confirmation.</p></div>',
-      actions: wa + '<button class="g24-btn ghost" type="button" data-action="close-modal">Done</button>',
+        '<p class="g24-muted">Reference <b>' + esc(d.tx_ref) + '</b>. Send your transfer receipt to speed up confirmation.</p>' + (tg ? '<p class="g24-hint">On Telegram, attach the screenshot of your payment. Your message with the reference is copied for you to paste.</p>' : '') + '</div>',
+      actions: wa + tgBtn + '<button class="g24-btn ghost" type="button" data-action="close-modal">Done</button>',
     });
   }
 
@@ -1358,6 +1371,7 @@
           '<div class="g24-field"><label for="s-banks">Bank accounts</label><textarea class="g24-textarea" id="s-banks" name="bank_accounts" rows="4" placeholder="Bank | Account name | Account number">' + esc(s.bank_accounts) + '</textarea><span class="g24-hint">One per line: Bank | Account name | Account number</span></div>' +
           '<div class="g24-form-grid"><div class="g24-field"><label for="s-min">Minimum deposit (₦)</label><input class="g24-input" id="s-min" name="deposit_min_naira" type="number" value="' + esc(s.deposit_min_naira) + '"></div>' +
           '<div class="g24-field"><label for="s-wa">WhatsApp number</label><input class="g24-input" id="s-wa" name="whatsapp" placeholder="2348012345678" value="' + esc(s.whatsapp) + '"></div></div>' +
+          '<div class="g24-field"><label for="s-tg">Telegram username</label><input class="g24-input" id="s-tg" name="telegram" placeholder="@yourusername" value="' + esc(s.telegram || '') + '"><span class="g24-hint">Users get a button to send their payment screenshot to this Telegram account after a bank transfer.</span></div>' +
         '</div>' +
         '<div class="g24-card"><h3>Flutterwave</h3>' +
           '<div class="g24-field"><label for="s-fpk">Public key</label><input class="g24-input" id="s-fpk" name="flw_public_key" value="' + esc(s.flw_public_key) + '"></div>' +
@@ -1537,7 +1551,7 @@
       ['How is GPU usage billed?', 'Usage is deducted from your naira wallet every 5 minutes while a pod runs. Stopped pods are not billed.'],
       ['What if my wallet runs out?', 'Running pods stop automatically so you never owe more than your balance. Add funds and start them again.'],
       ['Are the models really free?', 'The models are free and open source, so there are no licence fees from us. You only pay for the GPU time you use.'],
-      ['Where is my data stored?', 'Keep your files in /workspace. They stay saved when you pause a pod, for a monthly storage fee, and are removed only when you delete the pod.'],
+      ['Where is my data stored?', 'Keep your files in /workspace. They stay saved when you pause a pod, for a small hourly storage fee, and are removed only when you delete the pod.'],
     ];
     return '<div class="g24-enter">' + pageHead('Support', 'Answers to common questions, or get in touch.') +
       '<div class="g24-grid two"><div class="g24-card g24-faq">' + faqs.map(function (f) {
@@ -1717,7 +1731,7 @@
             '<div><span>GPU rental</span><b id="ml-rate">—</b></div>' +
             (m.volume > 0 ? '<div><span>Storage (' + Math.max(10, m.volume) + ' GB)</span><b id="ml-store">—</b></div>' : '') +
             '<div><span>Covered by your wallet</span><b id="ml-hours">—</b></div>' +
-            '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Pause any time: your model stays saved for a monthly storage fee and resumes without downloading again.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
+            '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Pause any time: your model stays saved for a small hourly storage fee and resumes without downloading again.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
           '</div>' +
           (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ml-consent"> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
           (C.loggedIn ? '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>'
@@ -1859,15 +1873,15 @@
     if (!p.volume_gb || String(p.status).toUpperCase() === 'TERMINATED') return '';
     var paused = /EXITED|STOPPED/.test(String(p.status).toUpperCase());
     var paid = p.storage_paid_until && tsOf(p.storage_paid_until) > Date.now();
-    var line = p.storage_due ? '<span class="g24-pill danger">Payment due</span>'
+    var line = p.storage_due ? '<span class="g24-pill danger">Add funds</span>'
       : paid ? '<span class="g24-pill ok">Paid until ' + esc(dateStr(p.storage_paid_until, true)) + '</span>'
-      : '<span class="g24-pill">Included while running</span>';
+      : paused ? '<span class="g24-pill ok">Billed hourly</span>' : '<span class="g24-pill">Included while running</span>';
     return '<div class="g24-card"><h3>Saved storage</h3><div class="g24-list">' +
       '<div class="g24-row"><div class="grow g24-muted">Space for your model and files</div><b>' + p.volume_gb + ' GB</b></div>' +
-      '<div class="g24-row"><div class="grow g24-muted">Price while paused</div><b>' + naira(p.storage_month_kobo) + ' / month</b></div>' +
+      '<div class="g24-row"><div class="grow g24-muted">Price while paused</div><b>' + hourly(p.storage_hour_kobo) + '</b></div>' +
       '<div class="g24-row"><div class="grow g24-muted">Status</div>' + line + '</div></div>' +
-      '<p class="g24-hint" style="margin-top:10px">' + (p.storage_due ? 'Add funds to keep this pod saved. The fee is collected before the pod can resume.'
-        : paused ? 'Your model is saved. Storage renews every 30 days from your wallet until you delete the pod.'
+      '<p class="g24-hint" style="margin-top:10px">' + (p.storage_due ? 'Your wallet is empty. Your files are still saved and storage keeps adding up by the hour. Add funds before you resume.'
+        : paused ? 'Your model is saved. Storage is charged by the hour from your wallet until you resume or delete the pod.'
         : 'Pause the pod to stop GPU billing. Your model stays saved and resumes without downloading again.') + '</p></div>';
   }
 
@@ -2215,6 +2229,11 @@
     'toggle-theme': function () { toggleTheme(); },
     'toggle-mode': function () { toggleMode(); },
     'close-modal': function () { closeModal(); },
+    'tg-proof': function (el) {
+      try { if (navigator.clipboard) navigator.clipboard.writeText(el.dataset.text || ''); } catch (err) { /* copy is optional */ }
+      toast('Message copied. Paste it on Telegram and attach your screenshot.');
+      window.open(el.getAttribute('href'), '_blank', 'noopener');
+    },
     'nav-back': function () { go(state.prevRoute || defaultRoute(state.mode)); },
     'nav-home': function () { go(defaultRoute(state.mode)); },
     'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
@@ -2301,8 +2320,8 @@
       var paid = el.dataset.paid && tsOf(el.dataset.paid) > Date.now();
       var body = vol > 0
         ? '<p>Your model and files (' + vol + ' GB) stay saved. GPU billing stops now.</p>' +
-          '<div class="g24-note"><b>Saved storage: ' + naira(fee) + ' per month</b><br>' +
-          (paid ? 'Already paid until ' + esc(dateStr(el.dataset.paid, true)) + '. Nothing is charged now.' : 'The first month is taken from your wallet now and renews every 30 days while the pod is paused.') + '</div>' +
+          '<div class="g24-note"><b>Saved storage: ' + hourly(fee) + '</b><br>' +
+          (paid ? 'Already paid until ' + esc(dateStr(el.dataset.paid, true)) + '. Nothing is charged now.' : 'Charged by the hour from your wallet while the pod is paused. It stops when you resume or delete the pod.') + '</div>' +
           '<p class="g24-muted">Press Resume any time. Nothing is downloaded again.</p>'
         : '<p>GPU billing stops now. This pod has no saved storage, so files inside it may not be kept.</p>';
       openModal({ title: 'Pause this pod?', body: body, submit: 'Pause pod',
