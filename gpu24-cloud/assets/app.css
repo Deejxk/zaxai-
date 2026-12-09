@@ -932,3 +932,16 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
 
 .g24-ad-cta, .g24-ad-cta:hover { text-decoration: none; }
 .g24-ad-eden .g24-ad-cta { color: #111; } .g24-ad-eden .g24-ad-cta.alt { color: #fff; }
+
+/* ---------- v1.9.4: open-source labels, market banners ---------- */
+.g24-osbadge { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 99px; color: #34d399; background: rgba(16,185,129,.12); border: 1px solid rgba(16,185,129,.35); white-space: nowrap; }
+.g24-osbadge.w { color: #93c5fd; background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.35); }
+.g24-osbadge .ico { width: 12px; height: 12px; }
+.g24-ad-meta { align-self: center; font-size: 12.5px; font-weight: 600; opacity: .92; padding: 6px 12px; border-radius: 99px; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px); }
+.g24-ad .g24-ad-btns { margin-top: 16px; align-items: center; }
+.g24-ad .g24-ad-btns .g24-ad-cta { margin-top: 0; }
+.g24-ad { box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.g24-ad h2 { text-shadow: 0 2px 18px rgba(0,0,0,.35); }
+.g24-market .g24-ads { margin-bottom: 14px; }
+.g24-mhero.g24-mhero-slim { padding-top: 18px; padding-bottom: 18px; }
+.g24-mhero-slim h2 { font-size: 20px; margin: 8px 0 12px; }

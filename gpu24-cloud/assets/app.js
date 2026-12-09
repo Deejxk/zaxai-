@@ -535,7 +535,13 @@
     { id: 'wan-video', tag: 'Video', title: 'Wan 2.2 video generator', line: 'Create cinematic clips from text or from a single image.', pts: ['Text to video', 'Image to video', 'Cinematic quality'], icon: 'video', bg: 'linear-gradient(135deg,#3b0764 0%,#be185d 55%,#fb7185 100%)' },
   ];
   var adTimer = null;
-  function adSlider() {
+  function adMeta(id) {
+    var m = ((state.models && state.models.models) || []).find(function (x) { return x.id === id; });
+    if (!m) return '';
+    var from = state.gpus ? modelFrom(m) : 0;
+    return '<span class="g24-ad-meta">' + (isOpenSource(m) ? 'Open source' : 'Open weights') + (from ? ' · from ' + hourly(from) : '') + '</span>';
+  }
+  function adSlider(market) {
     var have = {};
     ((state.models && state.models.models) || []).forEach(function (m) { have[m.id] = 1; });
     var list = ADS.filter(function (a) { return have[a.id]; });
@@ -543,7 +549,7 @@
     return '<section class="g24-ads" aria-label="Featured models"><div class="g24-ads-track" id="g24-ads-track">' + list.map(function (a, i) {
       if (a.eden) {
         return '<div class="g24-ad g24-ad-eden" style="background-image:url(' + esc((C.assetsUrl || '') + 'img/edenlive-banner.jpg') + ')">' +
-          '<div class="g24-ad-txt"><span class="g24-ad-tag g24-ad-live"><i></i>New · EdenLive by VAST</span>' +
+          '<div class="g24-ad-txt"><span class="g24-ad-tag g24-ad-live"><i></i>New · EdenLive by VAST</span> <span class="g24-ad-tag">Open source</span>' +
           '<h2>EdenLive 5B &amp; 14B</h2><p>The real-time video model. Give it a rough game or 3D recording and it renders a realistic, cinematic video that follows every move.</p>' +
           '<ul><li>' + ico('check') + '720p with 5B</li><li>' + ico('check') + 'Highest detail with 14B</li><li>' + ico('check') + 'Installs itself in minutes</li></ul>' +
           '<div class="g24-ad-btns"><a class="g24-ad-cta" href="#/market/edenlive-5b">' + ico('play') + 'Deploy 5B</a>' +
@@ -553,7 +559,7 @@
       return '<a class="g24-ad" href="#/market/' + a.id + '" style="background:' + a.bg + '" aria-label="' + esc(a.title) + '">' +
         '<div class="g24-ad-txt"><span class="g24-ad-tag">' + esc(a.tag) + '</span><h2>' + esc(a.title) + '</h2><p>' + esc(a.line) + '</p>' +
         '<ul>' + a.pts.map(function (x) { return '<li>' + ico('check') + esc(x) + '</li>'; }).join('') + '</ul>' +
-        '<span class="g24-ad-cta">Deploy now ' + ico('chevron') + '</span></div>' +
+        '<div class="g24-ad-btns"><span class="g24-ad-cta">Deploy now ' + ico('chevron') + '</span>' + adMeta(a.id) + '</div></div>' +
         '<div class="g24-ad-art" aria-hidden="true"><i></i><i></i>' + ico(a.icon) + '</div></a>';
     }).join('') + '</div><div class="g24-ads-dots" id="g24-ads-dots">' + list.map(function (a, i) {
       return '<button type="button" data-action="ad-go" data-i="' + i + '" aria-label="Banner ' + (i + 1) + '"' + (i === 0 ? ' class="on"' : '') + '></button>';
@@ -667,6 +673,10 @@
     return g ? (g.secure_kobo || g.community_kobo) : null;
   }
 
+  function isOpenSource(m) { return /apache|mit\b|bsd|gpl|mpl/i.test(m.license || ''); }
+  function openBadge(m) {
+    return '<span class="g24-osbadge' + (isOpenSource(m) ? '' : ' w') + '" title="Licence: ' + esc(m.license || '') + '">' + ico('code') + (isOpenSource(m) ? 'Open source' : 'Open weights') + '</span>';
+  }
   function modelCard(m, cats) {
     var ready = !!m.image;
     var icon = CAT_ICON[m.category] || 'code';
@@ -677,7 +687,7 @@
         '<span class="g24-mcard-cat">' + esc(cats[m.category] || m.category) + '</span></div>' +
         (m.featured ? '<span class="g24-mcard-star" title="Popular">' + ico('spark') + '</span>' : '') + '</div>' +
       '<p class="g24-summary">' + esc(m.summary) + '</p>' +
-      '<div class="g24-chips">' + m.tags.slice(0, 3).map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') +
+      '<div class="g24-chips">' + openBadge(m) + m.tags.slice(0, 2).map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') +
         (m.consent_required ? '<span class="g24-chip g24-chip-warn">Consent required</span>' : '') + '</div>' +
       '<div class="g24-mcard-meta"><div><span>GPU memory</span><b>' + m.min_vram_gb + ' GB+</b></div>' +
         '<div><span>GPU from</span><b>' + (from ? hourly(from) : '—') + '</b></div>' +
@@ -721,10 +731,10 @@
     var catList = [['all', 'All models', 'grid', models.length]].concat(Object.keys(cats).filter(function (k) { return counts[k]; }).map(function (k) { return [k, cats[k], CAT_ICON[k] || 'code', counts[k]]; }));
 
     return '<div class="g24-enter g24-market">' +
-      '<section class="g24-mhero">' +
-        '<span class="g24-eyebrow">' + ico('spark') + ' Model Market</span>' +
-        '<h2>Deploy open AI models in one click</h2>' +
-        '<p>Image, video, voice, language, training and 3D. Pick a model, choose a GPU, and it installs itself. You only pay for GPU time.</p>' +
+      adSlider(true) +
+      '<section class="g24-mhero g24-mhero-slim">' +
+        '<div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('spark') + ' Model Market · Open source</span>' +
+        '<h2>Deploy open-source AI models in one click</h2></div></div>' +
         '<div class="g24-msearch">' + ico('search') + '<input type="search" id="g24-model-search" placeholder="Search ' + models.length + ' models, for example video, voice clone or Flux" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
         '<div class="g24-mstats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span><span><b>' + catList.length + '</b> categories</span><span><b>₦0</b> licence fees</span><span><b>1-click</b> deploy</span></div>' +
       '</section>' +
@@ -1598,7 +1608,7 @@
     return '<div class="g24-enter">' +
       '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Model Market</a>' +
       '<section class="g24-model-hero"><div class="g24-model-hero-ico">' + ico(CAT_ICON[m.category] || 'code') + '</div>' +
-        '<div class="grow"><div class="g24-model-badges"><span class="g24-free">Free to install</span>' + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div>' +
+        '<div class="grow"><div class="g24-model-badges"><span class="g24-free">Free to install</span>' + openBadge(m) + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div>' +
         '<h2>' + esc(m.name) + '</h2><p>' + esc(m.summary) + '</p>' +
         '<div class="g24-chips">' + m.tags.map(function (t) { return '<span class="g24-chip">' + esc(t) + '</span>'; }).join('') + '</div></div></section>' +
       '<div class="g24-workspace-grid">' +
@@ -2068,7 +2078,7 @@
     animateCounts(view);
     animateDonut(view);
     if (route === 'deploy') updateEstimate();
-    if (route === 'dashboard') startAds(); else if (adTimer) { clearInterval(adTimer); adTimer = null; }
+    if (route === 'dashboard' || route === 'market') startAds(); else if (adTimer) { clearInterval(adTimer); adTimer = null; }
     if (route.indexOf('pods/') === 0) loadUsage();
     view.classList.toggle('g24-edge', route === 'assistant');
     root.classList.toggle('g24-assist', route === 'assistant');
