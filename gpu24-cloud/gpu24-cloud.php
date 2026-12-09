@@ -3,7 +3,7 @@
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
  * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
- * Version:           2.4.2
+ * Version:           2.4.3
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '2.4.2');
+define('GPU24_VERSION', '2.4.3');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
@@ -88,7 +88,7 @@ final class GPU24_Cloud
             'api_key'            => '',
             'markup_percent'     => 30,
             'usd_ngn_rate'       => 1600,
-            'images'             => "runpod/pytorch:2.4.2-py3.11-cuda12.4.2-devel-ubuntu22.04\nrunpod/comfyui:latest\nrunpod/stable-diffusion:latest",
+            'images'             => "runpod/pytorch:2.4.3-py3.11-cuda12.4.3-devel-ubuntu22.04\nrunpod/comfyui:latest\nrunpod/stable-diffusion:latest",
             'company'            => 'GPU24',
             'support_email'      => get_option('admin_email'),
             'whatsapp'           => '',

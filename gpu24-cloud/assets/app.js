@@ -452,10 +452,10 @@
     var lift = 0;
     if (kb > 0) {
       // Keyboard reported by the browser; newer iPhones also float a typing toolbar and a site-name pill above it.
-      lift = kb + ((ios26 || floatingBars) ? (app ? 54 : 94) : 0);
+      lift = kb + (ios ? 4 : 0); // the reported size already includes the iPhone's typing toolbar
     } else if (ios && onChat && portrait && sh && Date.now() - chatFocusAt > 650) {
       // The keyboard is open but the browser did not report its size.
-      if (full < sh * 0.7) lift = (ios26 || floatingBars) ? (app ? 54 : 94) : 0; // page already shrank to the keyboard
+      if (full < sh * 0.7) lift = 0; // page already shrank to the keyboard
       else lift = Math.round(sh * 0.48);
     } else if (under > 0) {
       lift = Math.min(96, under);
