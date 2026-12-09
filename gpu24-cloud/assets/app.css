@@ -1039,3 +1039,27 @@ html[data-theme="light"] .g24-keybox, html[data-theme="light"] .g24-snippet, htm
   --accent: #8b7cf6; --accent-hover: #a394ff; --accent-soft: rgba(139, 124, 246, .14);
   color: var(--text);
 }
+
+
+/* v2.1 — Twin Fan logo (follows light and dark mode) and photo banners */
+.g24-mark { width: 46px; height: 32px; flex: none; display: block; --logo-a: #a394ff; --logo-b: #0b0b0d; }
+html[data-theme="light"] .g24-mark { --logo-a: #35249b; --logo-b: #ffffff; }
+.g24-fan { animation: g24-fan-spin 3.2s linear infinite; }
+.g24-fan.rev { animation-direction: reverse; }
+@keyframes g24-fan-spin { to { transform: rotate(360deg); } }
+.g24-brand:hover .g24-fan, .g24-top-logo:hover .g24-fan { animation-duration: 1s; }
+.g24-brand-text strong { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.g24-top-logo { display: none; align-items: center; text-decoration: none; flex: none; }
+@media (max-width: 960px) {
+  .g24-top-logo { display: flex; }
+  .g24-top-logo .g24-mark { width: 40px; height: 28px; }
+  .g24-assist .g24-top-logo { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .g24-fan { animation: none; } }
+.g24-ad-photo { grid-template-columns: 1fr !important; background-size: cover; background-position: center right; min-height: 270px; }
+.g24-ad-photo::after { background: linear-gradient(90deg, rgba(5,5,10,.93) 0%, rgba(5,5,10,.74) 40%, rgba(5,5,10,.10) 78%), linear-gradient(0deg, rgba(5,5,10,.5), transparent 45%) !important; }
+.g24-ad-photo p { max-width: 46ch; }
+@media (max-width: 640px) {
+  .g24-ad-photo { min-height: 300px; background-position: 72% center; }
+  .g24-ad-photo::after { background: linear-gradient(0deg, rgba(5,5,10,.95) 0%, rgba(5,5,10,.78) 55%, rgba(5,5,10,.22) 100%) !important; }
+}

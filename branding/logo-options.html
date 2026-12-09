@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GPU24 logo options</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#050506;color:#f4f4f6;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;padding:28px 18px 60px}
+h1{font-size:26px;letter-spacing:-.02em;margin:0 0 4px;text-align:center}.lead{color:#9a9aa6;text-align:center;margin:0 0 26px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;max-width:1280px;margin:0 auto}
+.card{background:#0b0b0d;border:1px solid #25252c;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.head{display:flex;align-items:center;gap:10px}.num{width:30px;height:30px;border-radius:50%;background:#8b7cf6;color:#0b0b0d;font-weight:800;display:grid;place-items:center;flex:none}
+.head b{font-size:16px}.head span{display:block;color:#9a9aa6;font-size:13px}
+.big{display:grid;place-items:center;padding:16px 0;border-radius:16px;background:radial-gradient(120% 120% at 50% 0%,#1d1840,#0b0b0d 70%)}
+.big svg{width:112px;height:112px}
+.strip{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;border:1px solid #25252c}
+.strip svg{width:36px;height:36px;flex:none}.strip .w{font-weight:800;font-size:19px;letter-spacing:-.02em;line-height:1}.strip .w i{font-style:normal;color:#8b7cf6}
+.strip small{display:block;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#9a9aa6;margin-top:3px}
+.strip.dark{background:#000}.strip.light{background:#f5f6fa;border-color:#e1e4ee;color:#12131a}.strip.light .w i{color:#6a58e8}.strip.light small{color:#636779}
+.fav{display:flex;align-items:center;gap:12px;color:#9a9aa6;font-size:12.5px}
+.tab{display:flex;align-items:center;gap:8px;background:#1b1b21;border-radius:10px 10px 0 0;padding:8px 14px 8px 10px;color:#e8e8ee;font-size:12.5px}
+.tab svg{width:16px;height:16px}.fav svg.s32{width:32px;height:32px}
+/* animations */
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes draw{0%{stroke-dashoffset:var(--len)}55%,100%{stroke-dashoffset:0}}
+@keyframes rise{0%{transform:translateY(5px);opacity:0}30%{opacity:1}100%{transform:translateY(-9px);opacity:0}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+@keyframes glow{0%,100%{opacity:.25}50%{opacity:.9}}
+@keyframes scan{0%{transform:translateX(-30px)}100%{transform:translateX(30px)}}
+@keyframes blink{0%,60%,100%{opacity:1}75%{opacity:.2}}
+.spin{animation:spin 2.4s linear infinite;transform-box:fill-box;transform-origin:center}
+.spin.slow{animation-duration:5s}.spin.rev{animation-direction:reverse}
+.p1{animation:pulse 1.6s ease-in-out infinite}.p2{animation:pulse 1.6s ease-in-out .4s infinite}.p3{animation:pulse 1.6s ease-in-out .8s infinite}.p4{animation:pulse 1.6s ease-in-out 1.2s infinite}
+.draw{stroke-dasharray:var(--len);animation:draw 2.8s ease-in-out infinite alternate}
+.r1{animation:rise 1.8s ease-in infinite}.r2{animation:rise 1.8s ease-in .6s infinite}.r3{animation:rise 1.8s ease-in 1.2s infinite}
+.f1{animation:float 2.4s ease-in-out infinite}.f2{animation:float 2.4s ease-in-out .3s infinite}.f3{animation:float 2.4s ease-in-out .6s infinite}
+.glow{animation:glow 1.8s ease-in-out infinite}.blink{animation:blink 2s linear infinite}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<h1>GPU24 logo options</h1>
+<p class="lead">10 animated designs. Each shows the large mark, how it sits in the header in dark and light mode, and the favicon in a browser tab. Tell me the number you want.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b3a6ff"/><stop offset="1" stop-color="#6450e6"/></linearGradient>
+<linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7df0d0"/><stop offset="1" stop-color="#8b7cf6"/></linearGradient>
+
+<!-- 1 Chip Core: chip with pins and 24 -->
+<symbol id="l1" viewBox="0 0 48 48">
+  <g stroke="#b3a6ff" stroke-width="2.4" stroke-linecap="round">
+    <path class="p1" d="M17 4v5M24 4v5M31 4v5"/><path class="p2" d="M44 17h-5M44 24h-5M44 31h-5"/>
+    <path class="p3" d="M17 44v-5M24 44v-5M31 44v-5"/><path class="p4" d="M4 17h5M4 24h5M4 31h5"/>
+  </g>
+  <rect x="9" y="9" width="30" height="30" rx="8" fill="url(#g)"/>
+  <rect x="13" y="13" width="22" height="22" rx="5" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>
+  <text x="24" y="29.5" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="14" fill="#fff" letter-spacing="-.5">24</text>
+</symbol>
+
+<!-- 2 Single-fan graphics card -->
+<symbol id="l2" viewBox="0 0 48 48">
+  <rect x="3" y="12" width="3" height="26" rx="1.5" fill="#b3a6ff"/>
+  <rect x="6" y="13" width="38" height="20" rx="5" fill="url(#g)"/>
+  <rect x="10" y="33" width="14" height="3.5" rx="1" fill="#b3a6ff"/><rect x="26" y="33" width="5" height="3.5" rx="1" fill="#b3a6ff"/>
+  <circle cx="20" cy="23" r="7.6" fill="#0b0b0d"/>
+  <g class="spin"><circle cx="20" cy="23" r="7.6" fill="none"/><path d="M20 23c0-4 2-6.5 4.5-6.2M20 23c3.5-2 6.6-1.200 7.300 1.400M20 23c3.500 2 4.300 5 2.600 7M20 23c0 4-2 6.500-4.500 6.200M20 23c-3.500 2-6.600 1.200-7.300-1.400M20 23c-3.500-2-4.300-5-2.600-7" stroke="#b3a6ff" stroke-width="2" stroke-linecap="round" fill="none"/></g>
+  <circle cx="20" cy="23" r="1.7" fill="#fff"/>
+  <g stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path class="p1" d="M33 18h7"/><path class="p2" d="M33 23h7"/><path class="p3" d="M33 28h7"/></g>
+</symbol>
+
+<!-- 3 Twin-fan card -->
+<symbol id="l3" viewBox="0 0 48 48">
+  <rect x="2" y="13" width="44" height="21" rx="6" fill="url(#g)"/>
+  <rect x="7" y="34" width="16" height="3.500" rx="1" fill="#b3a6ff"/>
+  <g><circle cx="14" cy="23.5" r="7.200" fill="#0b0b0d"/><g class="spin"><circle cx="14" cy="23.5" r="7" fill="none"/><path d="M14 16.800v13.400M7.300 23.500h13.400M9.300 18.800l9.400 9.400M18.700 18.800l-9.400 9.400" stroke="#b3a6ff" stroke-width="1.700" stroke-linecap="round"/></g><circle cx="14" cy="23.500" r="1.600" fill="#fff"/></g>
+  <g><circle cx="34" cy="23.500" r="7.200" fill="#0b0b0d"/><g class="spin rev"><circle cx="34" cy="23.500" r="7" fill="none"/><path d="M34 16.800v13.400M27.300 23.500h13.400M29.300 18.800l9.400 9.400M38.700 18.800l-9.400 9.400" stroke="#b3a6ff" stroke-width="1.700" stroke-linecap="round"/></g><circle cx="34" cy="23.500" r="1.600" fill="#fff"/></g>
+  <circle class="blink" cx="24" cy="16.500" r="1.300" fill="#7df0d0"/>
+</symbol>
+
+<!-- 4 Circuit G -->
+<symbol id="l4" viewBox="0 0 48 48">
+  <rect x="4" y="4" width="40" height="40" rx="11" fill="url(#g)"/>
+  <path class="draw" style="--len:74" d="M33 17.500a11 11 0 1 0 1.800 9.500H25" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="25" cy="27" r="2.600" fill="#fff"/><circle class="p1" cx="33" cy="17.500" r="2.600" fill="#7df0d0"/>
+  <g stroke="#fff" stroke-opacity=".45" stroke-width="1.600" stroke-linecap="round"><path d="M10 4v-0M4 14h3M4 34h3M44 14h-3M44 34h-3M14 44v-3M34 44v-3M14 4v3M34 4v3"/></g>
+</symbol>
+
+<!-- 5 Hex core with orbit -->
+<symbol id="l5" viewBox="0 0 48 48">
+  <path d="M24 3l18 10.500v21L24 45 6 34.500v-21z" fill="none" stroke="url(#g)" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="15.500" y="15.500" width="17" height="17" rx="4.500" fill="url(#g)"/>
+  <g stroke="#b3a6ff" stroke-width="1.800" stroke-linecap="round"><path d="M20 12v3.500M28 12v3.500M20 32.500V36M28 32.500V36M12 20h3.500M12 28h3.500M32.500 20H36M32.500 28H36"/></g>
+  <rect class="p1" x="20.500" y="20.500" width="7" height="7" rx="1.800" fill="#fff"/>
+  <g class="spin slow"><circle cx="24" cy="24" r="21" fill="none"/><circle cx="24" cy="3.200" r="2.600" fill="#7df0d0"/></g>
+</symbol>
+
+<!-- 6 Turbine ring -->
+<symbol id="l6" viewBox="0 0 48 48">
+  <circle cx="24" cy="24" r="20" fill="url(#g)"/>
+  <circle cx="24" cy="24" r="15.500" fill="#0b0b0d"/>
+  <g class="spin"><circle cx="24" cy="24" r="15" fill="none"/>
+    <path d="M24 24c-1-6 2-11.500 7-13 .500 5.500-2 10.500-7 13zM24 24c5.700-2.200 11.800-.400 14.500 4-4.500 3.200-10.200 3.200-14.500-4zM24 24c4.700 3.800 6.200 10 3.800 14.600-5-2.300-7.900-7.200-3.800-14.600zM24 24c1 6-2 11.500-7 13-.500-5.500 2-10.500 7-13zM24 24c-5.700 2.200-11.800.400-14.500-4 4.500-3.200 10.200-3.200 14.500 4zM24 24c-4.700-3.800-6.200-10-3.800-14.600 5 2.300 7.900 7.200 3.800 14.600z" fill="#b3a6ff"/></g>
+  <circle cx="24" cy="24" r="3.400" fill="#fff"/>
+</symbol>
+
+<!-- 7 Cloud chip -->
+<symbol id="l7" viewBox="0 0 48 48">
+  <path d="M13 36a9 9 0 0 1-1.300-17.900A12.500 12.500 0 0 1 36 16.500 10 10 0 0 1 35.500 36z" fill="url(#g)"/>
+  <rect x="17" y="20" width="14" height="12" rx="3" fill="#0b0b0d"/>
+  <g stroke="#0b0b0d" stroke-width="1.700" stroke-linecap="round"><path d="M20.500 17.500V20M24 17.500V20M27.500 17.500V20M20.500 32v2.500M24 32v2.500M27.500 32v2.500"/></g>
+  <rect class="p1" x="20.500" y="23" width="7" height="6" rx="1.500" fill="#7df0d0"/>
+  <g fill="#b3a6ff"><circle class="r1" cx="17" cy="43" r="1.600"/><circle class="r2" cx="24" cy="43" r="1.600"/><circle class="r3" cx="31" cy="43" r="1.600"/></g>
+</symbol>
+
+<!-- 8 Stacked cluster -->
+<symbol id="l8" viewBox="0 0 48 48">
+  <g class="f3"><path d="M24 26l18 8-18 8-18-8z" fill="#5a47d6"/></g>
+  <g class="f2"><path d="M24 17l18 8-18 8-18-8z" fill="#8b7cf6"/></g>
+  <g class="f1"><path d="M24 8l18 8-18 8-18-8z" fill="url(#g)"/><path d="M24 11.500l9.500 4.300-9.500 4.300-9.500-4.300z" fill="#0b0b0d" fill-opacity=".55"/><circle class="p1" cx="24" cy="15.800" r="1.900" fill="#7df0d0"/></g>
+</symbol>
+
+<!-- 9 Pulse chip -->
+<symbol id="l9" viewBox="0 0 48 48">
+  <g stroke="#b3a6ff" stroke-width="2.200" stroke-linecap="round"><path d="M16 4v4M24 4v4M32 4v4M16 44v-4M24 44v-4M32 44v-4M4 16h4M4 32h4M44 16h-4M44 32h-4"/></g>
+  <rect x="8" y="8" width="32" height="32" rx="9" fill="#0b0b0d" stroke="url(#g)" stroke-width="3"/>
+  <path class="draw" style="--len:52" d="M11 24h7l3-7 5 14 3.500-7H37" fill="none" stroke="url(#g2)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</symbol>
+
+<!-- 10 Power bolt chip -->
+<symbol id="l10" viewBox="0 0 48 48">
+  <rect class="glow" x="5" y="5" width="38" height="38" rx="12" fill="#8b7cf6" opacity=".4"/>
+  <g stroke="#b3a6ff" stroke-width="2.200" stroke-linecap="round"><path d="M17 3v4M31 3v4M17 45v-4M31 45v-4M3 17h4M3 31h4M45 17h-4M45 31h-4"/></g>
+  <rect x="8" y="8" width="32" height="32" rx="9" fill="url(#g)"/>
+  <path d="M26.500 12L16 26h7l-1.500 10L32 22h-7z" fill="#fff"/>
+</symbol>
+</defs></svg>
+
+<div class="grid" id="grid"></div>
+<script>
+var names=[
+ ['Chip Core','A GPU chip with "24" on it. The pins light up in turn.'],
+ ['Graphics Card','A GPU card seen from the front with a spinning fan.'],
+ ['Twin Fan','A wide two-fan GPU card. Both fans spin.'],
+ ['Circuit G','The letter G drawn as a circuit trace on a chip.'],
+ ['Hex Core','A chip inside a hexagon with a dot in orbit.'],
+ ['Turbine','A GPU cooling fan as a round badge. The blades spin.'],
+ ['Cloud GPU','A chip inside a cloud, sending data upward.'],
+ ['GPU Cluster','Stacked GPU layers that float, for a GPU cloud.'],
+ ['Pulse Chip','A chip with a live signal line running through it.'],
+ ['Power Chip','A chip with a power bolt and a soft glow.']
+];
+var h='';
+names.forEach(function(n,i){var id='#l'+(i+1),u='<use href="'+id+'"/>';
+ h+='<div class="card"><div class="head"><div class="num">'+(i+1)+'</div><div><b>'+n[0]+'</b><span>'+n[1]+'</span></div></div>'+
+ '<div class="big"><svg viewBox="0 0 48 48">'+u+'</svg></div>'+
+ '<div class="strip dark"><svg viewBox="0 0 48 48">'+u+'</svg><div><div class="w">GPU<i>24</i></div><small>Cloud console</small></div></div>'+
+ '<div class="strip light"><svg viewBox="0 0 48 48">'+u+'</svg><div><div class="w">GPU<i>24</i></div><small>Cloud console</small></div></div>'+
+ '<div class="fav"><div class="tab"><svg viewBox="0 0 48 48">'+u+'</svg>GPU24 Cloud</div><svg class="s32" viewBox="0 0 48 48">'+u+'</svg><span>Favicon</span></div></div>';
+});
+document.getElementById('grid').innerHTML=h;
+</script>
+</body></html>

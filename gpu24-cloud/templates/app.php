@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" id="g24-theme-color" content="#000000">
 <link rel="manifest" href="<?php echo esc_url(home_url('/gpu24/?g24_pwa=manifest')); ?>">
+<link rel="icon" type="image/svg+xml" id="g24-favicon" href="<?php echo esc_url(GPU24_URL . 'assets/img/favicon-dark.svg?v=' . GPU24_VERSION); ?>" data-base="<?php echo esc_url(GPU24_URL . 'assets/img/favicon-'); ?>" data-v="<?php echo esc_attr(GPU24_VERSION); ?>">
 <link rel="icon" type="image/png" sizes="192x192" href="<?php echo esc_url(GPU24_URL . 'assets/img/icon-192.png'); ?>">
 <link rel="apple-touch-icon" href="<?php echo esc_url(GPU24_URL . 'assets/img/apple-touch-icon.png'); ?>">
 <meta name="mobile-web-app-capable" content="yes">
@@ -28,6 +29,8 @@ if (!defined('ABSPATH')) {
   document.documentElement.setAttribute('data-theme', t);
   var m = document.getElementById('g24-theme-color');
   if (m) m.setAttribute('content', t === 'light' ? '#f5f6fa' : '#000000');
+  var f = document.getElementById('g24-favicon');
+  if (f) f.setAttribute('href', f.getAttribute('data-base') + t + '.svg?v=' + f.getAttribute('data-v'));
 })();
 </script>
 <link rel="stylesheet" href="<?php echo esc_url(GPU24_URL . 'assets/app.css?v=' . GPU24_VERSION); ?>">
@@ -39,7 +42,7 @@ if (!defined('ABSPATH')) {
 
   <aside class="g24-side" aria-label="Primary navigation">
     <a class="g24-brand" href="#/" data-route-home>
-      <span class="g24-logo" aria-hidden="true">G</span>
+      <svg class="g24-mark" viewBox="0 0 64 44" aria-hidden="true"><rect x="2" y="4" width="60" height="30" rx="9.5" fill="var(--logo-a)"/><circle cx="19" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(19 19)"><g class="g24-fan" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><circle cx="45" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(45 19)"><g class="g24-fan rev" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><rect x="11" y="36.500" width="21" height="4.500" rx="2.200" fill="var(--logo-a)"/></svg>
       <span class="g24-brand-text"><strong><?php echo esc_html($settings['company'] ?? 'GPU24'); ?></strong><small>Cloud console</small></span>
     </a>
     <nav id="g24-nav" class="g24-nav"></nav>
@@ -52,6 +55,7 @@ if (!defined('ABSPATH')) {
         <button class="g24-icon-btn" type="button" data-action="nav-back" aria-label="Go back" title="Back"><svg class="ico flip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></button>
         <button class="g24-icon-btn" type="button" data-action="nav-home" aria-label="Go to home" title="Home"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></button>
       </div>
+      <a class="g24-top-logo" href="#/" data-route-home aria-label="Home"><svg class="g24-mark" viewBox="0 0 64 44" aria-hidden="true"><rect x="2" y="4" width="60" height="30" rx="9.5" fill="var(--logo-a)"/><circle cx="19" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(19 19)"><g class="g24-fan" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><circle cx="45" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(45 19)"><g class="g24-fan rev" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><rect x="11" y="36.500" width="21" height="4.500" rx="2.200" fill="var(--logo-a)"/></svg></a>
       <div class="g24-top-title">
         <h1 id="g24-title">GPU Console</h1>
         <p id="g24-sub"></p>

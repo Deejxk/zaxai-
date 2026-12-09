@@ -378,6 +378,8 @@
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('g24_theme', theme); } catch (e) {}
     syncBarColor();
+    var fav = document.getElementById('g24-favicon');
+    if (fav) fav.setAttribute('href', fav.getAttribute('data-base') + theme + '.svg?v=' + fav.getAttribute('data-v'));
     var btn = document.getElementById('g24-theme');
     var next = theme === 'dark' ? 'light' : 'dark';
     btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
@@ -634,11 +636,11 @@
           (have['edenlive-14b'] ? '<a class="g24-ad-cta alt" href="#/market/edenlive-14b">Deploy 14B ' + ico('chevron') + '</a>' : '') + '</div></div>' +
           '<span class="g24-ad-shot">Rendered on GPU24</span></div>';
       }
-      return '<a class="g24-ad" href="#/market/' + a.id + '" style="background:' + a.bg + '" aria-label="' + esc(a.title) + '">' +
+      return '<a class="g24-ad g24-ad-photo" href="#/market/' + a.id + '" style="background-image:url(' + esc((C.assetsUrl || '') + 'img/ad-' + a.id + '.jpg') + ')" aria-label="' + esc(a.title) + '">' +
         '<div class="g24-ad-txt"><span class="g24-ad-tag">' + esc(a.tag) + '</span><h2>' + esc(a.title) + '</h2><p>' + esc(a.line) + '</p>' +
         '<ul>' + a.pts.map(function (x) { return '<li>' + ico('check') + esc(x) + '</li>'; }).join('') + '</ul>' +
         '<div class="g24-ad-btns"><span class="g24-ad-cta">Deploy now ' + ico('chevron') + '</span>' + adMeta(a.id) + '</div></div>' +
-        '<div class="g24-ad-scene" aria-hidden="true">' + (AD_ART[a.id] || '') + '</div></a>';
+        (a.id === 'comfyui-flux' ? '<span class="g24-ad-shot">Made with Flux on GPU24</span>' : '') + '</a>';
     }).join('') + '</div><div class="g24-ads-dots" id="g24-ads-dots">' + list.map(function (a, i) {
       return '<button type="button" data-action="ad-go" data-i="' + i + '" aria-label="Banner ' + (i + 1) + '"' + (i === 0 ? ' class="on"' : '') + '></button>';
     }).join('') + '</div></section>';
