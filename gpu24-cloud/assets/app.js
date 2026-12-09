@@ -488,6 +488,7 @@
   function closeSheet(instant) {
     var sh = document.getElementById('g24-sheet');
     if (!sh) return;
+    document.documentElement.classList.remove('g24-sheet-open');
     if (instant) { sh.remove(); return; }
     sh.classList.remove('open');
     setTimeout(function () { if (sh.parentNode) sh.remove(); }, 260);
@@ -518,26 +519,37 @@
     void panel.offsetHeight;
     sh.classList.add('open');
 
-    // Slide down to close.
+    // Slide down to close. Only the sheet moves: the page behind is held still.
+    document.documentElement.classList.add('g24-sheet-open');
     var startY = 0, dy = 0, t0 = 0, dragging = false;
+    var back = sh.querySelector('.g24-sheet-back');
+    back.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
     panel.addEventListener('touchstart', function (e) {
-      if (panel.scrollTop > 0) return;
-      dragging = true; startY = e.touches[0].clientY; dy = 0; t0 = Date.now();
-      panel.style.transition = 'none';
+      dragging = panel.scrollTop <= 0;
+      startY = e.touches[0].clientY; dy = 0; t0 = Date.now();
+      if (dragging) panel.style.transition = 'none';
     }, { passive: true });
     panel.addEventListener('touchmove', function (e) {
-      if (!dragging) return;
-      dy = Math.max(0, e.touches[0].clientY - startY);
+      var move = e.touches[0].clientY - startY;
+      var canScroll = panel.scrollHeight > panel.clientHeight + 1;
+      if (!dragging) { if (!canScroll) e.preventDefault(); return; }
+      if (move <= 0) {
+        // Finger moving up: scroll the sheet's own content if it is long, otherwise do nothing.
+        if (canScroll) { dragging = false; panel.style.transition = ''; panel.style.transform = ''; back.style.opacity = ''; return; }
+        e.preventDefault(); dy = 0; panel.style.transform = ''; return;
+      }
+      e.preventDefault();
+      dy = move;
       panel.style.transform = 'translateY(' + dy + 'px)';
-      sh.querySelector('.g24-sheet-back').style.opacity = String(Math.max(0, 1 - dy / 320));
-    }, { passive: true });
+      back.style.opacity = String(Math.max(0, 1 - dy / 320));
+    }, { passive: false });
     function end() {
       if (!dragging) return;
       dragging = false;
       panel.style.transition = '';
       var fast = dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5;
       if (dy > 90 || fast) { panel.style.transform = 'translateY(100%)'; closeSheet(); }
-      else { panel.style.transform = ''; sh.querySelector('.g24-sheet-back').style.opacity = ''; }
+      else { panel.style.transform = ''; back.style.opacity = ''; }
     }
     panel.addEventListener('touchend', end);
     panel.addEventListener('touchcancel', end);

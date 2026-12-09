@@ -1205,3 +1205,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (max-width: 960px) {
   html.g24-lock .g24 { min-height: 0 !important; height: auto !important; top: 0; bottom: var(--kb, 0px); transition: bottom .18s ease-out; }
 }
+
+/* While the More sheet is open the page behind does not scroll or bounce */
+html.g24-sheet-open, html.g24-sheet-open body { overscroll-behavior: none; }
+.g24-sheet, .g24-sheet-back { touch-action: none; overscroll-behavior: contain; }
+.g24-sheet-panel { touch-action: pan-y; overscroll-behavior: contain; }
