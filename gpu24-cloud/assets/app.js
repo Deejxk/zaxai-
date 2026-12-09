@@ -55,6 +55,7 @@
     menu: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
@@ -331,7 +332,7 @@
     assistant: ['AI Assistant', 'Describe what you need, by text or voice'],
     catalog: ['GPU Catalog', 'Live GPU availability and hourly pricing in naira'],
     deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
-    pods: ['My Pods', 'Start, stop and connect to your pods'],
+    pods: ['My Pods', 'Pause, resume and connect to your pods'],
     endpoints: ['Serverless', 'Endpoints that scale to zero and bill only while working'],
     analytics: ['Analytics', 'Spending, deposits and usage over time'],
     billing: ['Wallet & Deposits', 'Fund your account by card, transfer or bank'],
@@ -460,9 +461,9 @@
     var s = String(status || '').toUpperCase();
     if (s === 'RUNNING') return '<span class="g24-pill ok">Running</span>';
     if (s === 'PENDING') return '<span class="g24-pill warn">Starting</span>';
-    if (s === 'STOPPED_LOW_BALANCE') return '<span class="g24-pill danger">Stopped · low balance</span>';
-    if (s === 'TERMINATED') return '<span class="g24-pill danger">Terminated</span>';
-    if (s === 'EXITED') return '<span class="g24-pill">Stopped</span>';
+    if (s === 'STOPPED_LOW_BALANCE') return '<span class="g24-pill danger">Paused · low balance</span>';
+    if (s === 'TERMINATED') return '<span class="g24-pill danger">Deleted</span>';
+    if (s === 'EXITED') return '<span class="g24-pill">Paused · saved</span>';
     return '<span class="g24-pill">' + esc(s || 'Unknown') + '</span>';
   }
   function depositPill(status) {
@@ -499,12 +500,12 @@
     var st = String(p.status).toUpperCase();
     var out = '';
     if (st === 'RUNNING' || st === 'PENDING') {
-      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" aria-label="Stop pod">' + ico('stop') + 'Stop</button>';
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" data-vol="' + (p.volume_gb || 0) + '" data-fee="' + (p.storage_month_kobo || 0) + '" data-paid="' + esc(p.storage_paid_until || '') + '" aria-label="Pause pod">' + ico('pause') + 'Pause</button>';
     } else if (st !== 'TERMINATED') {
-      out += '<button class="g24-btn sm" type="button" data-action="pod-start" data-id="' + esc(p.id) + '" aria-label="Start pod">' + ico('play') + 'Start</button>';
+      out += '<button class="g24-btn sm" type="button" data-action="pod-start" data-id="' + esc(p.id) + '" aria-label="Resume pod">' + ico('play') + 'Resume</button>';
     }
     if (st !== 'TERMINATED') {
-      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-terminate" data-id="' + esc(p.id) + '" aria-label="Terminate pod">' + ico('trash') + '</button>';
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-terminate" data-id="' + esc(p.id) + '" aria-label="Delete pod" title="Delete pod">' + ico('trash') + '</button>';
     }
     return out;
   }
@@ -890,7 +891,7 @@
             statusPill(p.status) + '<div class="g24-actions">' + podButtons(p) + '</div></div>';
         }).join('') + '</div></div>'
       : emptyState('No pods yet', 'Deploy a model or a GPU to see it here.', '<a class="g24-btn" href="#/market">Open Model Market</a>');
-    return '<div class="g24-enter">' + pageHead('My Pods', 'Start, stop and connect to your pods.', '<a class="g24-btn" href="#/market">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
+    return '<div class="g24-enter">' + pageHead('My Pods', 'Pause, resume and connect to your pods. Paused pods keep your model saved.', '<a class="g24-btn" href="#/market">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
   }
 
   async function viewPod(id) {
@@ -1269,19 +1270,19 @@
         ['Check your wallet balance', 'curl ' + base + '/me \\\n  -H "Authorization: Bearer ' + key + '"'],
         ['List GPUs and prices', 'curl ' + base + '/gpus \\\n  -H "Authorization: Bearer ' + key + '"'],
         ['Deploy a GPU with a model', 'curl -X POST ' + base + '/pods \\\n  -H "Authorization: Bearer ' + key + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model_id": "comfyui", "gpu_id": "NVIDIA GeForce RTX 4090", "gpu_count": 1, "cloud_type": "SECURE"}\''],
-        ['Stop a GPU', 'curl -X POST ' + base + '/pods/POD_ID/stop \\\n  -H "Authorization: Bearer ' + key + '"'],
+        ['Pause a GPU (keeps your model)', 'curl -X POST ' + base + '/pods/POD_ID/pause \\\n  -H "Authorization: Bearer ' + key + '"'],
       ],
       python: [
         ['Set up (pip install requests)', 'import requests\n\nAPI = "' + base + '"\nHEADERS = {"Authorization": "Bearer ' + key + '"}'],
         ['Check your wallet balance', 'me = requests.get(f"{API}/me", headers=HEADERS).json()\nprint(me["balance_kobo"] / 100, "naira")'],
         ['Deploy a GPU with a model', 'pod = requests.post(f"{API}/pods", headers=HEADERS, json={\n    "model_id": "comfyui",\n    "gpu_id": "NVIDIA GeForce RTX 4090",\n    "gpu_count": 1,\n    "cloud_type": "SECURE",\n}).json()\nprint(pod["id"], pod["status"])'],
-        ['Stop a GPU', 'requests.post(f"{API}/pods/{pod[\'id\']}/stop", headers=HEADERS)'],
+        ['Pause a GPU (keeps your model)', 'requests.post(f"{API}/pods/{pod[\'id\']}/pause", headers=HEADERS)'],
       ],
       node: [
         ['Set up (Node 18 or newer)', 'const API = "' + base + '";\nconst headers = {\n  Authorization: "Bearer ' + key + '",\n  "Content-Type": "application/json",\n};'],
         ['Check your wallet balance', 'const me = await fetch(`${API}/me`, { headers }).then((r) => r.json());\nconsole.log(me.balance_kobo / 100, "naira");'],
         ['Deploy a GPU with a model', 'const pod = await fetch(`${API}/pods`, {\n  method: "POST",\n  headers,\n  body: JSON.stringify({\n    model_id: "comfyui",\n    gpu_id: "NVIDIA GeForce RTX 4090",\n    gpu_count: 1,\n    cloud_type: "SECURE",\n  }),\n}).then((r) => r.json());\nconsole.log(pod.id, pod.status);'],
-        ['Stop a GPU', 'await fetch(`${API}/pods/${pod.id}/stop`, { method: "POST", headers });'],
+        ['Pause a GPU (keeps your model)', 'await fetch(`${API}/pods/${pod.id}/pause`, { method: "POST", headers });'],
       ],
       env: [
         ['Add these two lines to your project\'s .env file', 'GPU24_API_URL=' + base + '\nGPU24_API_KEY=' + key],
@@ -1363,8 +1364,9 @@
       ['POST', '/pods', 'Deploy a pod (image, gpu_id, gpu_count, cloud_type, ports, consent)'],
       ['GET', '/pods/{id}', 'Pod status and connection details'],
       ['POST', '/pods/{id}/start', 'Start a stopped pod'],
-      ['POST', '/pods/{id}/stop', 'Stop a pod'],
-      ['DELETE', '/pods/{id}', 'Terminate a pod'],
+      ['POST', '/pods/{id}/pause', 'Pause a pod. The model and files stay saved'],
+      ['POST', '/pods/{id}/resume', 'Resume a paused pod'],
+      ['DELETE', '/pods/{id}', 'Delete a pod and its files forever'],
       ['GET', '/analytics?range=30', 'Spend and usage series'],
       ['GET', '/endpoints', 'List your serverless endpoints'],
       ['POST', '/endpoints', 'Create a serverless endpoint'],
@@ -1388,7 +1390,7 @@
       ['How is GPU usage billed?', 'Usage is deducted from your naira wallet every 5 minutes while a pod runs. Stopped pods are not billed.'],
       ['What if my wallet runs out?', 'Running pods stop automatically so you never owe more than your balance. Add funds and start them again.'],
       ['Are the models really free?', 'The models are free and open source, so there are no licence fees from us. You only pay for the GPU time you use.'],
-      ['Where is my data stored?', 'Use the persistent volume for files you want to keep. Container disk is cleared when a pod is terminated.'],
+      ['Where is my data stored?', 'Keep your files in /workspace. They stay saved when you pause a pod, for a monthly storage fee, and are removed only when you delete the pod.'],
     ];
     return '<div class="g24-enter">' + pageHead('Support', 'Answers to common questions, or get in touch.') +
       '<div class="g24-grid two"><div class="g24-card g24-faq">' + faqs.map(function (f) {
@@ -1437,7 +1439,7 @@
     'Pick a GPU with enough memory for this model. We recommend the one shown below.',
     'Launch. The model installs automatically. Installation is free.',
     'When the status turns to Ready, open the workspace and start experimenting.',
-    'Stop the pod when you are done. Billing stops as soon as it is stopped.',
+    'Pause the pod when you are done. GPU billing stops and your model stays saved.',
   ];
 
   async function viewModel(id) {
@@ -1477,7 +1479,7 @@
             'Choose Secure or Community cloud. Community is usually cheaper; Secure runs in certified data centres.',
             (m.consent_required ? 'Tick the consent box, then press' : 'Press') + ' "Install & launch". GPU24 installs ' + m.name + ' on the GPU automatically. There is nothing to set up yourself.',
             'You are taken to the pod page, which shows the progress. When the status turns to Ready, the workspace opens on that page.',
-            'Press Stop when you are finished so GPU billing stops' + (m.volume > 0 ? '; your files stay saved until you terminate the pod.' : '.'),
+            'Press Pause when you are finished so GPU billing stops' + (m.volume > 0 ? '; your model stays saved and resumes without downloading again.' : '.'),
           ].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>' +
             '<p class="g24-hint" style="margin-top:12px">Prefer code? Deploy it automatically from your own project with an API key: send <code>{"model_id": "' + esc(m.id) + '", "gpu_id": "' + esc(rec ? rec.id : 'GPU_ID') + '"}</code> to <code>POST /pods</code>. ' + (C.loggedIn ? '<a href="#/api-keys">Get an API key</a>.' : '') + '</p></div>' +
           '<div class="g24-card"><h3>How to use it</h3><ol class="g24-steps-list">' + steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></div>' +
@@ -1504,7 +1506,7 @@
             '<div><span>GPU rental</span><b id="ml-rate">—</b></div>' +
             (m.volume > 0 ? '<div><span>Storage (' + Math.max(10, m.volume) + ' GB)</span><b id="ml-store">—</b></div>' : '') +
             '<div><span>Covered by your wallet</span><b id="ml-hours">—</b></div>' +
-            '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Your files stay saved when you stop the pod, for a small storage fee, until you terminate it.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
+            '<p>You pay for GPU time while the pod runs.' + (m.volume > 0 ? ' Pause any time: your model stays saved for a monthly storage fee and resumes without downloading again.' : ' Stopped pods are not billed.') + ' No platform fee on top of the rental.</p>' +
           '</div>' +
           (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ml-consent"> <span>I have consent from everyone whose face, voice or likeness this model uses, I will label synthetic media, and I accept the acceptable-use policy.</span></label>' : '') +
           (C.loggedIn ? '<button class="g24-btn g24-btn-xl" type="button" id="ml-launch" data-action="model-launch" data-id="' + esc(m.id) + '"' + (ready ? '' : ' disabled') + '>' + ico('rocket') + 'Install &amp; launch</button>'
@@ -1634,9 +1636,58 @@
             (p.connect || []).filter(function (c) { return c.url; }).slice(1).map(function (c) {
               return '<div class="g24-row"><div class="grow">Port ' + c.port + '</div><a class="g24-btn ghost sm" href="' + esc(c.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open</a></div>';
             }).join('') + '</div></div>' : '') +
+          usageCard(p) + storageCard(p) +
           '<div class="g24-card"><h3>Charges</h3>' + podCharges(p) + '</div>' +
         '</aside>' +
       '</div></div>';
+  }
+
+  function tsOf(d) { return d ? new Date(String(d).replace(' ', 'T') + 'Z').getTime() : 0; }
+
+  function storageCard(p) {
+    if (!p.volume_gb || String(p.status).toUpperCase() === 'TERMINATED') return '';
+    var paused = /EXITED|STOPPED/.test(String(p.status).toUpperCase());
+    var paid = p.storage_paid_until && tsOf(p.storage_paid_until) > Date.now();
+    var line = p.storage_due ? '<span class="g24-pill danger">Payment due</span>'
+      : paid ? '<span class="g24-pill ok">Paid until ' + esc(dateStr(p.storage_paid_until, true)) + '</span>'
+      : '<span class="g24-pill">Included while running</span>';
+    return '<div class="g24-card"><h3>Saved storage</h3><div class="g24-list">' +
+      '<div class="g24-row"><div class="grow g24-muted">Space for your model and files</div><b>' + p.volume_gb + ' GB</b></div>' +
+      '<div class="g24-row"><div class="grow g24-muted">Price while paused</div><b>' + naira(p.storage_month_kobo) + ' / month</b></div>' +
+      '<div class="g24-row"><div class="grow g24-muted">Status</div>' + line + '</div></div>' +
+      '<p class="g24-hint" style="margin-top:10px">' + (p.storage_due ? 'Add funds to keep this pod saved. The fee is collected before the pod can resume.'
+        : paused ? 'Your model is saved. Storage renews every 30 days from your wallet until you delete the pod.'
+        : 'Pause the pod to stop GPU billing. Your model stays saved and resumes without downloading again.') + '</p></div>';
+  }
+
+  function meter(label, pct, sub) {
+    var v = pct === null || pct === undefined ? null : Math.max(0, Math.min(100, pct));
+    return '<div class="g24-meter"><div class="g24-meter-top"><span>' + label + '</span><b>' + (v === null ? '—' : v + '%') + '</b></div>' +
+      '<div class="g24-meter-bar"><i style="width:' + (v || 0) + '%"' + (v !== null && v >= 90 ? ' class="hot"' : '') + '></i></div>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  }
+  function usageHtml(m) {
+    if (!m || !m.running) return '<p class="g24-muted">Live usage appears here while the pod is running.</p>';
+    var up = m.uptime_s ? Math.floor(m.uptime_s / 3600) + 'h ' + Math.floor(m.uptime_s % 3600 / 60) + 'm' : '';
+    return meter('GPU load', m.gpu_percent) + meter('GPU memory', m.vram_percent) +
+      meter('CPU', m.cpu_percent, m.vcpus ? m.vcpus + ' vCPU' : '') + meter('Memory (RAM)', m.mem_percent, m.memory_gb ? m.memory_gb + ' GB' : '') +
+      '<div class="g24-usage-foot"><span>System disk <b>' + (m.disk_gb || '—') + ' GB</b></span><span>Saved storage <b>' + (m.volume_gb || 0) + ' GB</b></span>' + (up ? '<span>Running <b>' + up + '</b></span>' : '') + '</div>';
+  }
+  var usagePoll = null;
+  function usageCard(p) {
+    if (String(p.status).toUpperCase() !== 'RUNNING') return '';
+    return '<div class="g24-card"><h3>Live usage</h3><div id="g24-usage" data-id="' + esc(p.id) + '"><div class="g24-skel" style="height:150px"></div></div></div>';
+  }
+  function loadUsage() {
+    if (usagePoll) { clearTimeout(usagePoll); usagePoll = null; }
+    var box = document.getElementById('g24-usage');
+    if (!box) return;
+    var id = box.dataset.id;
+    api('pods/' + encodeURIComponent(id) + '/metrics').then(function (m) {
+      var b = document.getElementById('g24-usage');
+      if (!b || b.dataset.id !== id) return;
+      b.innerHTML = usageHtml(m);
+      usagePoll = setTimeout(loadUsage, 10000);
+    }).catch(function () { var b = document.getElementById('g24-usage'); if (b) b.innerHTML = usageHtml(null); });
   }
 
   /* AI assistant */
@@ -1884,6 +1935,7 @@
     animateCounts(view);
     animateDonut(view);
     if (route === 'deploy') updateEstimate();
+    if (route.indexOf('pods/') === 0) loadUsage();
     view.classList.toggle('g24-edge', route === 'assistant');
     root.classList.toggle('g24-assist', route === 'assistant');
     if (route.indexOf('market/') === 0) {
@@ -2003,15 +2055,26 @@
       setTimeout(function () { el.innerHTML = ico('copy') + ' ' + esc(label); }, 1600);
     },
     'pod-start': function (el) { podAction(el.dataset.id, 'start'); },
-    'pod-stop': function (el) { podAction(el.dataset.id, 'stop'); },
+    'pod-stop': function (el) {
+      var vol = Number(el.dataset.vol || 0), fee = Number(el.dataset.fee || 0);
+      var paid = el.dataset.paid && tsOf(el.dataset.paid) > Date.now();
+      var body = vol > 0
+        ? '<p>Your model and files (' + vol + ' GB) stay saved. GPU billing stops now.</p>' +
+          '<div class="g24-note"><b>Saved storage: ' + naira(fee) + ' per month</b><br>' +
+          (paid ? 'Already paid until ' + esc(dateStr(el.dataset.paid, true)) + '. Nothing is charged now.' : 'The first month is taken from your wallet now and renews every 30 days while the pod is paused.') + '</div>' +
+          '<p class="g24-muted">Press Resume any time. Nothing is downloaded again.</p>'
+        : '<p>GPU billing stops now. This pod has no saved storage, so files inside it may not be kept.</p>';
+      openModal({ title: 'Pause this pod?', body: body, submit: 'Pause pod',
+        onSubmit: function () { return api('pods/' + encodeURIComponent(el.dataset.id) + '/pause', { method: 'POST' }).then(function () { toast('Pod paused. Your files are saved.'); state.me = null; render(); }); } });
+    },
     'pod-terminate': function (el) {
       openModal({
-        title: 'Terminate pod?',
-        body: '<p class="g24-muted">This permanently deletes the pod and its container disk. Persistent volumes are kept.</p>',
-        submit: 'Terminate',
+        title: 'Delete this pod?',
+        body: '<p>This permanently deletes the pod, the model and every file saved in it. It cannot be undone.</p><p class="g24-muted">To keep your model and only stop GPU billing, close this and press Pause instead.</p>',
+        submit: 'Delete forever',
         onSubmit: function () {
           return api('pods/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' }).then(function () {
-            toast('Pod terminated'); state.me = null; render();
+            toast('Pod deleted'); state.me = null; render();
           });
         },
       });
@@ -2157,7 +2220,7 @@
 
   function podAction(id, action) {
     api('pods/' + encodeURIComponent(id) + '/' + action, { method: 'POST' })
-      .then(function () { toast(action === 'start' ? 'Pod starting' : 'Pod stopped'); state.me = null; render(); })
+      .then(function () { toast(action === 'start' ? 'Pod resuming' : 'Pod paused'); state.me = null; render(); })
       .catch(function (e) { toast(e.message, 'err'); });
   }
 

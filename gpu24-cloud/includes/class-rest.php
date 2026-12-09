@@ -54,7 +54,10 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => [__CLASS__, 'pods_destroy'], 'permission_callback' => $u],
         ]);
-        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/(?P<action>start|stop)', [
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/metrics', [
+            'methods' => 'GET', 'callback' => [__CLASS__, 'pods_metrics'], 'permission_callback' => $u,
+        ]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/(?P<action>start|stop|pause|resume)', [
             'methods' => 'POST', 'callback' => [__CLASS__, 'pods_action'], 'permission_callback' => $u,
         ]);
 
@@ -202,6 +205,9 @@ class GPU24_REST
             'image'       => $row->image,
             'connect'     => $connect,
             'volume_gb'   => (int) ($row->volume_gb ?? 0),
+            'storage_month_kobo' => GPU24_Billing::storage_month_kobo($row),
+            'storage_paid_until' => $row->storage_paid_until ?? null,
+            'storage_due' => in_array($row->status, ['EXITED', 'STOPPED_LOW_BALANCE'], true) && !GPU24_Billing::storage_is_paid($row),
             'password'    => (string) ($row->secret ?? ''),
             'created_at'  => $row->created_at,
         ];
@@ -396,7 +402,14 @@ class GPU24_REST
         $table = $wpdb->prefix . 'gpu24_pods';
         $client = GPU24_Cloud::client();
 
-        if ($request['action'] === 'start') {
+        $action = in_array($request['action'], ['start', 'resume'], true) ? 'start' : 'stop';
+        if ($row->status === 'TERMINATED') {
+            return self::error('gpu24_pod_deleted', 'This pod was deleted and cannot be started again.', 409);
+        }
+        if ($action === 'start') {
+            if (!GPU24_Billing::charge_storage($row)) {
+                return self::error('gpu24_insufficient_funds', sprintf('The monthly storage fee of NGN %s for this pod is due. Add funds, then start it again.', number_format(GPU24_Billing::storage_month_kobo($row) / 100, 2)), 402);
+            }
             if (GPU24_Billing::balance($row->user_id) < (int) $row->rate_cents) {
                 return self::error('gpu24_insufficient_funds', 'Add funds before starting this pod.', 402);
             }
@@ -412,8 +425,43 @@ class GPU24_REST
             }
             GPU24_Billing::settle($row);
             $wpdb->update($table, ['status' => 'EXITED', 'last_billed_at' => null, 'volume_billed_at' => current_time('mysql', true)], ['id' => $row->id]);
+            GPU24_Billing::charge_storage($row); // first month of saved storage; later months renew automatically
         }
         return rest_ensure_response(self::format_pod(self::find_pod($row->pod_id)));
+    }
+
+    public static function pods_metrics(WP_REST_Request $request)
+    {
+        $row = self::find_pod($request['id']);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $out = ['running' => false, 'volume_gb' => (int) $row->volume_gb];
+        if ($row->status !== 'RUNNING') {
+            return rest_ensure_response($out);
+        }
+        $m = GPU24_Cloud::client()->get_pod($row->pod_id);
+        if (is_wp_error($m) || !is_array($m['runtime'] ?? null)) {
+            return rest_ensure_response($out);
+        }
+        $rt   = $m['runtime'];
+        $gpus = array_values(array_filter((array) ($rt['gpus'] ?? []), 'is_array'));
+        $avg  = function ($key) use ($gpus) {
+            return $gpus ? max(0, min(100, (int) round(array_sum(array_map(function ($g) use ($key) { return (float) ($g[$key] ?? 0); }, $gpus)) / count($gpus)))) : null;
+        };
+        $pct = function ($v) { return $v === null ? null : max(0, min(100, (int) round((float) $v))); };
+        return rest_ensure_response([
+            'running'      => true,
+            'uptime_s'     => isset($rt['uptime']) ? (int) $rt['uptime'] : null,
+            'cpu_percent'  => $pct($rt['cpu']['util'] ?? null),
+            'mem_percent'  => $pct($rt['memory']['util'] ?? null),
+            'gpu_percent'  => $avg('util'),
+            'vram_percent' => $avg('memoryUtil'),
+            'vcpus'        => isset($m['gpu']['vcpuCount']) ? (int) $m['gpu']['vcpuCount'] : null,
+            'memory_gb'    => isset($m['gpu']['memory']) ? (int) $m['gpu']['memory'] : null,
+            'disk_gb'      => isset($m['disk']) ? (int) $m['disk'] : null,
+            'volume_gb'    => isset($m['mounts']['persistent']['size']) ? (int) $m['mounts']['persistent']['size'] : (int) $row->volume_gb,
+        ]);
     }
 
     public static function pods_destroy(WP_REST_Request $request)
