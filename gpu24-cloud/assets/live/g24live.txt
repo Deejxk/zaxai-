@@ -50,10 +50,53 @@ KEEP_PROMPT = (" The same person with the same face, hair, skin tone and clothes
 CAPTURE_S = float(os.environ.get("G24_CAPTURE", "3") or 3)  # seconds of holding still before the first picture
 ID_MIN = float(os.environ.get("G24_ID_MIN", "0.42") or 0.42)  # face likeness below this brings the face back
 WORLD = [0]
+TIMES_FILE = Path(os.environ.get("G24_TIMES_FILE", "/workspace/g24-start-times.json"))
+LOAD_T0 = [time.time()]
+
+
+def expected_start():
+    """Seconds this pod is expected to need from starting the server to Ready.
+
+    The pod remembers how long its last start took (same GPU, same files), so the countdown on the
+    page is right from the second start on. The first time it uses typical times.
+    """
+    key = "%s-%s" % (KIND, "plain" if os.environ.get("G24_FAST", "1") == "0" or KIND == "14b" else "fast")
+    try:
+        got = json.loads(TIMES_FILE.read_text()).get(key)
+        if got and 10 < float(got) < 3600:
+            return float(got) * 1.05
+    except Exception:  # noqa: BLE001
+        pass
+    return {"5b-fast": 170.0, "5b-plain": 70.0, "14b-plain": 130.0}.get(key, 150.0)
+
+
+def save_start_time(seconds):
+    key = "%s-%s" % (KIND, STATUS.get("profile", "plain") if KIND == "5b" else "plain")
+    try:
+        data = json.loads(TIMES_FILE.read_text()) if TIMES_FILE.exists() else {}
+    except Exception:  # noqa: BLE001
+        data = {}
+    data[key] = round(seconds, 1)
+    try:
+        TIMES_FILE.write_text(json.dumps(data))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def status_now():
+    """The status for the page, with the countdown: seconds left until Ready and how far along it is."""
+    out = dict(STATUS)
+    if STATUS["state"] in ("loading", "warming"):
+        total = STATUS.get("expect") or expected_start()
+        spent = time.time() - LOAD_T0[0]
+        out.update(left=round(max(0.0, total - spent), 1), total=round(total, 1), spent=round(spent, 1))
+    return out
 
 
 def load(source, weights):
     global MODEL, TYPES
+    LOAD_T0[0] = time.time()
+    STATUS.update(state="loading", detail="Loading the model", step=1, expect=expected_start())
     try:
         sys.path.insert(0, str(source / "reactor"))
         import edenlive_model as em
@@ -70,6 +113,7 @@ def load(source, weights):
                 try:
                     began = time.time()
                     model = Model5(em, source, weights, True)
+                    STATUS.update(detail="Tuning it for this GPU", step=2)
                     model.warm()
                     STATUS["profile"] = "fast"
                     print("fast profile ready in %.0fs" % (time.time() - began), flush=True)
@@ -89,7 +133,7 @@ def load(source, weights):
                 STATUS["profile"] = "plain"
         TYPES = em
         MODEL = model
-        STATUS.update(state="warming", detail="Warming up", size="%dx%d" % (W, H), steps=STEPS)
+        STATUS.update(state="warming", detail="Warming up", step=3, size="%dx%d" % (W, H), steps=STEPS)
         rng = np.random.default_rng(0)
         anchor = em.EdenAnchor(image=rng.integers(0, 256, (H, W, 3), np.uint8), prompt="A person in a room.", seed=0)
         for i in range(3):
@@ -98,8 +142,9 @@ def load(source, weights):
                                         condition=rng.integers(0, 256, (3, H, W, 3), np.uint8)))
             print("warmup chunk %d: %.2fs" % (i, time.time() - began), flush=True)
         model.reset()
-        STATUS.update(state="ready", detail="Ready")
-        print("GPU24 LIVE READY", flush=True)
+        STATUS.update(state="ready", detail="Ready", step=4)
+        save_start_time(time.time() - LOAD_T0[0])
+        print("GPU24 LIVE READY in %.0fs" % (time.time() - LOAD_T0[0]), flush=True)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         STATUS.update(state="error", detail=str(e)[:300])
@@ -1080,7 +1125,7 @@ async def ws_handler(request):
         old.alive = False
         old.running = False
         await old.send(type="error", message="Another browser connected to this pod and took over the stream.")
-    await sess.send(type="status", **STATUS)
+    await sess.send(type="status", **status_now())
     task = asyncio.create_task(run(sess))
     try:
         async for msg in ws:
@@ -1143,7 +1188,7 @@ async def ws_handler(request):
                         await loop.run_in_executor(EX, MODEL.reset)
                     await sess.send(type="stopped")
                 elif kind == "ping":
-                    await sess.send(type="status", **STATUS)
+                    await sess.send(type="status", **status_now())
             elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                 break
     finally:
@@ -1159,7 +1204,7 @@ async def ws_handler(request):
 
 
 async def status(request):
-    return web.json_response(STATUS)
+    return web.json_response(status_now())
 
 
 async def index(request):
@@ -1186,6 +1231,31 @@ main{max-width:1240px;margin:0 auto;padding:18px;display:grid;grid-template-colu
 @media(max-width:900px){main{grid-template-columns:1fr;padding:12px}}
 .stage{position:relative;background:#0b0b0f;border:1px solid #1c1c22;border-radius:18px;overflow:hidden;aspect-ratio:1280/704}
 .stage canvas{width:100%;height:100%;display:block;background:#000}
+.boot{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;gap:34px;padding:22px;background:radial-gradient(120% 90% at 50% 0%,#1b1533 0%,#0b0b0f 62%);color:#fff;transition:opacity .6s ease}
+.boot.gone{opacity:0;pointer-events:none}.boot[hidden]{display:none}
+.boot .ring{position:relative;width:180px;height:180px;flex:none}
+.boot .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.boot .ring .trk{fill:none;stroke:#26223a;stroke-width:10}
+.boot .ring .bar{fill:none;stroke:url(#bootg);stroke-width:10;stroke-linecap:round;transition:stroke-dashoffset .5s linear;filter:drop-shadow(0 0 8px rgba(163,148,255,.55))}
+.boot .ring .spin{position:absolute;inset:-8px;border-radius:50%;border:2px dashed rgba(163,148,255,.35);animation:fan 9s linear infinite}
+.boot .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.boot .num b{font-size:44px;font-weight:800;letter-spacing:.5px;font-variant-numeric:tabular-nums;line-height:1}
+.boot .num small{font-size:12px;color:#a9a6c4;margin-top:6px;text-transform:uppercase;letter-spacing:1.4px}
+.boot.done .ring .bar{stroke:#35d08a;filter:none}.boot.done .ring svg{filter:drop-shadow(0 0 12px rgba(53,208,138,.45))}.boot.done .num b{color:#35d08a;animation:pop .5s ease}
+.boot .side{max-width:360px}.boot h4{margin:0 0 4px;font-size:20px}.boot .sub{margin:0 0 14px;color:#b9b6d3;font-size:14px}
+.boot ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
+.boot li{display:flex;align-items:center;gap:10px;font-size:14px;color:#77748f;transition:color .3s}
+.boot li i{width:20px;height:20px;border-radius:50%;border:2px solid #3a3655;flex:none;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px}
+.boot li.on{color:#fff}.boot li.on i{border-color:#a394ff;border-top-color:transparent;animation:fan 1s linear infinite}
+.boot li.ok{color:#cfeedd}.boot li.ok i{border-color:#35d08a;background:#35d08a;color:#0b0b0f}.boot li.ok i:after{content:"\2713"}
+.boot .line{height:6px;border-radius:6px;background:#26223a;overflow:hidden;position:relative}
+.boot .line span{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#7c6cff,#a394ff,#d4ccff);border-radius:6px;transition:width .5s linear}
+.boot .line span:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:sweep 1.4s linear infinite}
+.boot .tip{margin:12px 0 0;font-size:12.5px;color:#8f8cab}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+@media(max-width:700px){.boot{flex-direction:column;gap:8px;padding:10px}.boot .ring{width:92px;height:92px}.boot .ring .spin{inset:-5px}.boot .num b{font-size:24px}.boot .num small{font-size:9px;margin-top:3px}.pill{white-space:nowrap}.boot h4{font-size:16px;text-align:center}.boot .sub{text-align:center;font-size:12.5px;margin-bottom:8px}.boot ol,.boot .tip{display:none}}
+@media(prefers-reduced-motion:reduce){.boot *{animation:none!important}}
 .hold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(5,5,9,.62);color:#fff;text-align:center;padding:20px;z-index:3}
 .hold[hidden]{display:none}.hold b{font-size:64px;line-height:1;font-weight:800}.hold span{font-size:16px;color:#d6d6e2;max-width:420px}
 .badge{position:absolute;left:14px;top:14px;background:#ef4444;color:#fff;font-weight:700;font-size:12px;letter-spacing:.08em;padding:5px 10px;border-radius:7px;display:none}
@@ -1219,6 +1289,10 @@ button.stop{background:#ef4444;color:#fff}
   <div class="stage" id="stage">
     <canvas id="out" width="1280" height="704"></canvas>
     <div class="hint" id="hint">Choose a face photo, turn on your camera and press Go live.<br>Hold still and look at the camera for 3 seconds while the opening picture is taken.</div>
+    <div class="boot" id="boot"><div class="ring"><div class="spin"></div><svg viewBox="0 0 120 120"><defs><linearGradient id="bootg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cff"/><stop offset="1" stop-color="#d4ccff"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle class="bar" id="bootbar" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg><div class="num"><b id="bootn">--:--</b><small id="bootl">until ready</small></div></div>
+      <div class="side"><h4 id="booth">Getting EdenLive __MODEL__ ready</h4><p class="sub" id="boots">Connecting to your GPU</p>
+      <ol><li id="bs1"><i></i>Loading the model</li><li id="bs2"><i></i>Tuning it for this GPU</li><li id="bs3"><i></i>Warming up</li><li id="bs4"><i></i>Ready to go live</li></ol>
+      <div class="line"><span id="bootline"></span></div><p class="tip">While you wait, choose your photo and turn on your camera. Go live opens up the moment the countdown ends.</p></div></div>
     <div class="hold" id="hold" hidden><b id="holdn">3</b><span id="holdt">Hold still and look straight at the camera</span></div>
     <div class="badge">LIVE</div>
     <button class="fs" id="fs" type="button">Full screen</button>
@@ -1256,7 +1330,31 @@ button.stop{background:#ef4444;color:#fff}
 (function(){
 try{if(window.self!==window.top)document.documentElement.className='emb'}catch(e){document.documentElement.className='emb'}
 var $=function(i){return document.getElementById(i)};
-var holdTimer=null;
+var holdTimer=null,bootEnd=0,bootTotal=0,bootState='',bootTick=null,bootHide=null;
+function mmss(t){t=Math.max(0,Math.ceil(t));return Math.floor(t/60)+':'+('0'+t%60).slice(-2)}
+function bootDraw(){
+  var b=$('boot');if(!b||bootState==='ready')return;
+  var left=Math.max(0,(bootEnd-performance.now())/1000),frac=bootTotal?Math.min(0.99,1-left/bootTotal):0;
+  if(bootEnd&&left>0){$('bootn').textContent=mmss(left);$('bootl').textContent='until ready'}
+  else if(bootEnd){$('bootn').textContent='0:00';$('bootl').textContent='almost there';frac=0.99}
+  $('bootbar').style.strokeDashoffset=(326.7*(1-frac)).toFixed(1);$('bootline').style.width=(frac*100).toFixed(1)+'%';
+  if(bootEnd)pill('','Starting: '+(left>0?mmss(left)+' left':'almost ready'));
+}
+function bootSteps(step){if('__MODEL__'!=='5B'){$('bs2').hidden=true}for(var i=1;i<=4;i++){var el=$('bs'+i);el.className=i<step?'ok':(i===step?'on':'')}}
+function bootStatus(d){
+  var b=$('boot');bootState=d.state;
+  if(d.state==='ready'){
+    if(b.hidden||b.classList.contains('gone'))return;
+    clearInterval(bootTick);bootTick=null;bootSteps(5);b.classList.add('done');$('bootn').textContent='GO';$('bootl').textContent='ready';
+    $('bootbar').style.strokeDashoffset='0';$('bootline').style.width='100%';$('booth').textContent='EdenLive __MODEL__ is ready';$('boots').textContent='Press Go live when your photo and camera are set.';
+    clearTimeout(bootHide);bootHide=setTimeout(function(){b.classList.add('gone');setTimeout(function(){b.hidden=true},650)},1800);return}
+  b.hidden=false;b.classList.remove('gone','done');
+  if(d.state==='error'){clearInterval(bootTick);bootTick=null;$('bootn').textContent='!';$('bootl').textContent='problem';$('booth').textContent='The model could not start';$('boots').textContent=d.detail||'';return}
+  if(typeof d.left==='number'){bootEnd=performance.now()+d.left*1000;bootTotal=d.total||bootTotal}
+  bootSteps(d.step||1);$('boots').textContent=(d.detail||'Starting')+'\u2026';
+  if(!bootTick)bootTick=setInterval(bootDraw,250);bootDraw();
+}
+
 function hold(secs){clearInterval(holdTimer);if(!secs){$('hold').hidden=true;return}var n=Math.ceil(secs);$('hold').hidden=false;$('holdn').textContent=n;$('holdt').textContent='Hold still and look straight at the camera';holdTimer=setInterval(function(){n--;if(n>0){$('holdn').textContent=n}else{clearInterval(holdTimer);$('holdn').textContent='';$('holdt').textContent='Taking your picture. Keep still for a moment.'}},1000)}
 var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0,noted=false;
 var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
@@ -1273,7 +1371,7 @@ function connect(){
   ws.onmessage=function(e){
     if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play()}return}
     var d=JSON.parse(e.data);
-    if(d.type==='status'){ready=d.state==='ready';if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{pill('',d.detail+'. This takes a few minutes after the pod starts');setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
+    if(d.type==='status'){ready=d.state==='ready';bootStatus(d);if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{bootDraw();setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
     else if(d.type==='started'){live=true;noted=false;queue=[];startSend();pill('live','Live');msg('Hold still and look at the camera while the opening picture is taken.');hold(d.capture||0);refresh()}
     else if(d.type==='captured'){$('holdn').textContent='';$('holdt').textContent='Got it. Your live picture starts in a moment.';msg('')}
     else if(d.type==='chunk'){expect=d.n;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1){hold(0);if(!noted)msg('')}}
