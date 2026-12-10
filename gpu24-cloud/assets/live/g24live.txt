@@ -347,7 +347,12 @@ def person_mask(bgr):
             if not SEG_FILE.exists() or SEG_FILE.stat().st_size < 1000000:
                 import urllib.request
                 urllib.request.urlretrieve(SEG_URL, str(SEG_FILE))
-            SEG["net"] = cv2.dnn.readNet(str(SEG_FILE))
+            # OpenCV 5.0's new network engine gives a broken mask for this model (the head goes
+            # missing); its classic engine matches OpenCV 4 and 5.1.
+            if hasattr(cv2.dnn, "ENGINE_CLASSIC"):
+                SEG["net"] = cv2.dnn.readNetFromONNX(str(SEG_FILE), engine=cv2.dnn.ENGINE_CLASSIC)
+            else:
+                SEG["net"] = cv2.dnn.readNet(str(SEG_FILE))
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             print("person cut-out is not available on this pod", flush=True)
@@ -582,7 +587,9 @@ def draft_view(rgb):
     part of the look, so the camera person's skin and clothes slowly take over from the reference
     picture. A grey, evenly lit view keeps the movement and leaves the look to the reference.
     """
-    mode = os.environ.get("G24_DRAFT", "color")  # "gray" / "soft" are experiments, not yet tested on a GPU
+    # Tested on 5B (A100): grey keeps the reference look as well as colour and lets less of the camera
+    # person's skin texture through. 14B is untested with it, so it keeps the colour view.
+    mode = os.environ.get("G24_DRAFT") or ("gray" if KIND == "5b" else "color")
     if mode == "color":
         return rgb
     import cv2
