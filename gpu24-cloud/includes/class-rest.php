@@ -54,6 +54,9 @@ class GPU24_REST
             ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_show'], 'permission_callback' => $u],
             ['methods' => 'DELETE', 'callback' => [__CLASS__, 'pods_destroy'], 'permission_callback' => $u],
         ]);
+        register_rest_route($ns, '/open/(?P<id>[A-Za-z0-9]+)/(?P<port>\d{2,5})', [
+            'methods' => 'GET', 'callback' => [__CLASS__, 'open_check'], 'permission_callback' => '__return_true',
+        ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/logs', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'pods_logs'], 'permission_callback' => $u,
         ]);
@@ -208,7 +211,8 @@ class GPU24_REST
             $connect[] = [
                 'port'  => (int) $number,
                 'proto' => $proto,
-                'url'   => $proto === 'http' ? 'https://' . $row->pod_id . '-' . $number . '.proxy.runpod.net' : null,
+                // Customers open pods through a GPU24 address; the machine's own address stays on the server.
+                'url'   => $proto === 'http' ? add_query_arg(['open' => $row->pod_id, 'port' => (int) $number], home_url('/gpu24/')) : null,
             ];
         }
         return [
@@ -276,6 +280,44 @@ class GPU24_REST
             $row->user_id, 'Pod ' . $row->pod_id . ' runtime'));
         $extra['spent_kobo'] = $spent;
         return rest_ensure_response(array_merge(self::format_pod($row), $extra));
+    }
+
+    /** The machine address of one web port of a pod, or '' when the pod or port is not ours. */
+    public static function pod_target($pod_id, $port)
+    {
+        global $wpdb;
+        $pod_id = preg_replace('/[^A-Za-z0-9]/', '', (string) $pod_id);
+        $port = (int) $port;
+        if ($pod_id === '' || $port < 10) {
+            return '';
+        }
+        $row = $wpdb->get_row($wpdb->prepare("SELECT ports, status FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id));
+        if (!$row || $row->status === 'TERMINATED' || !in_array($port . '/http', explode(',', (string) $row->ports), true)) {
+            return '';
+        }
+        return 'https://' . $pod_id . '-' . $port . '.proxy.runpod.net';
+    }
+
+    /**
+     * GET /open/{pod}/{port} — is this web port answering yet, and may it be shown inside a GPU24 page?
+     * The GPU24 open page waits on this, so customers never see the machine's own waiting or error pages.
+     */
+    public static function open_check(WP_REST_Request $request)
+    {
+        $target = self::pod_target($request['id'], $request['port']);
+        if ($target === '') {
+            return self::error('gpu24_not_found', 'This pod or port does not exist.', 404);
+        }
+        $res = wp_remote_get($target . '/', ['timeout' => 8, 'redirection' => 3, 'headers' => ['Accept' => 'text/html']]);
+        if (is_wp_error($res)) {
+            return rest_ensure_response(['ready' => false, 'embed' => true]);
+        }
+        $code = (int) wp_remote_retrieve_response_code($res);
+        $ready = $code >= 200 && $code < 400;
+        $csp = strtolower((string) wp_remote_retrieve_header($res, 'content-security-policy'));
+        $xfo = strtolower((string) wp_remote_retrieve_header($res, 'x-frame-options'));
+        $embed = $xfo === '' && strpos($csp, 'frame-ancestors') === false;
+        return rest_ensure_response(['ready' => $ready, 'embed' => $embed]);
     }
 
     /** GET /pods/{id}/logs — the latest lines the pod has printed. */

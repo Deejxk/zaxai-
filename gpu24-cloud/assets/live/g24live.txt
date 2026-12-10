@@ -10,8 +10,10 @@ import argparse
 import asyncio
 import base64
 import collections
+import gc
 import io
 import json
+import os
 import sys
 import threading
 import time
@@ -31,6 +33,9 @@ STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time(
 MODEL = None
 TYPES = None
 CURRENT = None  # the one live session; a new visitor takes over
+MAX_SPAN = 1.5  # most camera time, in seconds, that one chunk may cover
+DEFAULT_PROMPT = ("The same person as in the first frame, with the same face, hair, skin and clothes in every frame, "
+                  "in the same room. Natural head and body movement, steady identity, sharp realistic details.")
 WORLD = [0]
 
 
@@ -43,8 +48,34 @@ def load(source, weights):
         if KIND == "14b":
             model = Model14(em, source, weights)
         else:
-            model = em.EdenModel()
-            model.load(source=source, weights=weights)
+            model = None
+            if os.environ.get("G24_FAST", "1") != "0":
+                # The authors' fast profile: compiled network and CUDA graphs. It pays a few minutes
+                # once at start and then renders each chunk much faster, which is what keeps the
+                # picture steady. If this GPU or driver cannot run it, fall back to the plain profile.
+                STATUS.update(state="loading", detail="Loading the model and tuning it for this GPU")
+                try:
+                    began = time.time()
+                    model = em.EdenModel()
+                    model.load(source=source, weights=weights, attention_backend=os.environ.get("G24_ATTENTION", "native"),
+                               cuda_graph=os.environ.get("G24_GRAPH", "1") != "0", compile_model=True, warmup=True)
+                    STATUS["profile"] = "fast"
+                    print("fast profile ready in %.0fs" % (time.time() - began), flush=True)
+                except Exception:  # noqa: BLE001
+                    traceback.print_exc()
+                    print("fast profile failed, using the plain profile", flush=True)
+                    model = None
+                    gc.collect()
+                    try:
+                        import torch
+                        torch.cuda.empty_cache()
+                    except Exception:  # noqa: BLE001
+                        pass
+            if model is None:
+                STATUS.update(state="loading", detail="Loading the model")
+                model = em.EdenModel()
+                model.load(source=source, weights=weights)
+                STATUS["profile"] = "plain"
         TYPES = em
         MODEL = model
         STATUS.update(state="warming", detail="Warming up")
@@ -174,6 +205,106 @@ def cover(img):
     return img.crop((l, t, l + W, t + H))
 
 
+FACE = {"det": None, "tried": False}
+FACE_FILE = Path(os.environ.get("G24_FACE_FILE", "/workspace/g24face.onnx"))
+FACE_URL = "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24face.bin"
+
+
+def face_detector():
+    if not FACE["tried"]:
+        FACE["tried"] = True
+        try:
+            import cv2
+            if not FACE_FILE.exists() or FACE_FILE.stat().st_size < 100000:
+                import urllib.request
+                urllib.request.urlretrieve(FACE_URL, str(FACE_FILE))
+            FACE["det"] = cv2.FaceDetectorYN.create(str(FACE_FILE), "", (320, 320), 0.6, 0.3, 50)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            print("face fitting is not available on this pod", flush=True)
+    return FACE["det"]
+
+
+def find_face(det, bgr):
+    import cv2
+    h, w = bgr.shape[:2]
+    s = min(1.0, 640.0 / max(h, w))
+    small = cv2.resize(bgr, (max(2, round(w * s)), max(2, round(h * s)))) if s < 1 else bgr
+    det.setInputSize((small.shape[1], small.shape[0]))
+    _, faces = det.detect(small)
+    if faces is None or not len(faces):
+        return None
+    f = max(faces, key=lambda r: r[2] * r[3]) / s
+    return f[4:14].reshape(5, 2).astype(np.float32)
+
+
+def fit_face(ref_rgb, cam_rgb):
+    """Put the face of the reference picture on the camera's opening frame.
+
+    The model keeps a picture steady only when its first frame is laid out like the camera view:
+    same head position, size and outline. A reference that is framed differently makes it blend
+    two different heads, which shows as a face that keeps changing. So the reference face is moved,
+    turned and scaled onto the face in the camera frame and blended in, and that becomes the first
+    frame. Returns None when either picture has no clear face.
+    """
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    ref = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2BGR)
+    cam = cv2.cvtColor(cam_rgb, cv2.COLOR_RGB2BGR)
+    rp, cp = find_face(det, ref), find_face(det, cam)
+    if rp is None or cp is None:
+        return None
+    M, _ = cv2.estimateAffinePartial2D(rp, cp, method=cv2.LMEDS)
+    if M is None:
+        return None
+    h, w = cam.shape[:2]
+    warped = cv2.warpAffine(ref, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    wp = cv2.transform(rp[None], M)[0]
+
+    def oval(p):
+        eye = p[1] - p[0]
+        d = float(np.hypot(*eye))
+        mid, mouth = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
+        c = (mid + mouth) / 2
+        v = float(np.hypot(*(mouth - mid)))
+        m = np.zeros((h, w), np.uint8)
+        cv2.ellipse(m, (int(c[0]), int(c[1])), (max(2, int(d * 0.82)), max(2, int(v * 1.12))),
+                    float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 255, -1)
+        return m
+
+    mask = cv2.bitwise_and(oval(cp), oval(wp))
+    mask[:2] = 0
+    mask[-2:] = 0
+    mask[:, :2] = 0
+    mask[:, -2:] = 0
+    ys, xs = np.where(mask > 0)
+    if len(xs) < 200:
+        return None
+    centre = (int((xs.min() + xs.max()) // 2), int((ys.min() + ys.max()) // 2))
+    out = cv2.seamlessClone(warped, cam, mask, centre, cv2.NORMAL_CLONE)
+    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+
+
+def make_anchor(sess):
+    """Build the first frame for a new stream from the reference and the newest camera frame."""
+    ref, prompt, seed, fit = sess.pending
+    image, note = ref, ""
+    if fit == "face":
+        fitted = None
+        try:
+            fitted = fit_face(ref, decode_frame(sess.frames[-1][1]))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        if fitted is not None:
+            image = fitted
+        else:
+            note = ("No clear face was found in your picture or in your camera, so the whole picture is used. "
+                    "For a steady face, use a front-facing face photo and look at the camera when you press Go live.")
+    return TYPES.EdenAnchor(image=image, prompt=prompt, seed=seed), note
+
+
 def decode_frame(data):
     return np.asarray(cover(Image.open(io.BytesIO(data))), dtype=np.uint8)
 
@@ -194,6 +325,7 @@ class Session:
         self.alive = True
         self.running = False
         self.anchor = None
+        self.pending = None  # (reference, prompt, seed, fit) until the first camera frame arrives
         self.prompt = ""
         self.world = None
         self.last_t = 0.0
@@ -224,17 +356,39 @@ async def run(sess):
             prev_done = None
             await asyncio.sleep(0.05)
             continue
+        # The model reads a chunk as 12 evenly timed frames and is given frames 0, 4 and 8, so the
+        # three camera frames must be evenly spaced, and the first one must sit one step after the
+        # last frame of the chunk before. Uneven gaps make it invent content between chunks.
+        if sess.pending is not None:
+            if not sess.frames:
+                await asyncio.sleep(0.01)
+                continue
+            try:
+                sess.anchor, note = await loop.run_in_executor(ENC, make_anchor, sess)
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                sess.running = False
+                sess.pending = None
+                await sess.send(type="error", message="Could not prepare your picture: %s" % str(e)[:160])
+                continue
+            sess.pending = None
+            if note:
+                await sess.send(type="note", message=note)
         new = [f for f in sess.frames if f[0] > sess.last_t]
-        if len(new) < 3:
+        if len(new) < 3 or new[-1][0] - sess.last_t < 0.24:
             await asyncio.sleep(0.01)
             continue
-        recent = [f for f in new if f[0] >= new[-1][0] - 1.0]
-        if len(recent) >= 3:
-            new = recent
-        else:
-            new = new[-3:]
-        picks = [new[0], new[len(new) // 2], new[-1]]
-        sess.last_t = new[-1][0]
+        end = new[-1][0]
+        span = min(end - sess.last_t, MAX_SPAN)
+        picks = []
+        for k in (1, 2, 3):
+            target = end - span + span * k / 3.0
+            best = min(new, key=lambda f: abs(f[0] - target))
+            if picks and best[0] <= picks[-1][0]:
+                later = [f for f in new if f[0] > picks[-1][0]]
+                best = later[0] if later else best
+            picks.append(best)
+        sess.last_t = end
         try:
             began = time.time()
             cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks]))
@@ -303,15 +457,18 @@ async def ws_handler(request):
                     except Exception as e:  # noqa: BLE001
                         await sess.send(type="error", message="Could not read the reference image: %s" % str(e)[:120])
                         continue
-                    prompt = (d.get("prompt") or "").strip() or "A person, detailed, cinematic lighting."
+                    prompt = (d.get("prompt") or "").strip() or DEFAULT_PROMPT
                     sess.running = False
                     await loop.run_in_executor(EX, MODEL.reset)
                     WORLD[0] += 1
                     sess.world = WORLD[0]
                     sess.prompt = prompt[:1500]
-                    sess.anchor = TYPES.EdenAnchor(image=image, prompt=sess.prompt, seed=int(d.get("seed") or 0) % (2 ** 31))
+                    sess.anchor = None
+                    sess.pending = (image, sess.prompt, int(d.get("seed") or 0) % (2 ** 31),
+                                    "whole" if d.get("fit") == "whole" else "face")
                     sess.out_w = min(W, {"low": 640, "mid": 960, "high": 1280}.get(d.get("quality"), 960))
-                    sess.last_t = time.time() - 0.6
+                    sess.frames.clear()
+                    sess.last_t = time.time()
                     sess.chunks = 0
                     sess.running = True
                     await sess.send(type="started")
@@ -393,7 +550,7 @@ button.stop{background:#ef4444;color:#fff}
 <section>
   <div class="stage" id="stage">
     <canvas id="out" width="1280" height="704"></canvas>
-    <div class="hint" id="hint">Upload a reference image, turn on your camera, then press Go live.<br>The picture follows your movement in the look of your image.</div>
+    <div class="hint" id="hint">Choose a face photo, turn on your camera, look at the camera, then press Go live.<br>The face from your photo follows your movement.</div>
     <div class="badge">LIVE</div>
     <button class="fs" id="fs" type="button">Full screen</button>
     <div class="pip"><video id="cam" autoplay playsinline muted></video></div>
@@ -401,7 +558,7 @@ button.stop{background:#ef4444;color:#fff}
   <div class="stats"><span id="s-fps">Output: -</span><span id="s-gen">Render: -</span><span id="s-lat">Chunks: 0</span></div>
 </section>
 <aside>
-  <div class="card"><h3><span class="step">1</span>Reference image</h3><p>The look you want on screen. Best when it is framed like your camera, for example a person facing forward, head and shoulders.</p>
+  <div class="card"><h3><span class="step">1</span>Reference image</h3><p>A clear, front-facing photo of the face you want on screen.</p>
     <label class="drop" id="drop"><input type="file" id="file" accept="image/png,image/jpeg,image/webp"><span id="droptext">Tap to choose an image</span></label>
   </div>
   <div class="card"><h3><span class="step">2</span>Camera</h3><p>Allow camera access when your browser asks.</p>
@@ -411,6 +568,8 @@ button.stop{background:#ef4444;color:#fff}
   <div class="card"><h3><span class="step">3</span>Go live</h3>
     <label class="sm" for="prompt">Describe the look (optional, you can change it while live)</label>
     <textarea id="prompt" rows="3" placeholder="A woman in a red dress in a bright studio, cinematic lighting"></textarea>
+    <label class="sm" for="fit">How to use your picture</label>
+    <select id="fit"><option value="face" selected>Put its face on me (steady, recommended)</option><option value="whole">Use the whole picture as the first frame</option></select>
     <label class="sm" for="quality">Picture size sent to your browser</label>
     <select id="quality"><option value="low">Small, for slow internet</option><option value="mid" selected>Medium</option><option value="high">Full 1280 x 704</option></select>
     <div style="height:12px"></div>
@@ -424,9 +583,9 @@ button.stop{background:#ef4444;color:#fff}
 <script>
 (function(){
 var $=function(i){return document.getElementById(i)};
-var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0;
+var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0,noted=false;
 var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
-var grab=document.createElement('canvas');grab.width=768;grab.height=422;var gctx=grab.getContext('2d');
+var grab=document.createElement('canvas');grab.width=960;grab.height=528;var gctx=grab.getContext('2d');
 function pill(cls,t){$('pill').className='pill '+cls;$('pilltext').textContent=t}
 function msg(t){$('msg').textContent=t||''}
 function refresh(){$('go').disabled=!(live||(ready&&refData&&stream));$('upd').disabled=!live;$('go').textContent=live?'Stop':'Go live';$('go').className='btn'+(live?' stop':'');$('stage').className='stage'+(live?' live-on':'')}
@@ -439,8 +598,9 @@ function connect(){
     if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play()}return}
     var d=JSON.parse(e.data);
     if(d.type==='status'){ready=d.state==='ready';if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{pill('',d.detail+'. This takes a few minutes after the pod starts');setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
-    else if(d.type==='started'){live=true;queue=[];startSend();pill('live','Live');msg('Starting. The first picture takes a few seconds.');refresh()}
-    else if(d.type==='chunk'){expect=d.n;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1)msg('')}
+    else if(d.type==='started'){live=true;noted=false;queue=[];startSend();pill('live','Live');msg('Starting. Look at the camera. The first picture takes a few seconds.');refresh()}
+    else if(d.type==='chunk'){expect=d.n;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1&&!noted)msg('')}
+    else if(d.type==='note'){noted=true;msg(d.message)}
     else if(d.type==='stopped'){live=false;stopSend();pill('ok','Ready');refresh()}
     else if(d.type==='error'){msg(d.message);live=false;stopSend();if(ready)pill('ok','Ready');refresh()}
   };
@@ -462,9 +622,9 @@ function sendFrame(){
   gctx.save();
   if($('mirror').checked){gctx.translate(grab.width,0);gctx.scale(-1,1)}
   gctx.drawImage(cam,(grab.width-dw)/2,(grab.height-dh)/2,dw,dh);gctx.restore();
-  grab.toBlob(function(b){if(b&&live&&ws.readyState===1)ws.send(b)},'image/jpeg',0.72);
+  grab.toBlob(function(b){if(b&&live&&ws.readyState===1)ws.send(b)},'image/jpeg',0.8);
 }
-function startSend(){stopSend();sendTimer=setInterval(sendFrame,83)}
+function startSend(){stopSend();sendTimer=setInterval(sendFrame,100)}
 function stopSend(){if(sendTimer){clearInterval(sendTimer);sendTimer=null}}
 $('file').onchange=function(e){var f=e.target.files[0];if(!f)return;if(f.size>25*1024*1024){msg('Choose an image up to 25 MB.');return}
   var r=new FileReader();r.onload=function(){refData=r.result;$('droptext').textContent=f.name;var old=$('drop').querySelector('img');if(old)old.remove();var im=new Image();im.src=refData;$('drop').insertBefore(im,$('droptext'));refresh()};r.readAsDataURL(f)};
@@ -477,7 +637,7 @@ $('go').onclick=function(){
   if(live){ws.send(JSON.stringify({type:'stop'}));return}
   if(!ws||ws.readyState!==1)return;
   msg('Sending your image');
-  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,seed:Math.floor(Math.random()*1e9)}));
+  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,seed:Math.floor(Math.random()*1e9)}));
 };
 $('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
 $('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};

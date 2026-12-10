@@ -20,6 +20,8 @@ pip install -q -r /tmp/req-live.txt
 pip install -q aiohttp pillow || exit 1
 curl -fsSL -o /workspace/g24live.new "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24live.txt?v=$(date +%s)" && mv /workspace/g24live.new /workspace/g24live.py
 [ -f /workspace/g24live.py ] || exit 1
+python -c "import cv2" 2>/dev/null || pip install -q opencv-python-headless
+curl -fsSL -o /workspace/g24face.onnx "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24face.bin"
 export HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 EDEN_MODEL_ROOT=/workspace/EdenLive/models/EdenLive
 if [ -f /tmp/g24live.pid ]; then kill "$(cat /tmp/g24live.pid)" 2>/dev/null; sleep 2; fi
 nohup python /workspace/g24live.py --port 8089 --model "$M" > /workspace/eden-live.log 2>&1 &

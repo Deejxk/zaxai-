@@ -36,6 +36,57 @@ class GPU24_App
         }
     }
 
+    /**
+     * /gpu24/?open={pod}&port={n} — a GPU24 page that shows a pod's web tool full screen.
+     * The address bar stays on gpu24.cloud and a GPU24 waiting screen covers the time the tool takes to start.
+     */
+    private static function open_page($pod, $port)
+    {
+        $target = GPU24_REST::pod_target($pod, $port);
+        nocache_headers();
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex');
+        $check = esc_url_raw(rest_url('gpu24/v1/open/' . preg_replace('/[^A-Za-z0-9]/', '', $pod) . '/' . (int) $port));
+        $home = esc_url(home_url('/gpu24/'));
+        ?><!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GPU24</title><meta name="theme-color" content="#0b0b0f">
+<style>
+html,body{margin:0;height:100%;background:#0b0b0f;color:#f4f4f6;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0b0b0f}
+.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.b{font-weight:800;font-size:22px;letter-spacing:-.01em}.b i{font-style:normal;color:#8b7cf6}
+.s{width:34px;height:34px;border-radius:50%;border:3px solid #26262e;border-top-color:#8b7cf6;animation:r .8s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+p{margin:0;color:#a3a3ad;max-width:420px}a.k{display:inline-block;margin-top:6px;padding:11px 18px;border-radius:12px;background:#8b7cf6;color:#0b0b0f;font-weight:700;text-decoration:none}
+a.l{color:#8b7cf6}
+</style></head><body>
+<div class="w" id="w"><div class="b">GPU<i>24</i></div>
+<?php if ($target === '') : ?>
+<p>This link is no longer active. The pod may have been deleted.</p><a class="k" href="<?php echo $home; ?>">Back to GPU24</a>
+<?php else : ?>
+<div class="s" id="s"></div><p id="m">Opening your workspace…</p><a class="k" id="k" href="#" rel="noopener" hidden>Continue</a>
+<?php endif; ?></div>
+<?php if ($target !== '') : ?>
+<script>
+(function(){
+var T=<?php echo wp_json_encode($target . '/'); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,m=document.getElementById('m');
+function go(){
+  fetch(C,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(d&&d.ready){
+      if(d.embed){var f=document.createElement('iframe');f.src=T;f.allow='camera *; microphone *; fullscreen *; autoplay *; clipboard-read *; clipboard-write *; display-capture *';f.setAttribute('allowfullscreen','');f.referrerPolicy='no-referrer';document.body.appendChild(f);f.onload=function(){document.getElementById('w').style.display='none'};return}
+      document.getElementById('s').style.display='none';m.textContent='Your workspace is ready. It opens in its own window.';var k=document.getElementById('k');k.href=T;k.hidden=false;return}
+    n++;m.textContent=n>3?'Still starting. Models take a few minutes to load after a pod starts. This page opens by itself when it is ready.':'Opening your workspace…';setTimeout(go,n>20?6000:3000);
+  }).catch(function(){setTimeout(go,4000)});
+}
+go();
+})();
+</script>
+<?php endif; ?>
+</body></html><?php
+        exit;
+    }
+
     /** Web app manifest and service worker, served under /gpu24/ so the app can be installed. */
     private static function pwa($what)
     {
@@ -102,6 +153,10 @@ JS;
         $app = get_query_var('gpu24_app');
         if (!$app) {
             return;
+        }
+
+        if (isset($_GET['open'])) {
+            self::open_page((string) wp_unslash($_GET['open']), (int) ($_GET['port'] ?? 0));
         }
 
         $pwa = isset($_GET['g24_pwa']) ? sanitize_key((string) wp_unslash($_GET['g24_pwa'])) : '';
