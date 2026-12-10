@@ -35,19 +35,21 @@ STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time(
 MODEL = None
 TYPES = None
 CURRENT = None  # the one live session; a new visitor takes over
-MAX_SPAN = 1.5  # most camera time, in seconds, that one chunk may cover
+MAX_SPAN = 1.0  # most camera time, in seconds, that one chunk may cover
 DEFAULT_PROMPT = ("A realistic live webcam video filmed by a fixed camera, showing exactly the same person as in the "
                   "first frame. Their face stays identical in every frame: the same face shape, eyes, eyebrows, nose, "
-                  "lips and jawline, the same hair and hairline, the same natural skin tone and complexion. They wear "
-                  "exactly the same clothes as in the first frame, unchanged. The background is exactly the same as in "
-                  "the first frame and stays completely still: the same walls and the same things in the same places, "
-                  "nothing appears, disappears or moves. Only the person moves, naturally: head turns, talking and facial "
-                  "expressions. Clean, smooth, evenly toned natural skin, soft steady indoor lighting, sharp realistic "
-                  "detail, true-to-life colours.")
-# Added to a prompt the user writes, so their look still keeps the person and the room steady.
-KEEP_PROMPT = (" The same person with the same face, hair, skin tone and clothes in every frame. The background stays "
-               "exactly the same and still, nothing new appears. Realistic, sharp, true-to-life colours.")
-CAPTURE_S = float(os.environ.get("G24_CAPTURE", "3") or 3)  # seconds of holding still before the first picture
+                  "lips and jawline, the same hair and hairline, the same natural skin tone and complexion. The mouth and "
+                  "lips copy the guide video exactly: closed and still when the guide's mouth is closed, opening only as "
+                  "far as the guide's mouth opens. They wear exactly the same clothes as in the first frame, unchanged. "
+                  "The background is exactly the same as in the first frame and stays completely still: the same walls "
+                  "and the same things in the same places, nothing appears, disappears or moves. Calm, steady face; the "
+                  "head moves only as the guide moves. Clean, smooth, evenly toned natural skin, soft steady indoor "
+                  "lighting, sharp realistic detail, true-to-life colours.")
+# Added to a prompt the user writes, so their look still keeps the person, the mouth and the room steady.
+KEEP_PROMPT = (" The same person with the same face, hair, skin tone and clothes in every frame. The mouth stays closed "
+               "and still unless the guide's mouth moves. The background stays exactly the same and still, nothing new "
+               "appears. Realistic, sharp, true-to-life colours.")
+CAPTURE_S = float(os.environ.get("G24_CAPTURE", "2.5") or 2.5)  # seconds of holding still before the first picture
 ID_MIN = float(os.environ.get("G24_ID_MIN", "0.32") or 0.32)  # face likeness below this brings the face back
 WORLD = [0]
 TIMES_FILE = Path(os.environ.get("G24_TIMES_FILE", "/workspace/g24-start-times.json"))
@@ -561,6 +563,158 @@ class Still:
         return out
 
 
+class MouthMeter:
+    """How much the camera person's mouth is moving, frame to frame (about 1 when still, 2 to 5 when talking).
+
+    The mouth area is cut out at a smoothed position and size, so small shakes of the face finder or
+    the head do not count as movement.
+    """
+
+    def __init__(self):
+        self.geo = None
+        self.prev = None
+
+    def __call__(self, rgb):
+        import cv2
+        det = face_detector()
+        if det is None:
+            return None
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        p = find_face(det, bgr)
+        if p is None:
+            self.prev = None
+            return None
+        geo = np.concatenate([(p[3] + p[4]) / 2, [np.hypot(*(p[4] - p[3]))]])
+        g = self.geo
+        if g is None or abs(geo[2] - g[2]) > 0.15 * g[2] or np.hypot(*(geo[:2] - g[:2])) > 0.3 * g[2]:
+            self.geo, self.prev = geo, None
+        else:
+            self.geo = 0.7 * g + 0.3 * geo
+        c, d = self.geo[:2], max(4.0, float(self.geo[2]))
+        k = 48 / (1.5 * d)
+        M = np.float32([[k, 0, 32 - k * c[0]], [0, k, 22 - k * c[1]]])
+        crop = cv2.GaussianBlur(cv2.cvtColor(cv2.warpAffine(bgr, M, (64, 44)), cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1.5)
+        crop -= crop.mean()
+        v = None if self.prev is None else float(np.abs(crop - self.prev).mean())
+        self.prev = crop
+        return v
+
+
+class MouthHold:
+    """Keeps the mouth in the video still while the camera person's mouth is still.
+
+    The model sometimes moves the lips by itself. While the real mouth is still, the mouth area of
+    the video is held at the last picture from before the stillness, moved with the head; as soon as
+    the real mouth moves it is let go over a few frames.
+    """
+
+    def __init__(self):
+        self.held = None
+        self.pts = None
+        self.alpha = 0.0
+
+    def apply(self, frames, still):
+        import cv2
+        det = face_detector()
+        if det is None or not len(frames):
+            return frames
+        if not still and self.alpha <= 0:
+            self.held = None
+            return frames
+        if still and self.held is None:
+            self.pick(frames, det)
+        out, p = [], None
+        for i, f in enumerate(frames):
+            if i % 3 == 0 or p is None:
+                p = find_face(det, cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+            if p is None:
+                self.held, self.alpha = None, 0.0
+                out.append(f)
+                continue
+            if self.held is None or self.held.shape != f.shape:
+                if still:
+                    self.held, self.pts, self.alpha = f.copy(), p, 0.0
+                out.append(f)
+                continue
+            self.alpha = min(1.0, self.alpha + 0.34) if still else max(0.0, self.alpha - 0.34)
+            if self.alpha <= 0:
+                out.append(f)
+                continue
+            M, _ = cv2.estimateAffinePartial2D(self.pts, p, method=cv2.LMEDS)
+            if M is None:
+                out.append(f)
+                continue
+            h, w = f.shape[:2]
+            moved = cv2.warpAffine(self.held, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            c = (p[3] + p[4]) / 2
+            d = float(np.hypot(*(p[4] - p[3])))
+            mask = np.zeros((h, w), np.float32)
+            cv2.ellipse(mask, (int(c[0]), int(c[1] + d * 0.08)), (max(2, int(d * 0.85)), max(2, int(d * 0.55))),
+                        float(np.degrees(np.arctan2(*(p[4] - p[3])[::-1]))), 0, 360, 1.0, -1)
+            mask = cv2.GaussianBlur(mask, (0, 0), max(2.0, d * 0.18)) * self.alpha
+            out.append(cv2.blendLinear(moved, f, mask, 1.0 - mask))
+        if self.alpha <= 0:
+            self.held = None
+        return out
+
+
+def _mouth_crop(f, p):
+    import cv2
+    c = (p[3] + p[4]) / 2
+    k = 48 / (1.5 * max(4.0, float(np.hypot(*(p[4] - p[3])))))
+    M = np.float32([[k, 0, 32 - k * c[0]], [0, k, 22 - k * c[1]]])
+    return cv2.cvtColor(cv2.warpAffine(f, M, (64, 44)), cv2.COLOR_RGB2GRAY).astype(np.float32)
+
+
+def _pick(self, frames, det):
+    """Hold the most typical mouth of the chunk, not a moment when the model had it open."""
+    import cv2
+    cands = []
+    for f in frames[::3]:
+        p = find_face(det, cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+        if p is not None:
+            cands.append((f, p, _mouth_crop(f, p)))
+    if not cands:
+        return
+    best = min(cands, key=lambda c: sum(float(np.abs(c[2] - o[2]).mean()) for o in cands))
+    self.held, self.pts, self.alpha = best[0].copy(), best[1], 0.0
+
+
+MouthHold.pick = _pick
+
+
+def mouth_state(sess, raws):
+    """Decide from this chunk's camera frames whether the mouth is still (with a little patience)."""
+    try:
+        vals = [v for v in (sess.mouth_meter(r) for r in raws) if v is not None]
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return sess.mouth_still
+    if not vals:
+        sess.mouth_quiet = 0
+        sess.mouth_still = False
+        return False
+    base = sess.mouth_base or 1.2
+    if max(vals) > base * 1.9 + 0.3:
+        sess.mouth_quiet = 0
+        sess.mouth_still = False
+    elif max(vals) < base * 1.35 + 0.2:
+        sess.mouth_quiet += len(vals)
+        if sess.mouth_quiet >= 5:
+            sess.mouth_still = True
+    return sess.mouth_still
+
+
+def mouth_baseline(frames):
+    """How much a still mouth seems to move on this camera (noise), from the hold-still frames."""
+    meter, vals = MouthMeter(), []
+    for _, data in frames[-20:]:
+        v = meter(decode_frame(data))
+        if v is not None:
+            vals.append(v)
+    return float(np.median(vals)) if len(vals) >= 3 else None
+
+
 def fit_face(ref_rgb, cam_rgb):
     """Put the face of the reference picture on the camera's opening frame.
 
@@ -838,6 +992,12 @@ def make_anchor(sess, refresh=False):
         recent = [f for f in sess.frames if f[0] > sess.capture_t + CAPTURE_S / 3]
         sess.out_delta = None
     cam_frame = None
+    if not refresh and os.environ.get("G24_MOUTH_HOLD", "1") != "0":
+        try:
+            sess.mouth_base = mouth_baseline(recent)
+            print("mouth still level %s" % sess.mouth_base, flush=True)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
     try:
         cam_frame = best_frame(recent or list(sess.frames)[-6:])
     except Exception:  # noqa: BLE001
@@ -951,6 +1111,11 @@ class Session:
         self.source = None  # (reference, prompt, seed, fit) of the running stream, for refreshes
         self.fade = None  # the last frame shown before a refresh, faded out over the next frames
         self.last_frame = None
+        self.mouth_meter = MouthMeter()
+        self.mouth_hold = MouthHold()
+        self.mouth_base = None
+        self.mouth_quiet = 0
+        self.mouth_still = False
         self.post = None  # the chunk being tidied and sent
         self.prev_done = None
         self.prompt = ""
@@ -977,7 +1142,7 @@ def generate(sess, cond):
     return res.frames
 
 
-async def deliver(sess, frames, gen_s):
+async def deliver(sess, frames, gen_s, still_mouth=False):
     """Tidy one chunk (skin tone, still background, face check), turn it into pictures and send it."""
     loop = asyncio.get_running_loop()
     try:
@@ -991,6 +1156,8 @@ async def deliver(sess, frames, gen_s):
         frames = await asyncio.gather(*[loop.run_in_executor(ENC, shrink, f, sess.max_w) for f in frames])
         if sess.lock_bg:
             frames = await loop.run_in_executor(ENC, sess.still.apply, frames, n_chunk >= 1)
+        if os.environ.get("G24_MOUTH_HOLD", "1") != "0":
+            frames = await loop.run_in_executor(ENC, sess.mouth_hold.apply, frames, still_mouth)
         if sess.fade is not None:
             old, sess.fade = sess.fade, None
             if old.shape == frames[0].shape:
@@ -1106,8 +1273,12 @@ async def run(sess):
         sess.last_t = end
         try:
             began = time.time()
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda b: draft_view(tone_condition(sess, decode_frame(b))), p[1]) for p in picks]))
+            raws = await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks])
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, r)), r) for r in raws]))
+            hold = os.environ.get("G24_MOUTH_HOLD", "1") != "0"
+            mouth = loop.run_in_executor(ENC, mouth_state, sess, raws) if hold else None
             frames = await loop.run_in_executor(EX, generate, sess, cond)
+            still_mouth = bool(await mouth) if mouth is not None else False
             gen_s = time.time() - began
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -1122,7 +1293,7 @@ async def run(sess):
                 await sess.post
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
-        sess.post = asyncio.create_task(deliver(sess, frames, gen_s))
+        sess.post = asyncio.create_task(deliver(sess, frames, gen_s, still_mouth))
     if sess.post is not None:
         sess.post.cancel()
     if sess.running:
@@ -1198,6 +1369,8 @@ async def ws_handler(request):
                     sess.refreshed_at = time.time()
                     sess.refreshes = 0
                     sess.fade = sess.last_frame = None
+                    sess.mouth_meter, sess.mouth_hold = MouthMeter(), MouthHold()
+                    sess.mouth_base, sess.mouth_quiet, sess.mouth_still = None, 0, False
                     if sess.post is not None:
                         sess.post.cancel()
                         sess.post = None
@@ -1411,10 +1584,10 @@ function play(){
     if(!queue.length){playing=false;return}
     var n=Math.max(1,chunkN);
     // far behind (slow phone or a burst after a pause): jump to the newest chunk instead of playing old video
-    if(queue.length>n*2.5)queue.splice(0,queue.length-n);
+    if(queue.length>n*1.6)queue.splice(0,queue.length-n);
     var b=queue.shift(),gap=arrGap?arrGap/n:1000/Math.max(4,fps);
     // keep about half a chunk waiting: a little faster when behind, a little slower when nearly empty, so it never freezes
-    if(queue.length>n*1.2)gap*=0.75;else if(queue.length<n*0.3)gap*=1.15;
+    if(queue.length>n*0.9)gap*=0.78;else if(queue.length<n*0.25)gap*=1.12;
     gap=Math.min(260,Math.max(25,gap));
     createImageBitmap(b).then(function(bm){octx.drawImage(bm,0,0,out.width,out.height);bm.close&&bm.close()}).catch(function(){}).then(function(){
       var now=performance.now(),wait=Math.max(0,gap-(now-lastDraw));lastDraw=now+wait;setTimeout(next,wait)});
