@@ -898,9 +898,9 @@ def empty_room(rgb):
     sw = 320
     sh = max(2, round(h * sw / w))
     small = cv2.resize(bgr, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
-    # a narrow margin round the person: the blurred fill only goes where the person was, and the
-    # reference person (laid on top with a band of its own sharp background, see hair_layer) covers it
-    hole = cv2.dilate((cv2.resize(pm, (sw, sh)) > 0.12).astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
+    # a wide margin round the person: a narrow one left hair and clothes colour in the fill, which the
+    # model turned into blobs beside the person
+    hole = cv2.dilate((cv2.resize(pm, (sw, sh)) > 0.12).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(np.float32)
     keep = 1.0 - hole
     fill = small * keep[..., None]
     for sigma in (6, 14, 30):  # wider and wider, until every gap has background around it
@@ -990,13 +990,8 @@ def hair_layer(image):
     cv2.ellipse(face, (int(c[0]), int(c[1])), (max(2, int(d * 0.95)), max(2, int(v * 1.5))),
                 float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
     face = cv2.GaussianBlur(face, (0, 0), max(2.0, d * 0.15))
-    # the whole reference person (hair, body, clothes) except the face, which follows the camera, with a
-    # thin band of the picture's own sharp background round them: it covers the place where the person
-    # was taken out of the background, so no blurred outline shows round the person
-    r = max(3, int(w * 0.022)) | 1
-    ring = cv2.dilate((pm > 0.15).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
-    ring = cv2.GaussianBlur(ring.astype(np.float32), (0, 0), r * 0.35)
-    region = np.maximum(np.clip(pm, 0, 1), ring) * (1.0 - face)
+    # the whole reference person (hair, body, clothes) except the face, which follows the camera
+    region = np.clip(pm, 0, 1) * (1.0 - face)
     if region.sum() < 500:
         return None
     return image.copy(), region.astype(np.float32), p
@@ -1034,12 +1029,11 @@ def guide_frame(sess, rgb, pts=None):
 
 
 def steady_points(sess, p):
-    """Face points with the face finder's frame-to-frame wobble taken out.
+    """The face points, and whether the head is holding still (within the face finder's wobble).
 
     Raw points jump by a few pixels every frame even when the head is still. Everything placed from
     them (the face window, the reference hair and body) jumped with them, and the model turned that
-    jitter into a moving face and mouth. Small changes are ignored, larger ones are followed smoothly,
-    and a real head move is followed at once.
+    jitter into a moving face and mouth. Small changes are ignored; a real move is followed at once.
     """
     if p is None:
         return None, False
@@ -1049,11 +1043,12 @@ def steady_points(sess, p):
         return sess.track, False
     d = max(4.0, float(np.hypot(*(p[1] - p[0]))))
     move = float(np.abs(p - last).max()) / d
-    if move < 0.045:
-        return last, True  # wobble only: keep the points exactly where they were
-    k = 1.0 if move > 0.35 else 0.5
-    sess.track = (last + k * (p - last)).astype(np.float32)
-    return sess.track, False
+    if move < 0.04:
+        return p, True  # only wobble: the head counts as still (the base stays, so slow drift is noticed)
+    sess.track = p.copy()
+    # the points themselves are always the current ones: holding them still (tried in 2.20.1) let the
+    # face window slide off the face, and the model drew lines and glasses on the face
+    return p, False
 
 
 def hold_guide_mouth(sess, rgb, pts, steady):
@@ -1951,6 +1946,8 @@ async def ws_handler(request):
                     top = {"low": 1, "mid": 5, "high": 5}.get(d.get("quality"), 5)
                     sess.video = VideoOut(top, 3 if d.get("quality") != "high" else 4) if (
                         d.get("video") and os.environ.get("G24_VIDEO", "1") != "0") else None
+                    if sess.video is not None:
+                        sess.max_w = 640 if d.get("quality") == "low" else W  # video sizes itself to the line
                     if sess.post is not None:
                         sess.post.cancel()
                         sess.post = None
