@@ -486,15 +486,19 @@ class Still:
         if self.prev is not None:
             m = np.maximum(m, self.prev * 0.6)  # no flicker where the cut-out wavers
         self.prev = m
-        return cv2.resize(np.clip(m * 1.3, 0, 1), (w, h), interpolation=cv2.INTER_LINEAR)
+        return cv2.resize(np.clip(m * 1.3, 0, 1), (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
     def apply(self, frames, settle):
         import cv2
         out = []
-        for f in frames:
-            a = self.alpha(f)
+        a = None
+        for i, f in enumerate(frames):
+            if i % 4 == 0 or a is None or a.shape != f.shape[:2]:
+                a = self.alpha(f)  # the person barely moves within 4 frames; one cut-out covers them
             if a is None:
                 return frames
+            if self.plate is not None and self.plate.shape != f.shape:
+                self.plate = None
             if self.plate is None:
                 if not settle:
                     out.append(f)
@@ -508,7 +512,6 @@ class Still:
                     self.filled |= new
             bg = self.plate.copy()
             cv2.copyTo(f, 1 - self.filled, bg)
-            a = a.astype(np.float32)
             out.append(cv2.blendLinear(f, bg, a, 1.0 - a))
         return out
 
@@ -852,7 +855,7 @@ def face_check(sess, frames):
     like = float(v @ sess.id_ref)
     sess.likeness = like
     sess.id_low = sess.id_low + 1 if like < ID_MIN else 0
-    if sess.id_low >= 3 and time.time() - sess.refreshed_at > 10:
+    if sess.id_low >= 3 and time.time() - sess.refreshed_at > 20:
         sess.refresh = True
         sess.id_low = 0
 
@@ -861,9 +864,18 @@ def decode_frame(data):
     return np.asarray(cover(Image.open(io.BytesIO(data))), dtype=np.uint8)
 
 
+def shrink(arr, width):
+    """The frame at the size sent to the browser (smaller frames are quicker to tidy and send)."""
+    if width >= arr.shape[1]:
+        return arr
+    import cv2
+    h = round(width * arr.shape[0] / arr.shape[1]) // 2 * 2
+    return cv2.resize(arr, (width, h), interpolation=cv2.INTER_AREA)
+
+
 def encode_frame(arr, width, quality):
     img = Image.fromarray(arr)
-    if width < W:
+    if width < img.width:
         img = img.resize((width, round(width * H / W) // 2 * 2), Image.BILINEAR)
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=quality)
@@ -894,6 +906,8 @@ class Session:
         self.source = None  # (reference, prompt, seed, fit) of the running stream, for refreshes
         self.fade = None  # the last frame shown before a refresh, faded out over the next frames
         self.last_frame = None
+        self.post = None  # the chunk being tidied and sent
+        self.prev_done = None
         self.prompt = ""
         self.world = None
         self.last_t = 0.0
@@ -916,12 +930,58 @@ def generate(sess, cond):
     return res.frames
 
 
+async def deliver(sess, frames, gen_s):
+    """Tidy one chunk (skin tone, still background, face check), turn it into pictures and send it."""
+    loop = asyncio.get_running_loop()
+    try:
+        n_chunk = sess.chunks
+        check = None
+        if n_chunk % 2 == 0:
+            check = loop.run_in_executor(ENC, face_check, sess, frames)
+        fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
+        if fix is not None:
+            frames = await asyncio.gather(*[loop.run_in_executor(ENC, shift_skin, f, fix[0], fix[1]) for f in frames])
+        frames = await asyncio.gather(*[loop.run_in_executor(ENC, shrink, f, sess.out_w) for f in frames])
+        if sess.lock_bg:
+            frames = await loop.run_in_executor(ENC, sess.still.apply, frames, n_chunk >= 1)
+        if sess.fade is not None:
+            old, sess.fade = sess.fade, None
+            if old.shape == frames[0].shape:
+                n = min(6, len(frames))
+                frames = list(frames)
+                for k in range(n):
+                    w = (k + 1) / (n + 1.0)
+                    frames[k] = (frames[k].astype(np.float32) * w + old.astype(np.float32) * (1 - w)).astype(np.uint8)
+        if len(frames):
+            sess.last_frame = frames[-1]
+        jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
+        if check is not None:
+            await check
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return
+    if not sess.running or not sess.alive:
+        return
+    now = time.time()
+    cycle = (now - sess.prev_done) if sess.prev_done else gen_s
+    sess.prev_done = now
+    fps = max(4.0, min(30.0, len(jpgs) / max(cycle, 0.05)))
+    sess.chunks += 1
+    await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
+    try:
+        for j in jpgs:
+            await sess.ws.send_bytes(j)
+    except Exception:  # noqa: BLE001
+        sess.alive = False
+
+
 async def run(sess):
     loop = asyncio.get_running_loop()
-    prev_done = None
     while sess.alive and CURRENT is sess:
         if not sess.running or MODEL is None or STATUS["state"] != "ready":
-            prev_done = None
+            sess.prev_done = None
             await asyncio.sleep(0.05)
             continue
         # The model reads a chunk as 12 evenly timed frames and is given frames 0, 4 and 8, so the
@@ -983,42 +1043,22 @@ async def run(sess):
             cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda b: draft_view(tone_condition(sess, decode_frame(b))), p[1]) for p in picks]))
             frames = await loop.run_in_executor(EX, generate, sess, cond)
             gen_s = time.time() - began
-            check = loop.run_in_executor(ENC, face_check, sess, frames)
-            fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
-            if fix is not None:
-                frames = await asyncio.gather(*[loop.run_in_executor(ENC, shift_skin, f, fix[0], fix[1]) for f in frames])
-            if sess.lock_bg:
-                frames = await loop.run_in_executor(ENC, sess.still.apply, frames, sess.chunks >= 1)
-            if sess.fade is not None:
-                old, sess.fade = sess.fade, None
-                n = min(6, len(frames))
-                frames = list(frames)
-                for k in range(n):
-                    w = (k + 1) / (n + 1.0)
-                    frames[k] = (frames[k].astype(np.float32) * w + old.astype(np.float32) * (1 - w)).astype(np.uint8)
-            if len(frames):
-                sess.last_frame = frames[-1]
-            await check
-            jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             sess.running = False
             await loop.run_in_executor(EX, MODEL.reset)
             await sess.send(type="error", message="The model stopped: %s. Press Go live to start again." % str(e)[:200])
             continue
-        if not sess.running:
-            continue
-        now = time.time()
-        cycle = (now - prev_done) if prev_done else gen_s
-        prev_done = now
-        fps = max(4.0, min(30.0, len(jpgs) / max(cycle, 0.05)))
-        sess.chunks += 1
-        await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
-        try:
-            for j in jpgs:
-                await sess.ws.send_bytes(j)
-        except Exception:  # noqa: BLE001
-            sess.alive = False
+        # Clean-up and sending run while the model draws the next chunk, so they never slow it down.
+        # At most one chunk waits: if the clean-up falls behind, the model waits for it here.
+        if sess.post is not None:
+            try:
+                await sess.post
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        sess.post = asyncio.create_task(deliver(sess, frames, gen_s))
+    if sess.post is not None:
+        sess.post.cancel()
     if sess.running:
         sess.running = False
 
@@ -1089,6 +1129,9 @@ async def ws_handler(request):
                     sess.refreshed_at = time.time()
                     sess.refreshes = 0
                     sess.fade = sess.last_frame = None
+                    if sess.post is not None:
+                        sess.post.cancel()
+                        sess.post = None
                     sess.running = True
                     await sess.send(type="started", capture=CAPTURE_S)
                 elif kind == "prompt":
