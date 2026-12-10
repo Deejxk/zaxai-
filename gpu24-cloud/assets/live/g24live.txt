@@ -605,17 +605,19 @@ class MouthMeter:
 
 
 class MouthHold:
-    """Keeps the mouth in the video still while the camera person's mouth is still.
+    """Keeps the mouth in the video still while the camera person's mouth and head are still.
 
-    The model sometimes moves the lips by itself. While the real mouth is still, the mouth area of
-    the video is held at the last picture from before the stillness, moved with the head; as soon as
-    the real mouth moves it is let go over a few frames.
+    The model sometimes moves the lips by itself. While the real mouth and head are still, the mouth
+    area of the video is held at one picture, in a fixed place: no face points are followed frame by
+    frame, because their small wobble made the face look like it was shaking. Once per chunk it checks
+    the face is still where it was; if the head moved or the real mouth moves, it lets go over a few frames.
     """
 
     def __init__(self):
         self.held = None
         self.pts = None
         self.alpha = 0.0
+        self.mask = None
 
     def apply(self, frames, still):
         import cv2
@@ -625,38 +627,35 @@ class MouthHold:
         if not still and self.alpha <= 0:
             self.held = None
             return frames
-        if still and self.held is None:
-            self.pick(frames, det)
-        out, p = [], None
-        for i, f in enumerate(frames):
-            if i % 3 == 0 or p is None:
-                p = find_face(det, cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
-            if p is None:
+        if self.held is not None:
+            if self.held.shape != frames[0].shape:
                 self.held, self.alpha = None, 0.0
-                out.append(f)
-                continue
-            if self.held is None or self.held.shape != f.shape:
-                if still:
-                    self.held, self.pts, self.alpha = f.copy(), p, 0.0
-                out.append(f)
-                continue
-            self.alpha = min(1.0, self.alpha + 0.34) if still else max(0.0, self.alpha - 0.34)
+                return frames
+            p = find_face(det, cv2.cvtColor(frames[0], cv2.COLOR_RGB2BGR))
+            d = float(np.hypot(*(self.pts[4] - self.pts[3])))
+            if p is None or np.hypot(*(p[3:5].mean(0) - self.pts[3:5].mean(0))) > 0.15 * d:
+                still = False  # the face in the video moved: let go rather than leave a mouth behind
+        elif still:
+            self.pick(frames, det)
+            if self.held is None:
+                return frames
+            h, w = frames[0].shape[:2]
+            c = (self.pts[3] + self.pts[4]) / 2
+            d = float(np.hypot(*(self.pts[4] - self.pts[3])))
+            m = np.zeros((h, w), np.float32)
+            cv2.ellipse(m, (int(c[0]), int(c[1] + d * 0.08)), (max(2, int(d * 0.85)), max(2, int(d * 0.55))),
+                        float(np.degrees(np.arctan2(*(self.pts[4] - self.pts[3])[::-1]))), 0, 360, 1.0, -1)
+            self.mask = cv2.GaussianBlur(m, (0, 0), max(2.0, d * 0.18))
+        else:
+            return frames
+        out = []
+        for f in frames:
+            self.alpha = min(1.0, self.alpha + 0.25) if still else max(0.0, self.alpha - 0.25)
             if self.alpha <= 0:
                 out.append(f)
                 continue
-            M, _ = cv2.estimateAffinePartial2D(self.pts, p, method=cv2.LMEDS)
-            if M is None:
-                out.append(f)
-                continue
-            h, w = f.shape[:2]
-            moved = cv2.warpAffine(self.held, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-            c = (p[3] + p[4]) / 2
-            d = float(np.hypot(*(p[4] - p[3])))
-            mask = np.zeros((h, w), np.float32)
-            cv2.ellipse(mask, (int(c[0]), int(c[1] + d * 0.08)), (max(2, int(d * 0.85)), max(2, int(d * 0.55))),
-                        float(np.degrees(np.arctan2(*(p[4] - p[3])[::-1]))), 0, 360, 1.0, -1)
-            mask = cv2.GaussianBlur(mask, (0, 0), max(2.0, d * 0.18)) * self.alpha
-            out.append(cv2.blendLinear(moved, f, mask, 1.0 - mask))
+            a = self.mask * self.alpha
+            out.append(cv2.blendLinear(self.held, f, a, 1.0 - a))
         if self.alpha <= 0:
             self.held = None
         return out
@@ -1671,7 +1670,7 @@ function play(){
   })();
 }
 var capturing=false,big=document.createElement('canvas');big.width=960;big.height=528;var bctx=big.getContext('2d');
-grab.width=640;grab.height=352;
+grab.width=768;grab.height=416;
 function sendFrame(){
   if(!live||!ws||ws.readyState!==1||!cam.videoWidth)return;
   // a slow upload: skip this frame rather than queue it, so the picture never falls behind
@@ -1682,7 +1681,7 @@ function sendFrame(){
   x.save();
   if($('mirror').checked){x.translate(c.width,0);x.scale(-1,1)}
   x.drawImage(cam,(c.width-dw)/2,(c.height-dh)/2,dw,dh);x.restore();
-  c.toBlob(function(b){if(b&&live&&ws.readyState===1)ws.send(b)},'image/jpeg',capturing?0.85:0.68);
+  c.toBlob(function(b){if(b&&live&&ws.readyState===1)ws.send(b)},'image/jpeg',capturing?0.85:0.72);
 }
 function startSend(){stopSend();sendTimer=setInterval(sendFrame,110)}
 function stopSend(){if(sendTimer){clearInterval(sendTimer);sendTimer=null}}
