@@ -300,6 +300,7 @@
     { id: 'pods', label: 'My Pods', icon: 'server' },
     { id: 'endpoints', label: 'Serverless', icon: 'waves' },
     { id: 'history', label: 'History', icon: 'clock', group: 'Account' },
+    { id: 'transactions', label: 'Transactions', icon: 'list' },
     { id: 'analytics', label: 'Analytics', icon: 'chart' },
     { id: 'billing', label: 'Wallet & Deposits', icon: 'wallet' },
     { id: 'api-keys', label: 'API Keys', icon: 'key' },
@@ -334,7 +335,7 @@
   ];
   var MORE_USER = [
     ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'Rent GPU', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
-    ['history', 'History', 'clock'], ['analytics', 'Analytics', 'chart'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'],
+    ['history', 'History', 'clock'], ['transactions', 'Transactions', 'list'], ['analytics', 'Analytics', 'chart'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'],
     ['support', 'Support', 'life'], ['settings', 'Settings', 'gear'],
   ];
   var MORE_ADMIN = [
@@ -358,6 +359,7 @@
     settings: ['Settings', 'Your account'],
     more: ['More', 'Everything else in your console'],
     history: ['History', 'Everything you have generated and deployed'],
+    transactions: ['Transactions', 'Every naira added to and spent from your wallet'],
     admin: ['Admin overview', 'Platform health, revenue and pending deposits'],
     'admin/analytics': ['Platform analytics', 'Revenue, deposits and signups'],
     'admin/deposits': ['Deposits', 'Approve manual bank transfers and review payments'],
@@ -1600,7 +1602,7 @@
           dateStr(t.created_at), '<b class="' + (pos ? 'pos' : '') + '">' + (pos ? '+' : '−') + naira(Math.abs(t.amount_kobo)) + '</b>');
       }).join('') + '</ul>';
     }
-    return '<div class="g24-wal-hhead"><div><h3>History</h3><p class="g24-muted">' + (list.length ? list.length + (walTab === 'deposits' ? ' deposit' : ' record') + (list.length === 1 ? '' : 's') + ', ' + WAL_PER + ' per page' : 'Nothing to show yet') + '</p></div>' +
+    return '<div class="g24-wal-hhead"><div><h3>History <a class="g24-link-sm" href="#/transactions">See all transactions</a></h3><p class="g24-muted">' + (list.length ? list.length + (walTab === 'deposits' ? ' deposit' : ' record') + (list.length === 1 ? '' : 's') + ', ' + WAL_PER + ' per page' : 'Nothing to show yet') + '</p></div>' +
       '<div class="g24-wal-tabs" role="group" aria-label="History type">' + tabs + '</div></div>' + body +
       pagerHtml('wal-page', walPage, pages, list.length, WAL_PER, 'History pages');
   }
@@ -2726,7 +2728,7 @@
       ['POST', '/endpoints/{id}/run', 'Queue a job: send {"input": {...}}, returns a job id'],
       ['GET', '/endpoints/{id}/jobs/{job}', 'Job status and output'],
       ['DELETE', '/endpoints/{id}', 'Delete an endpoint'],
-      ['GET', '/transactions', 'Wallet ledger'],
+      ['GET', '/transactions', 'Wallet ledger: every deposit, charge and credit, newest first'],
     ];
     return '<div class="g24-enter">' + pageHead('API Docs', 'Authenticate with a Bearer API key from the API Keys page.') +
       '<div class="g24-grid two"><div class="g24-card"><h3>Base URL</h3><div class="g24-code">' + esc(base) + '</div>' +
@@ -2854,6 +2856,92 @@
     }
     return '<div class="g24-hgrid">' + list.map(histCard).join('') + '</div>';
   }
+  /* Transactions: the full wallet ledger with filters, balance after each entry and a CSV download. */
+  var txAll = [], txPods = {}, txBalance = 0, txF = { kind: 'all', days: '30', q: '' };
+  var TX_KINDS = [['all', 'All'], ['in', 'Money in'], ['gpu', 'GPU time'], ['storage', 'Storage'], ['serverless', 'Serverless']];
+  function txInfo(t) {
+    var note = String(t.note || ''), m;
+    var podName = function (id) { return txPods[id] ? txPods[id] + ' (' + id + ')' : 'Pod ' + id; };
+    if (t.type === 'deposit') {
+      return { kind: 'in', cat: 'Deposit', icon: 'wallet', text: /^Flutterwave/i.test(note) ? 'Card or bank payment' : /^Bank transfer/i.test(note) ? 'Bank transfer' : 'Deposit',
+        ref: note.replace(/^(Flutterwave|Bank transfer)\s*/i, '') };
+    }
+    if (t.type === 'credit' || t.type === 'refund') {
+      var pos = t.amount_kobo >= 0;
+      return { kind: pos ? 'in' : 'other', cat: pos ? (t.type === 'refund' ? 'Refund' : 'Credit') : 'Adjustment', icon: pos ? 'plus' : 'tag', text: note || (pos ? 'Added by GPU24' : 'Adjusted by GPU24'), ref: '' };
+    }
+    if ((m = note.match(/^Pod (\S+) saved storage, ([\d.]+) GB/))) return { kind: 'storage', cat: 'Storage', icon: 'inbox', text: 'Saved storage, ' + m[2] + ' GB · ' + podName(m[1]), ref: '' };
+    if ((m = note.match(/^Pod (\S+) runtime/))) return { kind: 'gpu', cat: 'GPU time', icon: 'cpu', text: 'GPU time · ' + podName(m[1]), ref: '' };
+    if ((m = note.match(/^Endpoint (\S+) usage/))) return { kind: 'serverless', cat: 'Serverless', icon: 'waves', text: 'Serverless endpoint ' + m[1], ref: '' };
+    return { kind: t.amount_kobo >= 0 ? 'in' : 'other', cat: txLabel(t.type), icon: 'list', text: note || txLabel(t.type), ref: '' };
+  }
+  function txShown() {
+    var since = txF.days === 'all' ? 0 : Date.now() - Number(txF.days) * 864e5, q = txF.q.toLowerCase().trim();
+    return txAll.filter(function (t) {
+      if (since && t.ms < since) return false;
+      if (txF.kind !== 'all' && t.info.kind !== txF.kind) return false;
+      return !q || (t.info.text + ' ' + t.info.cat + ' ' + t.info.ref + ' ' + t.id).toLowerCase().indexOf(q) > -1;
+    });
+  }
+  function txTable() {
+    var list = txShown();
+    var inSum = 0, outSum = 0;
+    list.forEach(function (t) { if (t.amount_kobo >= 0) inSum += t.amount_kobo; else outSum -= t.amount_kobo; });
+    var sum = document.getElementById('tx-sum');
+    if (sum) sum.innerHTML = '<span><i class="pos"></i>In <b>' + naira(inSum) + '</b></span><span><i></i>Out <b>' + naira(outSum) + '</b></span><span>' + list.length + (list.length === 1 ? ' record' : ' records') + '</span>';
+    if (!list.length) return emptyState(txAll.length ? 'No transactions match' : 'No transactions yet', txAll.length ? 'Try another filter or a longer date range.' : 'Deposits, GPU time and storage charges will appear here.');
+    return '<div class="g24-table-wrap"><table class="g24-table g24-tx-table"><thead><tr><th>Date</th><th>Description</th><th>Type</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance after</th></tr></thead><tbody>' +
+      list.map(function (t) {
+        var pos = t.amount_kobo >= 0;
+        return '<tr><td><span class="g24-tx-date">' + esc(dateStr(t.created_at)) + '</span><small class="g24-muted">#' + t.id + '</small></td>' +
+          '<td><div class="g24-tx-desc"><span class="g24-tx-ico ' + (pos ? 'in' : 'out') + '">' + ico(t.info.icon) + '</span><span>' + esc(t.info.text) + (t.info.ref ? '<small class="g24-muted">Ref ' + esc(t.info.ref) + '</small>' : '') + '</span></div></td>' +
+          '<td><span class="g24-chip">' + esc(t.info.cat) + '</span></td>' +
+          '<td style="text-align:right"><b class="g24-tx-amt' + (pos ? ' pos' : '') + '">' + (pos ? '+' : '−') + naira(Math.abs(t.amount_kobo)) + '</b></td>' +
+          '<td style="text-align:right" class="g24-muted">' + (t.after === null ? '—' : naira(t.after)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function txRefresh() { var box = document.getElementById('tx-list'); if (box) box.innerHTML = txTable(); }
+  async function viewTransactions() {
+    var data = await Promise.all([api('transactions'), api('pods').catch(function () { return []; }), state.me ? Promise.resolve(state.me) : api('me').catch(function () { return null; })]);
+    var pods = Array.isArray(data[1]) ? data[1] : (data[1] && (data[1].pods || data[1].items)) || [];
+    txPods = {};
+    pods.forEach(function (p) { txPods[p.id] = p.name; });
+    if (data[2]) state.me = data[2];
+    txBalance = state.me ? state.me.balance_kobo : 0;
+    var raw = data[0].transactions || [];
+    // Newest first: the balance after each entry is worked back from today's balance.
+    var bal = raw.length < 1000 ? txBalance : null;
+    txAll = raw.map(function (t) {
+      var row = Object.assign({}, t, { info: null, after: bal, ms: new Date(String(t.created_at).replace(' ', 'T') + 'Z').getTime() });
+      if (bal !== null) bal -= t.amount_kobo;
+      return row;
+    });
+    txAll.forEach(function (t) { t.info = txInfo(t); });
+    var month = Date.now() - 30 * 864e5, inM = 0, outM = 0, gpuM = 0;
+    txAll.forEach(function (t) {
+      if (t.ms < month) return;
+      if (t.amount_kobo >= 0) inM += t.amount_kobo; else outM -= t.amount_kobo;
+      if (t.info.kind === 'gpu') gpuM -= t.amount_kobo;
+    });
+    var tabs = TX_KINDS.map(function (k) {
+      var n = k[0] === 'all' ? txAll.length : txAll.filter(function (t) { return t.info.kind === k[0]; }).length;
+      return '<button type="button" data-action="tx-kind" data-k="' + k[0] + '" aria-pressed="' + (txF.kind === k[0]) + '">' + k[1] + '<i>' + n + '</i></button>';
+    }).join('');
+    var days = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['all', 'All time']];
+    return '<div class="g24-enter">' + pageHead('Transactions', 'Every deposit, charge and credit on your account, newest first.',
+        '<button type="button" class="g24-btn ghost sm" data-action="tx-csv">' + ico('download') + 'Download CSV</button><a class="g24-btn sm" href="#/billing">' + ico('plus') + 'Add funds</a>') +
+      '<div class="g24-grid stats">' +
+        statCard('Wallet balance', txBalance, 'naira', 'Available now', 'wallet') +
+        statCard('Money in', inM, 'naira', 'Last 30 days', 'plus') +
+        statCard('Money out', outM, 'naira', 'Last 30 days', 'chart') +
+        statCard('GPU time', gpuM, 'naira', 'Last 30 days', 'cpu') +
+      '</div>' +
+      '<div class="g24-card g24-tx-card"><div class="g24-tx-bar"><div class="g24-wal-tabs" role="group" aria-label="Transaction type">' + tabs + '</div>' +
+        '<div class="g24-tx-tools"><div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="tx-q" placeholder="Search description, pod or reference" aria-label="Search transactions" value="' + esc(txF.q) + '"></div>' +
+        '<select class="g24-select g24-filter" id="tx-days" aria-label="Date range">' + days.map(function (d) { return '<option value="' + d[0] + '"' + (txF.days === d[0] ? ' selected' : '') + '>' + d[1] + '</option>'; }).join('') + '</select></div></div>' +
+        '<div class="g24-tx-sum" id="tx-sum"></div><div id="tx-list">' + txTable() + '</div></div></div>';
+  }
+
   async function viewHistory() {
     histItems = (await api('history')).items || [];
     var n = { all: histItems.length, job: 0, pod: 0 };
@@ -3465,7 +3553,7 @@
   var ROUTES = {
     dashboard: viewDashboard, market: viewMarket, assistant: viewAssistant, catalog: viewCatalog, deploy: viewDeploy, pods: viewPods,
     endpoints: viewEndpoints, analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
-    settings: viewSettings, more: viewMore, history: viewHistory,
+    settings: viewSettings, more: viewMore, history: viewHistory, transactions: viewTransactions,
     admin: viewAdminOverview, 'admin/analytics': viewAdminAnalytics, 'admin/deposits': viewAdminDeposits,
     'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions,
     'admin/models': viewAdminModels, 'admin/pricing': viewAdminPricing, 'admin/settings': viewAdminSettings,
@@ -3579,6 +3667,13 @@
         if (el) el.addEventListener('change', function () { modelFilter[x[1]] = el.value; refreshMarket(); });
       });
       refreshMarket();
+    }
+    if (route === 'transactions') {
+      var tq = document.getElementById('tx-q');
+      if (tq) tq.addEventListener('input', function () { txF.q = tq.value; txRefresh(); });
+      var td = document.getElementById('tx-days');
+      if (td) td.addEventListener('change', function () { txF.days = td.value; txRefresh(); });
+      txRefresh();
     }
     if (route === 'catalog') {
       var pq = document.getElementById('pods-q');
@@ -3697,6 +3792,22 @@
       } else { copyFallback(text); done(); }
       el.innerHTML = ico('check') + ' Copied';
       setTimeout(function () { el.innerHTML = ico('copy') + ' ' + esc(label); }, 1600);
+    },
+    'tx-kind': function (el) {
+      txF.kind = el.dataset.k;
+      document.querySelectorAll('[data-action="tx-kind"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.k === txF.kind)); });
+      txRefresh();
+    },
+    'tx-csv': function () {
+      var q = function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      var lines = [['Date (UTC)', 'Reference', 'Type', 'Description', 'Amount (NGN)', 'Balance after (NGN)'].join(',')].concat(txShown().map(function (t) {
+        return [t.created_at, t.id, t.info.cat, t.info.text + (t.info.ref ? ' (' + t.info.ref + ')' : ''), (t.amount_kobo / 100).toFixed(2), t.after === null ? '' : (t.after / 100).toFixed(2)].map(q).join(',');
+      }));
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+      a.download = 'gpu24-transactions-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('Transactions downloaded');
     },
     'hist-filter': function (el) {
       histFilter = el.dataset.f;
