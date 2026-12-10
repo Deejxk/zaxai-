@@ -587,9 +587,9 @@ def draft_view(rgb):
     part of the look, so the camera person's skin and clothes slowly take over from the reference
     picture. A grey, evenly lit view keeps the movement and leaves the look to the reference.
     """
-    # Tested on 5B (A100): grey keeps the reference look as well as colour and lets less of the camera
-    # person's skin texture through. 14B is untested with it, so it keeps the colour view.
-    mode = os.environ.get("G24_DRAFT") or ("gray" if KIND == "5b" else "color")
+    # Grey keeps the reference look and lets less of the camera person's skin and clothes through
+    # (tested on 5B and 14B). G24_DRAFT=color brings back the plain camera picture.
+    mode = os.environ.get("G24_DRAFT") or "gray"
     if mode == "color":
         return rgb
     import cv2
