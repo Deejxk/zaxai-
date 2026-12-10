@@ -295,7 +295,7 @@
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace' },
     { id: 'market', label: 'Model Market', icon: 'store' },
     { id: 'assistant', label: 'AI Assistant', icon: 'spark' },
-    { id: 'catalog', label: 'GPU Fleet', icon: 'cpu' },
+    { id: 'catalog', label: 'Rent GPU', icon: 'cpu' },
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
     { id: 'pods', label: 'My Pods', icon: 'server' },
     { id: 'endpoints', label: 'Serverless', icon: 'waves' },
@@ -333,7 +333,7 @@
     { id: 'more', label: 'More', icon: 'menu' },
   ];
   var MORE_USER = [
-    ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'GPU Fleet', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
+    ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'Rent GPU', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
     ['history', 'History', 'clock'], ['analytics', 'Analytics', 'chart'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'],
     ['support', 'Support', 'life'], ['settings', 'Settings', 'gear'],
   ];
@@ -346,7 +346,7 @@
     dashboard: ['Dashboard', 'Your GPU usage and spending at a glance'],
     market: ['Model Market', 'Free, open-source AI models ready to deploy'],
     assistant: ['AI Assistant', 'Describe what you need, by text or voice'],
-    catalog: ['GPU Fleet', 'Every GPU you can rent, with live availability and naira pricing'],
+    catalog: ['Rent GPU', 'Every GPU you can rent, with live availability and naira pricing'],
     deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
     pods: ['My Pods', 'Pause, resume and connect to your pods'],
     endpoints: ['Serverless', 'Endpoints that scale to zero and bill only while working'],
@@ -608,7 +608,7 @@
     if (!root.hasAttribute('data-booted')) setTimeout(function () { root.setAttribute('data-booted', '1'); }, 900);
 
     var nav = document.getElementById('g24-nav');
-    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Fleet', icon: 'cpu' }]);
+    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'Rent GPU', icon: 'cpu' }]);
     var prevCur = nav.querySelector('a[aria-current="page"]');
     var prevTop = prevCur ? prevCur.offsetTop : null;
     nav.innerHTML = '<i class="g24-nav-glide" aria-hidden="true"></i>' + items.map(function (it) {
@@ -937,7 +937,7 @@
   var MF_VRAM = [['0', 'Any GPU size'], ['8', 'Runs on 8 GB'], ['12', 'Runs on 12 GB'], ['16', 'Runs on 16 GB'], ['24', 'Runs on 24 GB']];
   var MF_CONSENT = [['all', 'All models'], ['no', 'No consent needed'], ['yes', 'Consent required']];
   var MF_SORT = [['featured', 'Sort: Popular first'], ['price', 'Sort: Lowest GPU price'], ['vram', 'Sort: Smallest GPU first'], ['name', 'Sort: Name A to Z']];
-  var gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' };
+  var gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price', ids: [] };
   var GF_MEM = [['0', 'Any memory'], ['12', '12 GB or more'], ['16', '16 GB or more'], ['24', '24 GB or more'], ['48', '48 GB or more'], ['80', '80 GB or more']];
   var GF_CLOUD = [['all', 'Secure and Community'], ['secure', 'Secure cloud'], ['community', 'Community cloud']];
   var GF_STOCK = [['all', 'All GPUs'], ['yes', 'Available now']];
@@ -1178,6 +1178,7 @@
     var q = gpuFilter.q.toLowerCase().trim();
     return gpus.filter(function (g) {
       if (q && (g.name + ' ' + g.id + ' ' + g.memory_gb + 'gb').toLowerCase().indexOf(q) < 0) return false;
+      if (gpuFilter.ids.length && gpuFilter.ids.indexOf(g.id) < 0) return false;
       if (g.memory_gb < Number(gpuFilter.mem)) return false;
       if (gpuFilter.stock === 'yes' && g.unavailable) return false;
       return gpuPrice(g) !== null;
@@ -1226,22 +1227,47 @@
     var cnt = document.getElementById('gf-count');
     if (cnt) cnt.textContent = found.length + (found.length === 1 ? ' GPU' : ' GPUs');
   }
+  /* The GPU list inside the filter bar: every GPU, grouped by whether it can be rented now. */
+  function pickLabel() {
+    var el = document.getElementById('gf-pick-label'), n = gpuFilter.ids.length;
+    if (!el) return;
+    var one = n === 1 && (state.gpus || []).filter(function (g) { return g.id === gpuFilter.ids[0]; })[0];
+    el.textContent = !n ? 'All GPUs' : one ? one.name.replace(' (no capacity now)', '') : n + ' GPUs selected';
+    var box = document.getElementById('gf-pick');
+    if (box) box.classList.toggle('on', n > 0);
+  }
+  function gpuPicker(gpus) {
+    var row = function (g) {
+      var best = Math.min(g.secure_kobo || Infinity, g.community_kobo || Infinity);
+      return '<label class="g24-gpick-row' + (g.unavailable ? ' off' : '') + '"><input type="checkbox" value="' + esc(g.id) + '"' + (gpuFilter.ids.indexOf(g.id) >= 0 ? ' checked' : '') + '>' +
+        '<span class="grow"><b>' + esc(g.name.replace(' (no capacity now)', '')) + '</b><small>' + g.memory_gb + ' GB' + (isFinite(best) ? ' · from ' + hourly(best) : '') + '</small></span>' +
+        '<i class="g24-gpick-dot" aria-hidden="true"></i></label>';
+    };
+    var by = function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); };
+    var yes = gpus.filter(function (g) { return !g.unavailable; }).sort(by), no = gpus.filter(function (g) { return g.unavailable; }).sort(by);
+    return '<details class="g24-gpick" id="gf-pick"><summary class="g24-select g24-filter">' + ico('cpu') + '<span id="gf-pick-label">All GPUs</span></summary>' +
+      '<div class="g24-gpick-pop"><div class="g24-gpick-head"><b>Choose GPUs</b><button type="button" class="g24-link" data-action="gf-pick-none">Show all</button></div>' +
+      '<div class="g24-gpick-list">' +
+      (yes.length ? '<div class="g24-gpick-group ok">Available now (' + yes.length + ')</div>' + yes.map(row).join('') : '') +
+      (no.length ? '<div class="g24-gpick-group">Not available now (' + no.length + ')</div>' + no.map(row).join('') : '') +
+      '</div></div></details>';
+  }
   async function viewCatalog() {
     var gpus = await ensureGpus();
     var body = gpus.length
       ? '<div class="g24-toolbar"><div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="gf-q" placeholder="Search GPUs, for example 4090 or A100" aria-label="Search GPUs" value="' + esc(gpuFilter.q) + '"></div>' +
-        '<div class="g24-filters">' + '<select class="g24-select g24-filter" id="gf-mem" aria-label="GPU memory">' + GF_MEM.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.mem) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-cloud" aria-label="Cloud">' + GF_CLOUD.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.cloud) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-stock" aria-label="Availability">' + GF_STOCK.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.stock) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-sort" aria-label="Sort">' + GF_SORT.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.sort) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+        '<div class="g24-filters">' + gpuPicker(gpus) + '<select class="g24-select g24-filter" id="gf-mem" aria-label="GPU memory">' + GF_MEM.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.mem) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-cloud" aria-label="Cloud">' + GF_CLOUD.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.cloud) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-stock" aria-label="Availability">' + GF_STOCK.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.stock) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' + '<select class="g24-select g24-filter" id="gf-sort" aria-label="Sort">' + GF_SORT.map(function (o) { return '<option value="' + o[0] + '"' + (String(gpuFilter.sort) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
           '<button type="button" class="g24-btn ghost sm" data-action="gf-clear">Clear filters</button><span class="g24-muted g24-count" id="gf-count"></span></div></div>' +
         '<div id="g24-gpu-list">' + catalogGrid(filterGpus(gpus)) + '</div>'
       : emptyState('Catalogue unavailable', 'GPU pricing could not be loaded. Please try again shortly.');
     var priced = gpus.map(function (g) { return Math.min(g.secure_kobo || Infinity, g.community_kobo || Infinity); }).filter(isFinite);
-    var hero = '<section class="g24-fleet-hero"><div class="g24-fleet-copy"><span class="g24-fleet-tag">' + ico('zap') + 'GPU Fleet</span>' +
+    var hero = '<section class="g24-fleet-hero"><div class="g24-fleet-copy"><span class="g24-fleet-tag">' + ico('zap') + 'Rent GPU</span>' +
       '<h2>High-performance GPUs, ready in minutes</h2><p>Rent the exact GPU you need and pay by the hour in naira. Pause any time to stop GPU billing.</p>' +
       '<div class="g24-fleet-stats"><div><b>' + gpus.length + '</b><span>GPU types</span></div><div><b>' + (priced.length ? naira(Math.min.apply(null, priced)) : '—') + '</b><span>lowest price per hour</span></div>' +
       '<div><b>' + (gpus.length ? Math.max.apply(null, gpus.map(function (g) { return g.memory_gb || 0; })) + ' GB' : '—') + '</b><span>largest GPU memory</span></div></div>' +
       '<div class="g24-actions">' + (C.loggedIn ? '<a class="g24-btn" href="#/deploy">' + ico('rocket') + 'Deploy a GPU</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>') + '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Ready-made models</a></div></div>' +
       '<div class="g24-fleet-art">' + gpuArt('spin') + '</div></section>';
-    return '<div class="g24-enter g24-fleet">' + hero + '<div class="g24-fleet-head"><h3>All GPUs</h3><p class="g24-muted">Hourly prices in naira, platform fees included.</p></div>' + body + '</div>';
+    return '<div class="g24-enter g24-fleet">' + hero + '<div class="g24-fleet-head"><h3>Choose a GPU to rent</h3><p class="g24-muted">Hourly prices in naira, platform fees included.</p></div>' + body + '</div>';
   }
 
   var dp = { mode: 'template', cloud: 'SECURE', gpu: '', image: '', all: false, vram: 0 };
@@ -2806,7 +2832,7 @@
   }
 
   async function viewMore() {
-    var items = [['history', 'History', 'clock'], ['catalog', 'GPU Fleet', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
+    var items = [['history', 'History', 'clock'], ['catalog', 'Rent GPU', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
     return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
       '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
         return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
@@ -3509,6 +3535,14 @@
       etaTick();
       var gs = document.getElementById('gf-q');
       if (gs) gs.addEventListener('input', function () { gpuFilter.q = gs.value; refreshCatalog(); });
+      var gp = document.getElementById('gf-pick');
+      if (gp) {
+        gp.addEventListener('change', function () {
+          gpuFilter.ids = Array.prototype.map.call(gp.querySelectorAll('input:checked'), function (i) { return i.value; });
+          pickLabel(); refreshCatalog();
+        });
+        pickLabel();
+      }
       [['gf-mem', 'mem'], ['gf-cloud', 'cloud'], ['gf-stock', 'stock'], ['gf-sort', 'sort']].forEach(function (x) {
         var el = document.getElementById(x[0]);
         if (el) el.addEventListener('change', function () { gpuFilter[x[1]] = el.value; refreshCatalog(); });
@@ -3575,7 +3609,12 @@
     },
     'mf-toggle': function () { var sd = document.getElementById('g24-mside'); if (sd) sd.classList.toggle('open'); },
     'mf-clear': function () { modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' }; render(); },
-    'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' }; render(); },
+    'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price', ids: [] }; render(); },
+    'gf-pick-none': function () {
+      gpuFilter.ids = [];
+      document.querySelectorAll('#gf-pick input').forEach(function (i) { i.checked = false; });
+      pickLabel(); refreshCatalog();
+    },
     'deploy-model': function (el) { go('market/' + el.dataset.id); },
     'model-launch': function (el) { launchModel(el.dataset.id); },
     'pods-tab': function (el) { podsView.tab = el.dataset.tab; render(); },
@@ -3833,6 +3872,10 @@
       .catch(function (e) { toast(e.message, 'err'); });
   }
 
+  document.addEventListener('click', function (e) {
+    var gpk = document.getElementById('gf-pick');
+    if (gpk && gpk.open && !gpk.contains(e.target)) gpk.open = false;
+  });
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-action]');
     if (el && actions[el.dataset.action] && !el.disabled) {
