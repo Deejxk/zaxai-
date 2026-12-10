@@ -1498,7 +1498,7 @@ button.stop{background:#ef4444;color:#fff}
   <div class="stats"><span id="s-fps">Output: -</span><span id="s-gen">Render: -</span><span id="s-lat">Chunks: 0</span></div>
 </section>
 <aside>
-  <div class="card"><h3><span class="step">1</span>Reference image</h3><p>A clear, front-facing photo of the face you want on screen.</p>
+  <div class="card"><h3><span class="step">1</span>Reference image</h3><p>A clear, front-facing photo of the face you want on screen. Best with a calm face and a closed mouth: the stream starts with the expression in the photo.</p>
     <label class="drop" id="drop"><input type="file" id="file" accept="image/png,image/jpeg,image/webp"><span id="droptext">Tap to choose an image</span></label>
   </div>
   <div class="card"><h3><span class="step">2</span>Camera</h3><p>Allow camera access when your browser asks.</p>
