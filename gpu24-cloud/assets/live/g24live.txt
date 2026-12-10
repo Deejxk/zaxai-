@@ -392,6 +392,48 @@ def fit_face(ref_rgb, cam_rgb):
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
 
 
+def fit_whole(ref_rgb, cam_rgb):
+    """Lay the whole reference picture out like the camera view.
+
+    The person in the picture is moved and resized so their head sits where the camera person's
+    head is. The model follows the camera for position and movement, so a picture whose person is
+    a different size or in a different place makes it paint one body over another, which shows as
+    patterned skin and objects that are not there. Space the resized picture does not cover is
+    filled with a soft blur of the same picture. Returns None when either has no clear face.
+    """
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    ref = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2BGR)
+    cam = cv2.cvtColor(cam_rgb, cv2.COLOR_RGB2BGR)
+    rp, cp = find_face(det, ref), find_face(det, cam)
+    if rp is None or cp is None:
+        return None
+
+    def size(p):
+        return float(np.hypot(*(p[1] - p[0])) + np.hypot(*((p[3] + p[4]) / 2 - (p[0] + p[1]) / 2)))
+
+    h, w = cam.shape[:2]
+    s = size(cp) / max(size(rp), 1e-3)
+    # keep at least 45% of the frame width covered by the picture itself
+    s = max(s, 0.45 * w / ref.shape[1])
+    rc, cc = rp.mean(0), cp.mean(0)
+    M = np.float32([[s, 0, cc[0] - s * rc[0]], [0, s, cc[1] - s * rc[1]]])
+    back = cv2.resize(ref, (w, h), interpolation=cv2.INTER_AREA)
+    k = (w // 3) | 1  # heavy enough that no shapes are left, only colour
+    back = cv2.GaussianBlur(back, (k, k), 0)
+    inter = cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR
+    out = cv2.warpAffine(ref, M, (w, h), dst=back, flags=inter, borderMode=cv2.BORDER_TRANSPARENT)
+    # feather the edge of the placed picture into the blur
+    edge = cv2.warpAffine(np.full(ref.shape[:2], 255, np.uint8), M, (w, h), flags=cv2.INTER_NEAREST)
+    f = (max(8, w // 40)) | 1
+    alpha = cv2.GaussianBlur(cv2.erode(edge, np.ones((f, f), np.uint8)), (f, f), 0).astype(np.float32)[..., None] / 255
+    blur = cv2.GaussianBlur(cv2.resize(ref, (w, h), interpolation=cv2.INTER_AREA), (k, k), 0)
+    out = (out.astype(np.float32) * alpha + blur.astype(np.float32) * (1 - alpha)).astype(np.uint8)
+    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+
+
 def make_anchor(sess):
     """Build the first frame for a new stream from the reference and the newest camera frame."""
     ref, prompt, seed, fit = sess.pending
@@ -407,6 +449,13 @@ def make_anchor(sess):
         else:
             note = ("No clear face was found in your picture or in your camera, so the whole picture is used. "
                     "For a steady face, use a front-facing face photo and look at the camera when you press Go live.")
+    else:
+        try:
+            placed = fit_whole(ref, decode_frame(sess.frames[-1][1]))
+            if placed is not None:
+                image = placed
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
     return TYPES.EdenAnchor(image=image, prompt=prompt, seed=seed), note
 
 
@@ -679,7 +728,7 @@ button.stop{background:#ef4444;color:#fff}
     <label class="sm" for="prompt">Describe the look (optional, you can change it while live)</label>
     <textarea id="prompt" rows="3" placeholder="A woman in a red dress in a bright studio, cinematic lighting"></textarea>
     <label class="sm" for="fit">How to use your picture</label>
-    <select id="fit"><option value="face" selected>Put its face on me (steady, recommended)</option><option value="whole">Use the whole picture as the first frame</option></select>
+    <select id="fit"><option value="face" selected>Put only its face on me (keeps my hair, clothes and room)</option><option value="whole">Become the person in the picture (their hair, clothes and room)</option></select>
     <label class="sm" for="quality">Picture size sent to your browser</label>
     <select id="quality"><option value="low">Small, for slow internet</option><option value="mid" selected>Medium</option><option value="high">Full 1280 x 704</option></select>
     <div style="height:12px"></div>
