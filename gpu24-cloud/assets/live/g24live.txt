@@ -940,16 +940,14 @@ def picture_backdrop(sess, rgb):
             face = np.zeros((sh, sw), np.float32)
             cv2.ellipse(face, (int(c[0]), int(c[1])), (max(1, int(d * 1.0)), max(1, int(v * 1.45))),
                         float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
-            head = np.zeros((sh, sw), np.float32)
-            head[:int(min(sh, mouth[1] + v * 1.1))] = 1.0
-            head = cv2.GaussianBlur(head, (0, 0), max(1.0, v * 0.4))
-            m = m * (1.0 - head) + np.minimum(m, cv2.GaussianBlur(face, (0, 0), max(1.0, d * 0.12))) * head
+            # from the camera only the face is kept; hair, body and clothes come from the reference picture
+            m = np.minimum(m, cv2.GaussianBlur(face, (0, 0), max(1.0, d * 0.12)))
     m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
     return cv2.blendLinear(rgb, plate, m, 1.0 - m)
 
 
 def hair_layer(image):
-    """The reference person's hair (and the top of the shoulders) from the opening picture, without the face.
+    """The reference person's hair, body and clothes from the opening picture, without the face.
 
     Returns (picture, mask, face points) or None. The model takes the shape of everything, hair
     included, from the camera frames, so a camera person with short hair turned long hair short.
@@ -973,11 +971,13 @@ def hair_layer(image):
     cv2.ellipse(face, (int(c[0]), int(c[1])), (max(2, int(d * 0.95)), max(2, int(v * 1.5))),
                 float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
     face = cv2.GaussianBlur(face, (0, 0), max(2.0, d * 0.15))
+    # the whole reference person (hair, body, clothes) except the face, which follows the camera
     region = np.clip(pm, 0, 1) * (1.0 - face)
-    # down to the shoulders only: arms and body follow the camera person
-    bottom = int(min(h, mouth[1] + v * 3.2))
-    region[bottom:] = 0
-    region[max(0, bottom - int(v)):bottom] *= np.linspace(1, 0, bottom - max(0, bottom - int(v)))[:, None]
+    # fade out towards the picture's edges, so a photo that stops at the chest leaves no hard line when moved
+    fade = max(4, h // 14)
+    region[h - fade:] *= np.linspace(1, 0, fade, dtype=np.float32)[:, None]
+    region[:, :fade // 2] *= np.linspace(0, 1, fade // 2, dtype=np.float32)[None, :]
+    region[:, w - fade // 2:] *= np.linspace(1, 0, fade // 2, dtype=np.float32)[None, :]
     if region.sum() < 500:
         return None
     return image.copy(), region.astype(np.float32), p
@@ -994,9 +994,8 @@ def with_ref_hair(sess, rgb):
     if p is None:
         return rgb
     layer, region, rp = hl
-    M, _ = cv2.estimateAffinePartial2D(rp, p, method=cv2.LMEDS)
-    if M is None:
-        return rgb
+    # follow the head's position and size, but not its tilt: a body that turned with every head tilt looks wrong
+    M, _ = place(rp, p, 1, 1)
     h, w = rgb.shape[:2]
     if layer.shape[:2] != (h, w):
         return rgb
@@ -1727,7 +1726,7 @@ button.stop{background:#ef4444;color:#fff}
     <select id="fit"><option value="person" selected>The person from my picture (recommended)</option><option value="face">Only the face from my picture (keeps my hair and clothes)</option></select>
     <div id="bgrow"><label class="sm" for="bg">Background</label>
     <select id="bg"><option value="camera" selected>Background from my camera (my room)</option><option value="picture">Background from my picture</option></select></div>
-    <label class="check"><input type="checkbox" id="hair" checked> Use the hair from my picture</label>
+    <label class="check"><input type="checkbox" id="hair" checked> Use the hair, body and clothes from my picture</label>
     <label class="check"><input type="checkbox" id="still" checked> Keep the background still (nothing new appears)</label>
     <label class="sm" for="quality">Picture size sent to your browser</label>
     <select id="quality"><option value="mid" selected>Auto, fits my internet (recommended)</option><option value="low">Small, for slow internet</option><option value="high">Full 1280 x 704 (fast internet only)</option></select>
