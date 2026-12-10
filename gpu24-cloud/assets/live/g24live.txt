@@ -862,6 +862,68 @@ def fit_whole(ref_rgb, cam_rgb):
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
 
 
+def empty_room(rgb):
+    """The picture with its person painted out: the background the camera person is shown in front of.
+
+    The gap is filled from the surrounding background only (a wide blur that leaves the person out),
+    so no hair or clothes colour is smeared into it for the model to turn into an object.
+    """
+    import cv2
+    h, w = rgb.shape[:2]
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    pm = person_mask(bgr)
+    if pm is None:
+        return None
+    sw = 320
+    sh = max(2, round(h * sw / w))
+    small = cv2.resize(bgr, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    hole = cv2.dilate((cv2.resize(pm, (sw, sh)) > 0.12).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(np.float32)
+    keep = 1.0 - hole
+    fill = small * keep[..., None]
+    for sigma in (6, 14, 30):  # wider and wider, until every gap has background around it
+        num = cv2.GaussianBlur(small * keep[..., None], (0, 0), sigma)
+        den = cv2.GaussianBlur(keep, (0, 0), sigma)[..., None]
+        est = num / np.maximum(den, 1e-4)
+        todo = (hole > 0) & (den[..., 0] > 0.02)
+        fill[todo] = est[todo]
+        hole = hole * (den[..., 0] <= 0.02)
+    if hole.any():
+        fill[hole > 0] = small[keep > 0].mean(0) if keep.any() else 128
+    soft = cv2.GaussianBlur(1.0 - keep, (0, 0), 3)[..., None]
+    small = small * (1 - soft) + cv2.GaussianBlur(fill, (0, 0), 4) * soft
+    big = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+    m = cv2.GaussianBlur(cv2.resize(1.0 - keep, (w, h)), (0, 0), 6)[..., None]
+    out = bgr.astype(np.float32) * (1 - m) + big * m
+    return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB)
+
+
+def picture_backdrop(sess, rgb):
+    """For "background from my picture": the camera frame with the camera's room swapped for the picture's.
+
+    The model draws what it sees in the camera frames, so with the real room left in, parts of it came
+    back whenever the person moved. Here only the camera person is kept, in front of the picture's
+    background, so the room never reaches the model.
+    """
+    plate = sess.backdrop
+    if plate is None:
+        return rgb
+    import cv2
+    h, w = rgb.shape[:2]
+    if plate.shape[:2] != (h, w):
+        plate = cv2.resize(plate, (w, h), interpolation=cv2.INTER_AREA)
+        sess.backdrop = plate
+    sw = 320
+    sh = max(2, round(h * sw / w))
+    small = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA)
+    m = person_mask(cv2.cvtColor(small, cv2.COLOR_RGB2BGR))
+    if m is None:
+        return rgb
+    # a tight edge: better to lose a few hairs than let a rim of the real room through
+    m = cv2.GaussianBlur(np.clip((m - 0.35) / 0.4, 0, 1), (0, 0), 1.2)
+    m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+    return cv2.blendLinear(rgb, plate, m, 1.0 - m)
+
+
 def full_prompt(text):
     text = (text or "").strip()[:1500]
     return text + KEEP_PROMPT if text else DEFAULT_PROMPT
@@ -1031,7 +1093,13 @@ def make_anchor(sess, refresh=False):
             traceback.print_exc()
         if placed is not None:
             image = placed
-        elif fit == "person":
+        if fit == "whole":
+            try:
+                sess.backdrop = empty_room(np.asarray(cover(Image.fromarray(image)), dtype=np.uint8))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                sess.backdrop = None
+        if placed is None and fit == "person":
             note = ("The person could not be cut out of your picture, so the picture's own background is used. "
                     "Use a photo where the person's face is clear and look at the camera when you press Go live.")
     if os.environ.get("G24_TIME") == "1":
@@ -1111,6 +1179,7 @@ class Session:
         self.source = None  # (reference, prompt, seed, fit) of the running stream, for refreshes
         self.fade = None  # the last frame shown before a refresh, faded out over the next frames
         self.last_frame = None
+        self.backdrop = None  # the picture's background, when the user chose it
         self.mouth_meter = MouthMeter()
         self.mouth_hold = MouthHold()
         self.mouth_base = None
@@ -1274,7 +1343,7 @@ async def run(sess):
         try:
             began = time.time()
             raws = await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks])
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, r)), r) for r in raws]))
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, picture_backdrop(sess, r))), r) for r in raws]))
             hold = os.environ.get("G24_MOUTH_HOLD", "1") != "0"
             mouth = loop.run_in_executor(ENC, mouth_state, sess, raws) if hold else None
             frames = await loop.run_in_executor(EX, generate, sess, cond)
@@ -1370,6 +1439,7 @@ async def ws_handler(request):
                     sess.refreshes = 0
                     sess.fade = sess.last_frame = None
                     sess.mouth_meter, sess.mouth_hold = MouthMeter(), MouthHold()
+                    sess.backdrop = None
                     sess.mouth_base, sess.mouth_quiet, sess.mouth_still = None, 0, False
                     if sess.post is not None:
                         sess.post.cancel()
