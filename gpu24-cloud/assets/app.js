@@ -2715,6 +2715,7 @@
       ['GET', '/pods', 'List your pods'],
       ['POST', '/pods', 'Deploy a pod (image, gpu_id, gpu_count, cloud_type, ports, consent)'],
       ['GET', '/pods/{id}', 'Pod status and connection details'],
+      ['GET', '/pods/{id}/live', 'Live camera pods: stream address, pod key and whether the model is ready'],
       ['POST', '/pods/{id}/start', 'Start a stopped pod'],
       ['POST', '/pods/{id}/pause', 'Pause a pod. The model and files stay saved'],
       ['POST', '/pods/{id}/resume', 'Resume a paused pod'],
@@ -2733,7 +2734,57 @@
         '<div class="g24-card"><h3>Example</h3><div class="g24-code">curl ' + esc(base) + '/models \\\n  -H "Authorization: Bearer $GPU24_KEY"</div></div></div>' +
       '<div class="g24-card" style="margin-top:14px"><h3>Endpoints</h3><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead><tbody>' +
         rows.map(function (r) { return '<tr><td><span class="g24-chip">' + r[0] + '</span></td><td><code>' + esc(r[1]) + '</code></td><td class="g24-muted">' + esc(r[2]) + '</td></tr>'; }).join('') +
-      '</tbody></table></div></div></div>';
+      '</tbody></table></div></div>' + liveDocs(base) + '</div>';
+  }
+
+  /* Live camera API: lets developers run EdenLive on a GPU24 pod from their own app. */
+  function liveDocs(base) {
+    var js = [
+      '// 1. Deploy a live camera pod (once). Use edenlive-5b-live or edenlive-14b-live.',
+      'const H = { Authorization: "Bearer " + GPU24_KEY, "Content-Type": "application/json" };',
+      'const pod = await (await fetch("' + base + '/pods", { method: "POST", headers: H,',
+      '  body: JSON.stringify({ model_id: "edenlive-5b-live", gpu_id: "NVIDIA A100 80GB PCIe", cloud_type: "SECURE" }) })).json();',
+      '',
+      '// 2. Wait until the model is ready (first start about 10 minutes, after a resume about 2).',
+      'let live;',
+      'do { await new Promise(r => setTimeout(r, 10000));',
+      '     live = await (await fetch("' + base + '/pods/" + pod.id + "/live", { headers: H })).json(); } while (!live.ready);',
+      '',
+      '// 3. Connect, send the reference picture, then stream camera frames as JPEG.',
+      'const ws = new WebSocket(live.stream_url); ws.binaryType = "blob";',
+      'ws.onopen = () => ws.send(JSON.stringify({ type: "start", image: pictureBase64,',
+      '  fit: "person", background: "camera", quality: "mid" }));',
+      'setInterval(() => canvas.toBlob(b => ws.readyState === 1 && ws.send(b), "image/jpeg", 0.8), 66);',
+      '',
+      '// 4. Messages are JSON (status, started, chunk, note, error); binary messages are output JPEG frames.',
+      'ws.onmessage = e => { if (typeof e.data !== "string") outputImg.src = URL.createObjectURL(e.data); };'
+    ].join('\n');
+    var py = [
+      'import asyncio, base64, json, aiohttp',
+      'async def main(stream_url, picture_path, frames):',
+      '    async with aiohttp.ClientSession() as s, s.ws_connect(stream_url, max_msg_size=0) as ws:',
+      '        img = base64.b64encode(open(picture_path, "rb").read()).decode()',
+      '        await ws.send_str(json.dumps({"type": "start", "image": img, "fit": "person", "background": "camera"}))',
+      '        for jpg in frames:            # your camera frames as JPEG bytes, about 15 per second',
+      '            await ws.send_bytes(jpg)',
+      '            msg = await ws.receive()  # binary = an output frame, text = a status message'
+    ].join('\n');
+    var opts = [
+      ['image', 'The reference picture: base64 JPEG or PNG, up to 25 MB'],
+      ['fit', '"person": the whole person from the picture. "face": only the face, on the camera person'],
+      ['background', 'With fit "person": "camera" keeps the camera\'s room, "picture" uses the picture\'s background'],
+      ['prompt', 'Optional description of the look. Send {"type":"prompt","prompt":"..."} to change it while live'],
+      ['quality', '"low" (640 wide), "mid" (960) or "high" (1280) output frames'],
+      ['seed', 'Optional number for repeatable results'],
+    ];
+    return '<div class="g24-card" style="margin-top:14px"><h3>Live camera API</h3>' +
+      '<p class="g24-muted">Build your own app on EdenLive: deploy a live camera pod with your API key, connect to its stream and send camera frames. You get back the person from your picture, following the camera, at about 13 frames per second on an A100. GPU time is billed to your wallet as usual.</p>' +
+      '<div class="g24-table-wrap" style="margin-top:12px"><table class="g24-table"><thead><tr><th>Start option</th><th>What it does</th></tr></thead><tbody>' +
+        opts.map(function (r) { return '<tr><td><code>' + esc(r[0]) + '</code></td><td class="g24-muted">' + esc(r[1]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' +
+      '<h3 style="margin-top:18px">JavaScript (browser)</h3><div class="g24-code">' + esc(js) + '</div>' +
+      '<h3 style="margin-top:18px">Python</h3><div class="g24-code">' + esc(py) + '</div>' +
+      '<p class="g24-hint" style="margin-top:12px">Keep the pod key private: anyone with the stream address can use your pod. One connection at a time: a new connection takes over the stream. Pause the pod when you are done so GPU billing stops.</p></div>';
   }
 
   async function viewSupport() {

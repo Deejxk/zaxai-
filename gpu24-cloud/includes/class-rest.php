@@ -57,6 +57,7 @@ class GPU24_REST
         register_rest_route($ns, '/open/(?P<id>[A-Za-z0-9]+)/(?P<port>\d{2,5})', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'open_check'], 'permission_callback' => '__return_true',
         ]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/live', ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_live'], 'permission_callback' => $u]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/logs', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'pods_logs'], 'permission_callback' => $u,
         ]);
@@ -282,12 +283,56 @@ class GPU24_REST
         return rest_ensure_response(array_merge(self::format_pod($row), $extra));
     }
 
+    /**
+     * GET /pods/{id}/live — how a developer's own app connects to a live camera pod.
+     * Returns the stream address with the pod's key, whether the model is ready, and the options it takes.
+     */
+    public static function pods_live(WP_REST_Request $request)
+    {
+        $row = self::find_pod($request['id']);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $target = self::pod_target($row->pod_id, 8089);
+        if ($target === '') {
+            return self::error('gpu24_not_live', 'This pod is not a live camera pod, or it has been deleted.', 404);
+        }
+        $state = ['state' => 'starting', 'detail' => 'The pod is starting'];
+        $res = wp_remote_get($target . '/status', ['timeout' => 8]);
+        if (!is_wp_error($res) && (int) wp_remote_retrieve_response_code($res) === 200) {
+            $j = json_decode((string) wp_remote_retrieve_body($res), true);
+            if (is_array($j)) {
+                $state = $j;
+            }
+        }
+        $key = (string) $row->secret;
+        $ws = 'wss://' . wp_parse_url($target, PHP_URL_HOST) . '/ws' . ($key !== '' ? '?key=' . rawurlencode($key) : '');
+        return rest_ensure_response([
+            'pod'        => $row->pod_id,
+            'status'     => $row->status,
+            'ready'      => ($state['state'] ?? '') === 'ready',
+            'model'      => $state,
+            'stream_url' => $ws,
+            'key'        => $key,
+            'page_url'   => add_query_arg(['open' => $row->pod_id, 'port' => 8089], home_url('/gpu24/')),
+            'start'      => [
+                'type'       => 'start',
+                'image'      => 'base64 JPEG or PNG of the reference picture',
+                'prompt'     => 'optional description of the look',
+                'fit'        => 'face | person',
+                'background' => 'camera | picture (with fit=person)',
+                'quality'    => 'low | mid | high',
+                'seed'       => 'optional number',
+            ],
+        ]);
+    }
+
     /** The machine address of one web port of a pod, or '' when the pod or port is not ours. */
-    /** The notebook sign-in for the open page, given only to the pod's owner or an admin. */
+    /** The notebook sign-in (port 8888) or live stream key (port 8089) for the open page, given only to the pod's owner or an admin. */
     public static function pod_token($pod_id, $port)
     {
         global $wpdb;
-        if ((int) $port !== 8888 || !is_user_logged_in()) {
+        if (!in_array((int) $port, [8888, 8089], true) || !is_user_logged_in()) {
             return '';
         }
         $row = $wpdb->get_row($wpdb->prepare("SELECT user_id, secret FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", preg_replace('/[^A-Za-z0-9]/', '', (string) $pod_id)));

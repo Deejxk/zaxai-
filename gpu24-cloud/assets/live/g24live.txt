@@ -11,6 +11,7 @@ import asyncio
 import base64
 import collections
 import gc
+import hmac
 import io
 import json
 import os
@@ -35,8 +36,12 @@ MODEL = None
 TYPES = None
 CURRENT = None  # the one live session; a new visitor takes over
 MAX_SPAN = 1.5  # most camera time, in seconds, that one chunk may cover
-DEFAULT_PROMPT = ("The same person as in the first frame, with the same face, hair, skin and clothes in every frame, "
-                  "in the same room. Natural head and body movement, steady identity, sharp realistic details.")
+DEFAULT_PROMPT = ("A realistic live webcam video of the same person as in the first frame. The same face, the same "
+                  "natural skin tone and complexion, the same hair and the same clothes in every frame. Clean, smooth, "
+                  "evenly toned natural skin. Soft steady indoor lighting, natural head and body movement, sharp "
+                  "realistic detail, true-to-life colours.")
+# Added to a prompt the user writes, so their look still keeps the person steady.
+KEEP_PROMPT = " Same person and same natural skin tone in every frame, clean evenly toned skin, realistic."
 WORLD = [0]
 
 
@@ -328,6 +333,34 @@ def face_detector():
     return FACE["det"]
 
 
+SEG = {"net": None, "tried": False}
+SEG_FILE = Path(os.environ.get("G24_SEG_FILE", "/workspace/g24seg.onnx"))
+SEG_URL = "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24seg.bin"
+
+
+def person_mask(bgr):
+    """How much each pixel belongs to a person, 0 to 1, or None when the cut-out model is missing."""
+    if not SEG["tried"]:
+        SEG["tried"] = True
+        try:
+            import cv2
+            if not SEG_FILE.exists() or SEG_FILE.stat().st_size < 1000000:
+                import urllib.request
+                urllib.request.urlretrieve(SEG_URL, str(SEG_FILE))
+            SEG["net"] = cv2.dnn.readNet(str(SEG_FILE))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            print("person cut-out is not available on this pod", flush=True)
+    if SEG["net"] is None:
+        return None
+    import cv2
+    h, w = bgr.shape[:2]
+    x = cv2.resize(bgr, (192, 192), interpolation=cv2.INTER_AREA)[:, :, ::-1].astype(np.float32) / 127.5 - 1.0
+    SEG["net"].setInput(x.transpose(2, 0, 1)[None])
+    m = SEG["net"].forward()[0, 1]
+    return np.clip(cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR), 0, 1)
+
+
 def find_face(det, bgr):
     import cv2
     h, w = bgr.shape[:2]
@@ -387,8 +420,69 @@ def fit_face(ref_rgb, cam_rgb):
     ys, xs = np.where(mask > 0)
     if len(xs) < 200:
         return None
-    centre = (int((xs.min() + xs.max()) // 2), int((ys.min() + ys.max()) // 2))
-    out = cv2.seamlessClone(warped, cam, mask, centre, cv2.NORMAL_CLONE)
+    # Give the rest of the camera person (neck, ears, hands) the reference skin tone, then lay the
+    # reference face on with a soft edge. Blending toward the camera's colours instead would leave a
+    # face of one skin tone on a body of another, which the model turns into patterned skin.
+    cam_rgb2 = cam_rgb
+    rs, cs = skin_color(ref_rgb, rp), skin_color(cam_rgb, cp)
+    if rs is not None and cs is not None:
+        cam_rgb2 = shift_skin(cam_rgb, skin_weight(cam_rgb, cs), np.clip(rs - cs, -90, 90))
+    base = cv2.cvtColor(cam_rgb2, cv2.COLOR_RGB2BGR).astype(np.float32)
+    eye = float(np.hypot(*(cp[1] - cp[0])))
+    a = cv2.GaussianBlur(mask.astype(np.float32) / 255, (0, 0), max(2.0, eye * 0.18))[..., None]
+    out = (warped.astype(np.float32) * a + base * (1 - a)).astype(np.uint8)
+    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+
+
+def place(rp, cp, ref_w, cam_w, cover=0.0):
+    """Scale and shift that put the reference face where the camera face is, same size."""
+    def size(p):
+        return float(np.hypot(*(p[1] - p[0])) + np.hypot(*((p[3] + p[4]) / 2 - (p[0] + p[1]) / 2)))
+
+    s = size(cp) / max(size(rp), 1e-3)
+    if cover:
+        s = max(s, cover * cam_w / ref_w)
+    rc, cc = rp.mean(0), cp.mean(0)
+    return np.float32([[s, 0, cc[0] - s * rc[0]], [0, s, cc[1] - s * rc[1]]]), s
+
+
+def fit_person(ref_rgb, cam_rgb):
+    """The person from the reference picture in front of the camera's own background.
+
+    The person is cut out of the picture, sized and placed so their head sits where the camera
+    person's head is, and laid over the camera frame. The camera person is first painted out of
+    the background, so no part of them shows around the new person. Returns None when either
+    picture has no clear face or the cut-out model is missing.
+    """
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    ref = cv2.cvtColor(ref_rgb, cv2.COLOR_RGB2BGR)
+    cam = cv2.cvtColor(cam_rgb, cv2.COLOR_RGB2BGR)
+    rp, cp = find_face(det, ref), find_face(det, cam)
+    if rp is None or cp is None:
+        return None
+    rm, cm = person_mask(ref), person_mask(cam)
+    if rm is None or cm is None:
+        return None
+    h, w = cam.shape[:2]
+    M, s = place(rp, cp, ref.shape[1], w)
+    inter = cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR
+    person = cv2.warpAffine(ref, M, (w, h), flags=inter, borderMode=cv2.BORDER_REPLICATE)
+    alpha = cv2.warpAffine(rm, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    # paint the camera person out of the room (at a small size, it is only a base for the model)
+    sw = 320
+    sh = max(2, round(h * sw / w))
+    small = cv2.resize(cam, (sw, sh), interpolation=cv2.INTER_AREA)
+    hole = (cv2.resize(cm, (sw, sh)) > 0.3).astype(np.uint8) * 255
+    hole = cv2.dilate(hole, np.ones((9, 9), np.uint8))
+    room = cv2.resize(cv2.inpaint(small, hole, 7, cv2.INPAINT_TELEA), (w, h), interpolation=cv2.INTER_CUBIC)
+    room = cv2.GaussianBlur(room, (0, 0), 3)
+    keep = cv2.GaussianBlur(cv2.resize(255 - hole, (w, h)), (0, 0), 6).astype(np.float32)[..., None] / 255
+    room = (cam.astype(np.float32) * keep + room.astype(np.float32) * (1 - keep))
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 2)[..., None]
+    out = (person.astype(np.float32) * alpha + room * (1 - alpha)).astype(np.uint8)
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
 
 
@@ -411,15 +505,8 @@ def fit_whole(ref_rgb, cam_rgb):
     if rp is None or cp is None:
         return None
 
-    def size(p):
-        return float(np.hypot(*(p[1] - p[0])) + np.hypot(*((p[3] + p[4]) / 2 - (p[0] + p[1]) / 2)))
-
     h, w = cam.shape[:2]
-    s = size(cp) / max(size(rp), 1e-3)
-    # keep at least 45% of the frame width covered by the picture itself
-    s = max(s, 0.45 * w / ref.shape[1])
-    rc, cc = rp.mean(0), cp.mean(0)
-    M = np.float32([[s, 0, cc[0] - s * rc[0]], [0, s, cc[1] - s * rc[1]]])
+    M, s = place(rp, cp, ref.shape[1], w, cover=0.45)
     back = cv2.resize(ref, (w, h), interpolation=cv2.INTER_AREA)
     k = (w // 3) | 1  # heavy enough that no shapes are left, only colour
     back = cv2.GaussianBlur(back, (k, k), 0)
@@ -434,10 +521,112 @@ def fit_whole(ref_rgb, cam_rgb):
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
 
 
+def full_prompt(text):
+    text = (text or "").strip()[:1500]
+    return text + KEEP_PROMPT if text else DEFAULT_PROMPT
+
+
+def skin_color(rgb, pts):
+    """Median colour of the cheeks and nose of the face whose 5 points are given (RGB)."""
+    eye = float(np.hypot(*(pts[1] - pts[0])))
+    r = max(2, int(eye * 0.13))
+    h, w = rgb.shape[:2]
+    spots = [pts[0] + 0.45 * (pts[3] - pts[0]), pts[1] + 0.45 * (pts[4] - pts[1]), pts[2]]
+    got = []
+    for x, y in spots:
+        x, y = int(x), int(y)
+        patch = rgb[max(0, y - r):min(h, y + r), max(0, x - r):min(w, x + r)].reshape(-1, 3)
+        if len(patch):
+            got.append(patch)
+    if not got:
+        return None
+    return np.median(np.concatenate(got), axis=0).astype(np.float32)
+
+
+def face_skin(rgb):
+    """Skin colour of the main face in an RGB picture, or None."""
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    pts = find_face(det, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+    return None if pts is None else skin_color(rgb, pts)
+
+
+def skin_weight(rgb, skin, size=320):
+    """A small map, 0 to 1, of where the person's skin is: on the person and close to the skin colour."""
+    import cv2
+    h, w = rgb.shape[:2]
+    sh = max(2, round(h * size / w))
+    small = cv2.resize(rgb, (size, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    d2 = ((small - skin) ** 2).sum(axis=2) / (2 * 42.0 ** 2)
+    wmap = np.exp(-d2)
+    pm = person_mask(cv2.cvtColor(small.astype(np.uint8), cv2.COLOR_RGB2BGR))
+    if pm is not None:
+        wmap *= pm
+    return cv2.GaussianBlur(wmap, (0, 0), 2)
+
+
+def shift_skin(rgb, wmap, delta):
+    """Move the skin colour of an RGB frame by delta, where the small weight map says skin is."""
+    import cv2
+    h, w = rgb.shape[:2]
+    big = cv2.resize(wmap, (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
+    return np.clip(rgb.astype(np.float32) + big * delta, 0, 255).astype(np.uint8)
+
+
+def tone_condition(sess, rgb):
+    """Give the camera person the reference skin tone before the model reads the frame.
+
+    The model takes shape and movement from the camera frames. A camera person whose skin is much
+    darker or lighter than the picture makes it mix the two, which shows as blotchy, patterned skin.
+    """
+    if sess.ref_skin is None or sess.cam_skin is None or os.environ.get("G24_TONE_CAMERA") != "1":
+        return rgb
+    try:
+        return shift_skin(rgb, skin_weight(rgb, sess.cam_skin), np.clip(sess.ref_skin - sess.cam_skin, -90, 90))
+    except Exception:  # noqa: BLE001
+        return rgb
+
+
+def tone_output(sess, frames):
+    """Keep the skin in the output at the reference picture's tone (one correction per chunk)."""
+    if sess.ref_skin is None or not len(frames):
+        return None
+    try:
+        now = face_skin(frames[0])
+        if now is None:
+            return None
+        delta = np.clip(sess.ref_skin - now, -40, 40)
+        sess.out_delta = delta if sess.out_delta is None else 0.6 * sess.out_delta + 0.4 * delta
+        if float(np.abs(sess.out_delta).max()) < 4:
+            return None
+        return skin_weight(frames[0], now), sess.out_delta.astype(np.float32)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return None
+
+
+def start_mode(d):
+    """face: only the face from the picture. whole: the person and the picture's background.
+    person: the person from the picture in front of the camera's background."""
+    fit = d.get("fit")
+    if fit in ("person", "whole"):
+        return "person" if d.get("background") == "camera" else "whole"
+    return "face"
+
+
 def make_anchor(sess):
     """Build the first frame for a new stream from the reference and the newest camera frame."""
     ref, prompt, seed, fit = sess.pending
     image, note = ref, ""
+    sess.fit, sess.out_delta = fit, None
+    try:
+        sess.ref_skin = face_skin(ref)
+        sess.cam_skin = face_skin(decode_frame(sess.frames[-1][1]))
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        sess.ref_skin = sess.cam_skin = None
     if fit == "face":
         fitted = None
         try:
@@ -450,12 +639,17 @@ def make_anchor(sess):
             note = ("No clear face was found in your picture or in your camera, so the whole picture is used. "
                     "For a steady face, use a front-facing face photo and look at the camera when you press Go live.")
     else:
+        placed = None
         try:
-            placed = fit_whole(ref, decode_frame(sess.frames[-1][1]))
-            if placed is not None:
-                image = placed
+            fn = fit_person if fit == "person" else fit_whole
+            placed = fn(ref, decode_frame(sess.frames[-1][1]))
         except Exception:  # noqa: BLE001
             traceback.print_exc()
+        if placed is not None:
+            image = placed
+        elif fit == "person":
+            note = ("The person could not be cut out of your picture, so the picture's own background is used. "
+                    "Use a photo where the person's face is clear and look at the camera when you press Go live.")
     return TYPES.EdenAnchor(image=image, prompt=prompt, seed=seed), note
 
 
@@ -480,6 +674,10 @@ class Session:
         self.running = False
         self.anchor = None
         self.pending = None  # (reference, prompt, seed, fit) until the first camera frame arrives
+        self.fit = "face"
+        self.ref_skin = None  # RGB skin colour of the reference picture
+        self.cam_skin = None  # RGB skin colour of the camera person
+        self.out_delta = None
         self.prompt = ""
         self.world = None
         self.last_t = 0.0
@@ -545,9 +743,12 @@ async def run(sess):
         sess.last_t = end
         try:
             began = time.time()
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks]))
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda b: tone_condition(sess, decode_frame(b)), p[1]) for p in picks]))
             frames = await loop.run_in_executor(EX, generate, sess, cond)
             gen_s = time.time() - began
+            fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
+            if fix is not None:
+                frames = await asyncio.gather(*[loop.run_in_executor(ENC, shift_skin, f, fix[0], fix[1]) for f in frames])
             jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -572,8 +773,13 @@ async def run(sess):
         sess.running = False
 
 
+LIVE_KEY = os.environ.get("G24_LIVE_KEY", "")
+
+
 async def ws_handler(request):
     global CURRENT
+    if LIVE_KEY and not hmac.compare_digest(request.query.get("key", ""), LIVE_KEY):
+        return web.Response(status=403, text="This stream needs the pod's key: add ?key=YOUR_POD_KEY to the address.")
     ws = web.WebSocketResponse(max_msg_size=30 * 1024 * 1024, heartbeat=20)
     await ws.prepare(request)
     loop = asyncio.get_running_loop()
@@ -611,15 +817,15 @@ async def ws_handler(request):
                     except Exception as e:  # noqa: BLE001
                         await sess.send(type="error", message="Could not read the reference image: %s" % str(e)[:120])
                         continue
-                    prompt = (d.get("prompt") or "").strip() or DEFAULT_PROMPT
+                    prompt = full_prompt(d.get("prompt"))
                     sess.running = False
                     await loop.run_in_executor(EX, MODEL.reset)
                     WORLD[0] += 1
                     sess.world = WORLD[0]
-                    sess.prompt = prompt[:1500]
+                    sess.prompt = prompt[:1700]
                     sess.anchor = None
                     sess.pending = (image, sess.prompt, int(d.get("seed") or 0) % (2 ** 31),
-                                    "whole" if d.get("fit") == "whole" else "face")
+                                    start_mode(d))
                     sess.out_w = min(W, {"low": 640, "mid": 960, "high": 1280}.get(d.get("quality"), 960))
                     sess.frames.clear()
                     sess.last_t = time.time()
@@ -627,9 +833,8 @@ async def ws_handler(request):
                     sess.running = True
                     await sess.send(type="started")
                 elif kind == "prompt":
-                    p = (d.get("prompt") or "").strip()
-                    if p:
-                        sess.prompt = p[:1500]
+                    if (d.get("prompt") or "").strip():
+                        sess.prompt = full_prompt(d.get("prompt"))[:1700]
                 elif kind == "stop":
                     sess.running = False
                     if MODEL is not None:
@@ -727,8 +932,10 @@ button.stop{background:#ef4444;color:#fff}
   <div class="card"><h3><span class="step">3</span>Go live</h3>
     <label class="sm" for="prompt">Describe the look (optional, you can change it while live)</label>
     <textarea id="prompt" rows="3" placeholder="A woman in a red dress in a bright studio, cinematic lighting"></textarea>
-    <label class="sm" for="fit">How to use your picture</label>
-    <select id="fit"><option value="face" selected>Put only its face on me (keeps my hair, clothes and room)</option><option value="whole">Become the person in the picture (their hair, clothes and room)</option></select>
+    <label class="sm" for="fit">Who appears</label>
+    <select id="fit"><option value="person" selected>The person from my picture (recommended)</option><option value="face">Only the face from my picture (keeps my hair and clothes)</option></select>
+    <div id="bgrow"><label class="sm" for="bg">Background</label>
+    <select id="bg"><option value="camera" selected>Background from my camera (my room)</option><option value="picture">Background from my picture</option></select></div>
     <label class="sm" for="quality">Picture size sent to your browser</label>
     <select id="quality"><option value="low">Small, for slow internet</option><option value="mid" selected>Medium</option><option value="high">Full 1280 x 704</option></select>
     <div style="height:12px"></div>
@@ -748,9 +955,10 @@ var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
 var grab=document.createElement('canvas');grab.width=960;grab.height=528;var gctx=grab.getContext('2d');
 function pill(cls,t){$('pill').className='pill '+cls;$('pilltext').textContent=t}
 function msg(t){$('msg').textContent=t||''}
+$('fit').addEventListener('change',function(){$('bgrow').hidden=$('fit').value!=='person'});
 function refresh(){$('go').disabled=!(live||(ready&&refData&&stream));$('upd').disabled=!live;$('go').textContent=live?'Stop':'Go live';$('go').className='btn'+(live?' stop':'');$('stage').className='stage'+(live?' live-on':'')}
 function connect(){
-  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname.replace(/\/[^\/]*$/,'/')+'ws');
+  var key=new URLSearchParams(location.search).get('key');ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname.replace(/\/[^\/]*$/,'/')+'ws'+(key?'?key='+encodeURIComponent(key):''));
   ws.binaryType='blob';
   ws.onopen=function(){pill('','Connected')};
   ws.onclose=function(){ready=false;if(live){live=false;stopSend()}pill('bad','Disconnected, retrying');refresh();setTimeout(connect,2500)};
@@ -797,7 +1005,7 @@ $('go').onclick=function(){
   if(live){ws.send(JSON.stringify({type:'stop'}));return}
   if(!ws||ws.readyState!==1)return;
   msg('Sending your image');
-  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,seed:Math.floor(Math.random()*1e9)}));
+  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,seed:Math.floor(Math.random()*1e9)}));
 };
 $('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
 $('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
