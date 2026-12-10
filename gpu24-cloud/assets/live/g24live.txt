@@ -726,11 +726,11 @@ def mouth_state(sess, raws, found=None):
     return sess.mouth_still
 
 
-def mouth_baseline(frames):
+def mouth_baseline(frames, sess=None):
     """How much a still mouth seems to move on this camera (noise), from the hold-still frames."""
     meter, vals = MouthMeter(), []
     for _, data in frames[-20:]:
-        v = meter(decode_frame(data))
+        v = meter(view_frame(sess, decode_frame(data)) if sess is not None else decode_frame(data))
         if v is not None:
             vals.append(v)
     return float(np.median(vals)) if len(vals) >= 3 else None
@@ -898,7 +898,9 @@ def empty_room(rgb):
     sw = 320
     sh = max(2, round(h * sw / w))
     small = cv2.resize(bgr, (sw, sh), interpolation=cv2.INTER_AREA).astype(np.float32)
-    hole = cv2.dilate((cv2.resize(pm, (sw, sh)) > 0.12).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(np.float32)
+    # a narrow margin round the person: the blurred fill only goes where the person was, and the
+    # reference person (laid on top with a band of its own sharp background, see hair_layer) covers it
+    hole = cv2.dilate((cv2.resize(pm, (sw, sh)) > 0.12).astype(np.uint8), np.ones((9, 9), np.uint8)).astype(np.float32)
     keep = 1.0 - hole
     fill = small * keep[..., None]
     for sigma in (6, 14, 30):  # wider and wider, until every gap has background around it
@@ -988,13 +990,13 @@ def hair_layer(image):
     cv2.ellipse(face, (int(c[0]), int(c[1])), (max(2, int(d * 0.95)), max(2, int(v * 1.5))),
                 float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
     face = cv2.GaussianBlur(face, (0, 0), max(2.0, d * 0.15))
-    # the whole reference person (hair, body, clothes) except the face, which follows the camera
-    region = np.clip(pm, 0, 1) * (1.0 - face)
-    # fade out towards the picture's edges, so a photo that stops at the chest leaves no hard line when moved
-    fade = max(4, h // 14)
-    region[h - fade:] *= np.linspace(1, 0, fade, dtype=np.float32)[:, None]
-    region[:, :fade // 2] *= np.linspace(0, 1, fade // 2, dtype=np.float32)[None, :]
-    region[:, w - fade // 2:] *= np.linspace(1, 0, fade // 2, dtype=np.float32)[None, :]
+    # the whole reference person (hair, body, clothes) except the face, which follows the camera, with a
+    # thin band of the picture's own sharp background round them: it covers the place where the person
+    # was taken out of the background, so no blurred outline shows round the person
+    r = max(3, int(w * 0.022)) | 1
+    ring = cv2.dilate((pm > 0.15).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
+    ring = cv2.GaussianBlur(ring.astype(np.float32), (0, 0), r * 0.35)
+    region = np.maximum(np.clip(pm, 0, 1), ring) * (1.0 - face)
     if region.sum() < 500:
         return None
     return image.copy(), region.astype(np.float32), p
@@ -1015,7 +1017,8 @@ def with_ref_hair(sess, rgb, p=None):
     if layer.shape[:2] != (h, w):
         return rgb
     moved = cv2.warpAffine(layer, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    m = cv2.warpAffine(region, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    # edges repeat outwards: a body that reaches the bottom of the picture still does when moved up a little
+    m = cv2.warpAffine(region, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
     return cv2.blendLinear(moved, rgb, m, 1.0 - m)
 
 
@@ -1227,6 +1230,64 @@ def start_mode(d):
     return "face"
 
 
+def frame_picture(ref, cam, whole=True):
+    """Frame the reference picture like the camera, and work out how to frame the camera like the picture.
+
+    Before, the picture was shrunk or moved to put its person where the camera person was, and the
+    space it no longer covered was filled with a heavy blur: soft, smeared edges all round. Now the
+    picture is cut to the screen's shape around its person, as large and sharp as it allows, with the
+    face where the camera face is; whatever difference is left is taken out by zooming and moving the
+    camera. With the picture's background (whole) the camera's room never reaches the model, so the camera
+    can be moved freely and the faces line up exactly; with the camera's room it is only zoomed in, so the
+    room always fills the screen. Returns (picture, camera transform or None).
+    """
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    rp = find_face(det, cv2.cvtColor(ref, cv2.COLOR_RGB2BGR))
+    cp = find_face(det, cv2.cvtColor(cam, cv2.COLOR_RGB2BGR))
+    if rp is None or cp is None:
+        return None
+
+    def size(p):
+        return float(np.hypot(*(p[1] - p[0])) + np.hypot(*((p[3] + p[4]) / 2 - (p[0] + p[1]) / 2)))
+
+    fr, fc = max(size(rp), 1.0), max(size(cp), 1.0)
+    rh, rw = ref.shape[:2]
+    ch_, cw_ = cam.shape[:2]
+    maxw = min(rw, rh * cw_ / ch_)  # the widest cut of the picture with the screen's shape
+    k = fc / fr  # picture pixels to screen pixels, for the same face size as the camera
+    k = min(k, cw_ / (2.6 * fr))  # leave some room around the face
+    k = max(k, cw_ / maxw)  # never a cut larger than the picture: no empty edges to fill
+    cw, chh = cw_ / k, ch_ / k
+    rc, cc = rp.mean(0), cp.mean(0)
+    x0 = float(np.clip(rc[0] - cc[0] / k, 0, rw - cw))
+    y0 = float(np.clip(rc[1] - cc[1] / k, 0, rh - chh))
+    M = np.float32([[k, 0, -k * x0], [0, k, -k * y0]])
+    framed = cv2.warpAffine(ref, M, (cw_, ch_), flags=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC,
+                            borderMode=cv2.BORDER_REPLICATE)
+    rpo = rp * k - np.float32([k * x0, k * y0])  # the picture's face on the screen
+    z = float(np.clip(fr * k / fc, 0.5, 2.5) if whole else np.clip(fr * k / fc, 1.0, 2.2))  # camera zoom
+    t = rpo.mean(0) - z * cc
+    if not whole:
+        # keep the zoomed camera room covering the whole screen
+        t = np.float32([np.clip(t[0], cw_ - z * cw_, 0), np.clip(t[1], ch_ - z * ch_, 0)])
+    V = None if abs(z - 1) < 0.005 and float(np.abs(t).max()) < 0.5 else np.float32([[z, 0, t[0]], [0, z, t[1]]])
+    return framed, V
+
+
+def view_frame(sess, rgb):
+    """A camera frame zoomed and moved like the picture's framing (see frame_picture)."""
+    V = getattr(sess, "view", None)
+    if V is None:
+        return rgb
+    import cv2
+    h, w = rgb.shape[:2]
+    # edges repeat outwards: a body cut by the camera's edge stays a body (a mirror would add limbs)
+    return cv2.warpAffine(rgb, V, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
 def make_anchor(sess, refresh=False):
     """Build the first frame for a stream from the reference and the calmest camera frame.
 
@@ -1254,6 +1315,23 @@ def make_anchor(sess, refresh=False):
         traceback.print_exc()
     if cam_frame is None:
         cam_frame = decode_frame(sess.frames[-1][1])
+    if fit in ("person", "whole") and os.environ.get("G24_FRAME_PICTURE", "1") != "0":
+        if not refresh:
+            sess.view, sess.framed_ref = None, None
+            try:
+                got = frame_picture(ref, cam_frame, fit == "whole")
+                if got is not None:
+                    sess.framed_ref, sess.view = got
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+        if sess.framed_ref is not None:
+            ref = sess.framed_ref
+        if not refresh and sess.view is not None and os.environ.get("G24_MOUTH_HOLD", "1") != "0":
+            try:  # the camera is zoomed from now on: measure its still mouth the same way
+                sess.mouth_base = mouth_baseline(recent, sess) or sess.mouth_base
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+        cam_frame = view_frame(sess, cam_frame)
     try:
         if not refresh:
             sess.ref_skin = face_skin(ref)
@@ -1275,8 +1353,11 @@ def make_anchor(sess, refresh=False):
     else:
         placed = None
         try:
-            fn = fit_person if fit == "person" else fit_whole
-            placed = fn(ref, cam_frame)
+            if fit == "whole" and sess.framed_ref is not None:
+                placed = sess.framed_ref  # already framed like the camera: the picture itself, sharp to the edges
+            else:
+                fn = fit_person if fit == "person" else fit_whole
+                placed = fn(ref, cam_frame)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
         if placed is not None:
@@ -1355,6 +1436,115 @@ def encode_frame(arr, width, quality):
     return buf.getvalue()
 
 
+class VideoOut:
+    """The stream as real video (H.264) instead of one JPEG per frame.
+
+    A video codec only sends what changed between frames, so at the same internet speed the picture
+    is far sharper than JPEGs: JPEGs had to drop to 480 px and quality 55 to keep up on a normal line.
+    The browser decodes it with WebCodecs. If a chunk has to be skipped, the next one starts with a
+    full picture (key frame), so the video never breaks.
+    """
+
+    # (width, kbit/s) steps, from a weak line to a fast one
+    LADDER = [(512, 450), (640, 700), (800, 1100), (960, 1600), (1120, 2300), (1280, 3200)]
+
+    def __init__(self, top, start):
+        self.top = max(0, min(len(self.LADDER) - 1, top))
+        self.level = min(self.top, start)
+        self.ctx = None
+        self.size = None
+        self.key = True
+        self.codec = None
+        self.n = 0
+        self.calm = 0  # chunks in a row delivered with nothing waiting
+        self.wait = 0  # chunks to wait after a change before going up again
+
+    @property
+    def width(self):
+        return self.LADDER[self.level][0]
+
+    def down(self):
+        if self.level > 0:
+            self.level -= 1
+            self.ctx = None
+        self.key = True
+        self.calm = 0
+        self.wait = 12
+
+    def sent(self, backlog):
+        """Called for each chunk sent; backlog is how many earlier chunks the browser has not confirmed yet."""
+        if self.wait > 0:
+            self.wait -= 1
+        self.calm = self.calm + 1 if backlog == 0 else 0
+        if self.calm >= 10 and self.wait == 0 and self.level < self.top:
+            self.level += 1
+            self.ctx = None
+            self.calm = 0
+            self.wait = 12
+
+    def _open(self, w, h):
+        import av
+        from fractions import Fraction
+        kb = self.LADDER[self.level][1]
+        ctx = av.CodecContext.create("libx264", "w")
+        ctx.width, ctx.height = w, h
+        ctx.pix_fmt = "yuv420p"
+        ctx.time_base = Fraction(1, 30)
+        ctx.framerate = Fraction(30, 1)
+        ctx.bit_rate = kb * 1000
+        ctx.options = {
+            "preset": "veryfast", "tune": "zerolatency", "profile": "high", "forced-idr": "1",
+            "x264-params": "keyint=150:min-keyint=150:scenecut=0:vbv-maxrate=%d:vbv-bufsize=%d" % (int(kb * 1.3), kb // 2),
+        }
+        self.ctx, self.size, self.key, self.codec = ctx, (w, h), True, None
+
+    def encode(self, frames):
+        """Frames (RGB, already at the sending size) to [(is_key, bytes)], one per frame."""
+        import av
+        h, w = frames[0].shape[:2]
+        if self.ctx is None or self.size != (w, h):
+            self._open(w, h)
+        out = []
+        for f in frames:
+            vf = av.VideoFrame.from_ndarray(np.ascontiguousarray(f), format="rgb24").reformat(format="yuv420p")
+            vf.pts = self.n
+            self.n += 1
+            if self.key:
+                vf.pict_type = av.video.frame.PictureType.I
+                self.key = False
+            for pk in self.ctx.encode(vf):
+                data = bytes(pk)
+                if pk.is_keyframe:
+                    c = h264_codec(data)
+                    if c:
+                        self.codec = c
+                out.append((bool(pk.is_keyframe), data))
+        return out
+
+
+def h264_codec(data):
+    """The WebCodecs name of an H.264 stream (avc1.PPCCLL) from the sequence header in a key frame."""
+    i = 0
+    while True:
+        i = data.find(b"\x00\x00\x01", i)
+        if i < 0 or i + 6 >= len(data):
+            return None
+        if data[i + 3] & 0x1F == 7:
+            return "avc1.%02X%02X%02X" % (data[i + 4], data[i + 5], data[i + 6])
+        i += 3
+
+
+def sharpen(f, amount):
+    """A light unsharp mask: the model's 2-step pictures are a little soft."""
+    if amount <= 0:
+        return f
+    import cv2
+    return cv2.addWeighted(f, 1.0 + amount, cv2.GaussianBlur(f, (0, 0), 1.2), -amount, 0)
+
+
+SHARPEN = float(os.environ.get("G24_SHARPEN", "0.45"))
+
+
 class Session:
     def __init__(self, ws):
         self.ws = ws
@@ -1388,6 +1578,11 @@ class Session:
         self.mouth_quiet = 0
         self.mouth_still = False
         self.track = None  # steadied face points of the camera person
+        self.pin = np.zeros(2, np.float32)  # how far the video is moved to keep the person in place
+        self.video = None  # VideoOut when the browser plays real video
+        self.min_ack = None
+        self.view = None  # how the camera is zoomed and moved to match the picture's framing
+        self.framed_ref = None  # the picture cut to the screen's shape around its person
         self.guide_mouth = None  # held camera mouth shown to the model while silent
         self.post = None  # the chunk being tidied and sent
         self.prev_done = None
@@ -1419,15 +1614,62 @@ def generate(sess, cond):
     return res.frames
 
 
-async def deliver(sess, frames, gen_s, still_mouth=False):
-    """Tidy one chunk (skin tone, still background, face check), turn it into pictures and send it."""
+def pin_person(sess, frames, cam_pts):
+    """Keep the person in the video where the real person is.
+
+    The model sometimes lets the person wander across the picture although the real person sits
+    still. Once per chunk the face in the video is compared with the face in the camera; the
+    difference is taken out by moving the frame, eased in over the chunk so it never jumps. Small
+    differences are left alone, and a very large one (a wrong face find) is not trusted.
+    """
+    import cv2
+    prev = sess.pin
+    target = prev
+    det = face_detector()
+    if det is not None and cam_pts is not None and len(frames):
+        p = find_face(det, cv2.cvtColor(frames[len(frames) // 2], cv2.COLOR_RGB2BGR))
+        if p is not None:
+            # where that frame shows the face, with the shift already applied before
+            err = cam_pts[:3].mean(0) - (p[:3].mean(0) + prev)
+            eye = max(8.0, float(np.hypot(*(cam_pts[1] - cam_pts[0]))))
+            if float(np.hypot(*err)) > 1.2 * eye:
+                target = prev * 0.7  # not believable: ease back to no shift
+            elif float(np.hypot(*err)) > 0.04 * eye:
+                target = prev + 0.6 * err
+            lim = 0.9 * eye
+            target = np.clip(target, -lim, lim)
+    sess.pin = np.float32(target)
+    if float(np.abs(prev).max()) < 0.5 and float(np.abs(target).max()) < 0.5:
+        return frames
+    out = []
+    h, w = frames[0].shape[:2]
+    n = len(frames)
+    for i, f in enumerate(frames):
+        d = prev + (target - prev) * ((i + 1) / n)
+        M = np.float32([[1, 0, d[0]], [0, 1, d[1]]])
+        out.append(cv2.warpAffine(f, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT101))
+    return out
+
+
+async def deliver(sess, frames, gen_s, still_mouth=False, cam_pts=None):
+    """Tidy one chunk (position, skin tone, still background, face check), turn it into pictures and send it."""
     loop = asyncio.get_running_loop()
     try:
         n_chunk = sess.chunks
+        video = sess.video
+        if video is not None and sess.ack_seen and sess.chunks - sess.acked >= 2:
+            # the browser has not received the last two chunks yet: its internet is behind. Skip this
+            # chunk (before any work) and send a lighter video from the next one, starting with a key frame.
+            sess.dropped += 1
+            video.down()
+            return
+        if os.environ.get("G24_PIN", "1") != "0" and n_chunk >= 1:
+            frames = await loop.run_in_executor(ENC, pin_person, sess, list(frames), cam_pts)
         check = None
         if n_chunk % 2 == 0:
             check = loop.run_in_executor(ENC, face_check, sess, frames)
-        frames = await asyncio.gather(*[loop.run_in_executor(ENC, shrink, f, sess.max_w) for f in frames])
+        width = min(sess.max_w, video.width) if video is not None else sess.max_w
+        frames = await asyncio.gather(*[loop.run_in_executor(ENC, lambda f: sharpen(shrink(f, width), SHARPEN), f) for f in frames])
         fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
         if fix is not None:
             # where the skin is, worked out for every frame: a map from the chunk's first frame put the
@@ -1447,7 +1689,16 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
                     frames[k] = (frames[k].astype(np.float32) * w + old.astype(np.float32) * (1 - w)).astype(np.uint8)
         if len(frames):
             sess.last_frame = frames[-1]
-        jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
+        if video is not None:
+            try:
+                packets = await loop.run_in_executor(ENC, video.encode, list(frames))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                sess.video = video = None  # no video encoder on this machine: pictures as before
+        if video is None:
+            jpgs = await asyncio.gather(*[loop.run_in_executor(ENC, encode_frame, f, sess.out_w, sess.quality) for f in frames])
+        else:
+            jpgs = [(b"\x01" if k else b"\x00") + data for k, data in packets]
         if check is not None:
             await check
     except asyncio.CancelledError:
@@ -1457,7 +1708,7 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
         return
     if not sess.running or not sess.alive:
         return
-    if sess.ack_seen and sess.chunks - sess.acked >= 2:
+    if video is None and sess.ack_seen and sess.chunks - sess.acked >= 2:
         # the browser has not received the last two chunks yet: its internet is behind. Sending more
         # would only queue up in the network and the delay would keep growing, so skip this chunk and
         # make the picture lighter.
@@ -1469,7 +1720,13 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
     sess.prev_done = now
     fps = max(4.0, min(30.0, len(jpgs) / max(cycle, 0.05)))
     sess.chunks += 1
-    await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
+    backlog = sess.chunks - 1 - sess.acked if sess.ack_seen else 0
+    if video is not None:
+        video.sent(backlog)
+        await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks,
+                        video=video.codec or "avc1.64001F", width=video.size[0] if video.size else 0)
+    else:
+        await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
     sess.sent_at[sess.chunks] = (time.time(), gen_s)
     sent = time.time()
     try:
@@ -1481,7 +1738,11 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
     if not sess.ack_seen:
         adapt(sess, time.time() - sent, gen_s)
     if sess.chunks % 40 == 0:
-        print("stream: chunk %d, render %.2fs, picture %d px q%d, skipped %d" % (sess.chunks, gen_s, sess.out_w, sess.quality, sess.dropped), flush=True)
+        if video is not None:
+            print("stream: chunk %d, render %.2fs, video %d px %d kbit/s, skipped %d, shift %s" % (
+                sess.chunks, gen_s, video.width, video.LADDER[video.level][1], sess.dropped, np.round(sess.pin, 1)), flush=True)
+        else:
+            print("stream: chunk %d, render %.2fs, picture %d px q%d, skipped %d" % (sess.chunks, gen_s, sess.out_w, sess.quality, sess.dropped), flush=True)
 
 
 def shrink_picture(sess):
@@ -1497,8 +1758,12 @@ def on_ack(sess, n):
     got = sess.sent_at.pop(n, None)
     for k in [k for k in sess.sent_at if k < n]:
         sess.sent_at.pop(k, None)
-    if got is not None:
-        adapt(sess, time.time() - got[0], got[1])
+    if got is not None and sess.video is None:
+        took = time.time() - got[0]
+        # the time an ack takes includes the network's round trip (long to a far data centre); only the
+        # part beyond the quickest ack seen shows a slow line. Counting it all made every picture 480 px.
+        sess.min_ack = took if sess.min_ack is None else min(sess.min_ack * 1.002, took)
+        adapt(sess, took - sess.min_ack, got[1])
 
 
 def adapt(sess, send_s, gen_s):
@@ -1578,7 +1843,7 @@ async def run(sess):
         sess.last_t = end
         try:
             began = time.time()
-            raws = await asyncio.gather(*[loop.run_in_executor(PREP, decode_frame, p[1]) for p in picks])
+            raws = await asyncio.gather(*[loop.run_in_executor(PREP, lambda b: view_frame(sess, decode_frame(b)), p[1]) for p in picks])
             # face points and the mouth state first (in order, they carry over from frame to frame),
             # then the guide frames in parallel
             tracked, still_mouth = await loop.run_in_executor(PREP, track_faces, sess, raws)
@@ -1598,7 +1863,8 @@ async def run(sess):
                 await sess.post
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
-        sess.post = asyncio.create_task(deliver(sess, frames, gen_s, still_mouth))
+        cam_pts = [t[0] for t in tracked if t[0] is not None]
+        sess.post = asyncio.create_task(deliver(sess, frames, gen_s, still_mouth, np.mean(cam_pts, 0) if cam_pts else None))
     if sess.post is not None:
         sess.post.cancel()
     if sess.running:
@@ -1681,6 +1947,10 @@ async def ws_handler(request):
                     sess.use_hair = d.get("hair", True) is not False
                     sess.mouth_base, sess.mouth_quiet, sess.mouth_still = None, 0, False
                     sess.track, sess.guide_mouth = None, None
+                    sess.pin, sess.min_ack, sess.view, sess.framed_ref = np.zeros(2, np.float32), None, None, None
+                    top = {"low": 1, "mid": 5, "high": 5}.get(d.get("quality"), 5)
+                    sess.video = VideoOut(top, 3 if d.get("quality") != "high" else 4) if (
+                        d.get("video") and os.environ.get("G24_VIDEO", "1") != "0") else None
                     if sess.post is not None:
                         sess.post.cancel()
                         sess.post = None
@@ -1694,6 +1964,10 @@ async def ws_handler(request):
                     if MODEL is not None:
                         await loop.run_in_executor(EX, MODEL.reset)
                     await sess.send(type="stopped")
+                elif kind == "video":
+                    if not d.get("on"):
+                        sess.video = None  # the browser could not play the video: pictures from the next chunk
+                        print("stream: the browser could not play video, sending pictures", flush=True)
                 elif kind == "ack":
                     try:
                         on_ack(sess, int(d.get("chunk") or 0))
@@ -1870,8 +2144,26 @@ function bootStatus(d){
 
 function hold(secs){clearInterval(holdTimer);if(!secs){$('hold').hidden=true;return}var n=Math.ceil(secs);$('hold').hidden=false;$('holdn').textContent=n;$('holdt').textContent='Hold still and look straight at the camera';holdTimer=setInterval(function(){n--;if(n>0){$('holdn').textContent=n}else{clearInterval(holdTimer);$('holdn').textContent='';$('holdt').textContent='Taking your picture. Keep still for a moment.'}},1000)}
 var chunkN=12,arrT=0,arrGap=0,curChunk=0;
+// real video (H.264, decoded by the browser) when it can: much sharper than pictures at the same internet speed
+var canVideo=false,vcodec='',vdec=null,vconf='',vts=0;
+try{if(window.VideoDecoder&&VideoDecoder.isConfigSupported&&new URLSearchParams(location.search).get('video')!=='0'){VideoDecoder.isConfigSupported({codec:'avc1.64001F',optimizeForLatency:true}).then(function(r){canVideo=!!(r&&r.supported)}).catch(function(){})}}catch(e){}
+function dropItems(a){for(var i=0;i<a.length;i++){if(a[i]&&a[i].close&&!(a[i] instanceof Blob)){try{a[i].close()}catch(e){}}}}
+function trimQueue(){var n=Math.max(1,chunkN);if(queue.length>n*6)dropItems(queue.splice(0,queue.length-n*3))}
+function vreset(){if(vdec){try{vdec.close()}catch(e){}}vdec=null;vconf=''}
+function vfeed(buf){
+  var u=new Uint8Array(buf),key=u[0]===1;
+  if(!vdec||vdec.state==='closed'){
+    if(!key)return;
+    try{vdec=new VideoDecoder({output:function(f){if(!live){f.close();return}queue.push(f);trimQueue();play()},
+      error:function(e){vreset();canVideo=false;if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'video',on:false}))}})}catch(e){vdec=null;return}
+    vconf='';
+  }
+  if(key&&vconf!==vcodec){try{vdec.configure({codec:vcodec,optimizeForLatency:true});vconf=vcodec}catch(e){vreset();canVideo=false;if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'video',on:false}));return}}
+  if(!vconf)return;
+  try{vdec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:(vts++)*33333,data:u.subarray(1)}))}catch(e){vreset()}
+}
 var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0,noted=false;
-var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
+var out=$('out'),octx=out.getContext('2d'),cam=$('cam');octx.imageSmoothingEnabled=true;octx.imageSmoothingQuality='high';
 var grab=document.createElement('canvas');grab.width=960;grab.height=528;var gctx=grab.getContext('2d');
 function pill(cls,t){$('pill').className='pill '+cls;$('pilltext').textContent=t}
 function msg(t){$('msg').textContent=t||''}
@@ -1879,16 +2171,16 @@ $('fit').addEventListener('change',function(){$('bgrow').hidden=$('fit').value!=
 function refresh(){$('go').disabled=!(live||(ready&&refData&&stream));$('upd').disabled=!live;$('go').textContent=live?'Stop':'Go live';$('go').className='btn'+(live?' stop':'');$('stage').className='stage'+(live?' live-on':'')}
 function connect(){
   var key=new URLSearchParams(location.search).get('key');ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+location.pathname.replace(/\/[^\/]*$/,'/')+'ws'+(key?'?key='+encodeURIComponent(key):''));
-  ws.binaryType='blob';
+  ws.binaryType='arraybuffer';
   ws.onopen=function(){pill('','Connected')};
   ws.onclose=function(){ready=false;if(live){live=false;stopSend()}pill('bad','Disconnected, retrying');refresh();setTimeout(connect,2500)};
   ws.onmessage=function(e){
-    if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play();if(expect===0&&ws.readyState===1)ws.send(JSON.stringify({type:'ack',chunk:curChunk}))}return}
+    if(typeof e.data!=='string'){if(expect>0){expect--;if(vcodec){vfeed(e.data)}else{queue.push(new Blob([e.data],{type:'image/jpeg'}));if(queue.length>72)queue.splice(0,queue.length-36);play()}if(expect===0&&ws.readyState===1)ws.send(JSON.stringify({type:'ack',chunk:curChunk}))}return}
     var d=JSON.parse(e.data);
     if(d.type==='status'){ready=d.state==='ready';bootStatus(d);if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{bootDraw();setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
-    else if(d.type==='started'){live=true;noted=false;queue=[];arrT=0;arrGap=0;capturing=true;startSend();pill('live','Live');msg('Hold still and look at the camera while the opening picture is taken.');hold(d.capture||0);refresh()}
+    else if(d.type==='started'){live=true;noted=false;dropItems(queue);queue=[];vreset();vcodec='';arrT=0;arrGap=0;capturing=true;startSend();pill('live','Live');msg('Hold still and look at the camera while the opening picture is taken.');hold(d.capture||0);refresh()}
     else if(d.type==='captured'){capturing=false;$('holdn').textContent='';$('holdt').textContent='Got it. Your live picture starts in a moment.';msg('')}
-    else if(d.type==='chunk'){var tn=performance.now();if(arrT){var gg=tn-arrT;if(gg<4000)arrGap=arrGap?arrGap*0.7+gg*0.3:gg}arrT=tn;chunkN=d.n;expect=d.n;curChunk=d.chunk;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1){hold(0);if(!noted)msg('')}}
+    else if(d.type==='chunk'){var tn=performance.now();if(arrT){var gg=tn-arrT;if(gg<4000)arrGap=arrGap?arrGap*0.7+gg*0.3:gg}arrT=tn;chunkN=d.n;expect=d.n;curChunk=d.chunk;vcodec=d.video||'';fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps'+(d.video&&d.width?', video '+d.width+' px':'');$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1){hold(0);if(!noted)msg('')}}
     else if(d.type==='note'){noted=true;msg(d.message)}
     else if(d.type==='stopped'){hold(0);live=false;stopSend();pill('ok','Ready');refresh()}
     else if(d.type==='error'){hold(0);msg(d.message);live=false;stopSend();if(ready)pill('ok','Ready');refresh()}
@@ -1900,13 +2192,14 @@ function play(){
     if(!queue.length){playing=false;return}
     var n=Math.max(1,chunkN);
     // far behind (slow phone or a burst after a pause): jump to the newest chunk instead of playing old video
-    if(queue.length>n*1.6)queue.splice(0,queue.length-n);
+    if(queue.length>n*1.6)dropItems(queue.splice(0,queue.length-n));
     var b=queue.shift(),gap=arrGap?arrGap/n:1000/Math.max(4,fps);
     // keep about half a chunk waiting: a little faster when behind, a little slower when nearly empty, so it never freezes
     if(queue.length>n*0.9)gap*=0.78;else if(queue.length<n*0.25)gap*=1.12;
     gap=Math.min(260,Math.max(25,gap));
-    createImageBitmap(b).then(function(bm){octx.drawImage(bm,0,0,out.width,out.height);bm.close&&bm.close()}).catch(function(){}).then(function(){
-      var now=performance.now(),wait=Math.max(0,gap-(now-lastDraw));lastDraw=now+wait;setTimeout(next,wait)});
+    var after=function(){var now=performance.now(),wait=Math.max(0,gap-(now-lastDraw));lastDraw=now+wait;setTimeout(next,wait)};
+    if(!(b instanceof Blob)){try{octx.drawImage(b,0,0,out.width,out.height)}catch(e){}try{b.close()}catch(e){}after();return}
+    createImageBitmap(b).then(function(bm){octx.drawImage(bm,0,0,out.width,out.height);bm.close&&bm.close()}).catch(function(){}).then(after);
   })();
 }
 var capturing=false,big=document.createElement('canvas');big.width=960;big.height=528;var bctx=big.getContext('2d');
@@ -1936,7 +2229,7 @@ $('go').onclick=function(){
   if(live){ws.send(JSON.stringify({type:'stop'}));return}
   if(!ws||ws.readyState!==1)return;
   msg('Sending your image');
-  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,still:$('still').checked,hair:$('hair').checked,seed:Math.floor(Math.random()*1e9)}));
+  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,still:$('still').checked,hair:$('hair').checked,video:canVideo,seed:Math.floor(Math.random()*1e9)}));
 };
 $('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
 $('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
