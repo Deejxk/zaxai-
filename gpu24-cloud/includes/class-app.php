@@ -43,6 +43,7 @@ class GPU24_App
     private static function open_page($pod, $port)
     {
         $target = GPU24_REST::pod_target($pod, $port);
+        $token = $target !== '' ? GPU24_REST::pod_token($pod, $port) : '';
         nocache_headers();
         header('Content-Type: text/html; charset=utf-8');
         header('X-Robots-Tag: noindex');
@@ -103,7 +104,7 @@ h1{font-size:20px;margin:6px 0 4px;letter-spacing:-.01em}p{margin:0 auto;color:#
 <?php if ($target !== '') : ?>
 <script>
 (function(){
-var T=<?php echo wp_json_encode($target . '/'); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
+var T=<?php echo wp_json_encode($target . '/' . ($token !== '' ? 'lab?token=' . rawurlencode($token) : '')); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
 function $(i){return document.getElementById(i)}
 var timer=setInterval(function(){if(done)return;var s=Math.floor((Date.now()-t0)/1000);$('t').textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)},1000);
 function ready(){done=true;clearInterval(timer);$('st').className='st ok';$('stt').textContent='Ready'}

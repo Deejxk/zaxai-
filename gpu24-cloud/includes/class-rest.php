@@ -283,6 +283,20 @@ class GPU24_REST
     }
 
     /** The machine address of one web port of a pod, or '' when the pod or port is not ours. */
+    /** The notebook sign-in for the open page, given only to the pod's owner or an admin. */
+    public static function pod_token($pod_id, $port)
+    {
+        global $wpdb;
+        if ((int) $port !== 8888 || !is_user_logged_in()) {
+            return '';
+        }
+        $row = $wpdb->get_row($wpdb->prepare("SELECT user_id, secret FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", preg_replace('/[^A-Za-z0-9]/', '', (string) $pod_id)));
+        if (!$row || (string) $row->secret === '' || ((int) $row->user_id !== get_current_user_id() && !current_user_can('manage_options'))) {
+            return '';
+        }
+        return (string) $row->secret;
+    }
+
     public static function pod_target($pod_id, $port)
     {
         global $wpdb;
@@ -316,7 +330,9 @@ class GPU24_REST
         $ready = $code >= 200 && $code < 400;
         $csp = strtolower((string) wp_remote_retrieve_header($res, 'content-security-policy'));
         $xfo = strtolower((string) wp_remote_retrieve_header($res, 'x-frame-options'));
-        $embed = $xfo === '' && strpos($csp, 'frame-ancestors') === false;
+        $host = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
+        // A tool may be shown inside the GPU24 page when it sets no framing rule, or when its rule names this site.
+        $embed = $xfo === '' && (strpos($csp, 'frame-ancestors') === false || ($host !== '' && strpos($csp, $host) !== false));
         return rest_ensure_response(['ready' => $ready, 'embed' => $embed]);
     }
 
@@ -466,6 +482,18 @@ class GPU24_REST
             $create['cmd'] = $model['args'];
         } elseif ($cmd !== '') {
             $create['args'] = $cmd;
+        }
+        // Let the notebook open inside the GPU24 workspace page, so customers stay on this site's address.
+        // Only for the standard base image, whose start script is known.
+        if (in_array('8888/http', $ports, true) && strpos($image, 'runpod/pytorch') === 0 && empty($create['args'])) {
+            $conf = "c.ServerApp.tornado_settings = {\"headers\": {\"Content-Security-Policy\": \"frame-ancestors 'self' " . esc_url_raw(home_url()) . "\"}}\n"
+                . "c.IdentityProvider.cookie_options = {\"samesite\": \"None\", \"secure\": True}\n";
+            $prep = 'mkdir -p /root/.jupyter; echo ' . base64_encode($conf) . ' | base64 -d > /root/.jupyter/jupyter_server_config.py; ';
+            if (empty($create['cmd'])) {
+                $create['cmd'] = ['bash', '-c', $prep . 'exec /start.sh'];
+            } elseif (is_array($create['cmd']) && count($create['cmd']) === 3 && $create['cmd'][0] === 'bash' && $create['cmd'][1] === '-c') {
+                $create['cmd'][2] = $prep . $create['cmd'][2];
+            }
         }
         if ($vol > 0) {
             // Persistent volume (RunPod minimum is 10 GB).
