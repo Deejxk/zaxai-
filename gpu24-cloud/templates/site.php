@@ -137,6 +137,7 @@ $today = 'December 2026';
         <ul class="s-ticks">
           <li>Pay by the hour in naira</li><li>Pause any time</li><li>No setup needed</li>
         </ul>
+        <p class="s-built">Built and developed by <b>ZaxCommerce Group</b></p>
       </div>
       <div class="s-hero-art" aria-hidden="true">
         <figure class="a"><img src="<?php echo $img('comfyui-flux'); ?>" alt="" width="1280" height="534"><figcaption>Image · made on <?php echo esc_html($company); ?></figcaption></figure>
@@ -207,6 +208,7 @@ $today = 'December 2026';
         <h2>AI computing power for everyone</h2>
         <p><?php echo esc_html($company); ?> Cloud was built to make serious AI hardware easy to reach. The best open-source models need expensive graphics cards that most creators, students, start-ups and studios cannot buy. We rent that power by the hour, in local currency, and remove the technical setup completely.</p>
         <p>Whether you are making content, building a product, training a model or just learning, you get the same tools the big labs use, and you pay only for the time you need.</p>
+        <p><?php echo esc_html($company); ?> is built and developed by <b>ZaxCommerce Group</b>.</p>
         <ul class="s-ticks col"><li>Simple, honest hourly pricing</li><li>Models tested before they reach the market</li><li>Real people on support by email, WhatsApp and Telegram</li></ul>
       </div>
       <figure><img src="<?php echo $img('gpt-oss-120b'); ?>" alt="GPU servers in a data centre" width="1280" height="534" loading="lazy"></figure>
@@ -391,10 +393,10 @@ $today = 'December 2026';
     <nav aria-label="Account"><b>Account</b><?php if ($logged) : ?><a href="<?php echo esc_url($urls['app']); ?>">Open console</a><?php else : ?><a href="<?php echo esc_url($urls['login']); ?>">Sign in</a><a href="<?php echo esc_url($urls['register']); ?>">Create account</a><?php endif; ?>
       <?php if ($contact['email']) : ?><a href="mailto:<?php echo esc_attr($contact['email']); ?>"><?php echo esc_html($contact['email']); ?></a><?php endif; ?></nav>
   </div>
-  <div class="s-wrap s-copy"><span>© <?php echo esc_html(gmdate('Y') . ' ' . $company); ?> Cloud. All rights reserved.</span><span><a href="<?php echo esc_url($urls['privacy']); ?>">Privacy</a> · <a href="<?php echo esc_url($urls['terms']); ?>">Terms</a></span></div>
+  <div class="s-wrap s-copy"><span>© <?php echo esc_html(gmdate('Y') . ' ' . $company); ?> Cloud. All rights reserved. Built by <b>ZaxCommerce Group</b>.</span><span><a href="<?php echo esc_url($urls['privacy']); ?>">Privacy</a> · <a href="<?php echo esc_url($urls['terms']); ?>">Terms</a></span></div>
 </footer>
 <?php else : ?>
-<footer class="s-auth-foot"><a href="<?php echo esc_url($urls['privacy']); ?>">Privacy</a> · <a href="<?php echo esc_url($urls['terms']); ?>">Terms</a> · © <?php echo esc_html(gmdate('Y') . ' ' . $company); ?></footer>
+<footer class="s-auth-foot"><a href="<?php echo esc_url($urls['privacy']); ?>">Privacy</a> · <a href="<?php echo esc_url($urls['terms']); ?>">Terms</a> · © <?php echo esc_html(gmdate('Y') . ' ' . $company); ?> · Built by ZaxCommerce Group</footer>
 <?php endif; ?>
 
 <script>window.G24S = <?php echo wp_json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;</script>

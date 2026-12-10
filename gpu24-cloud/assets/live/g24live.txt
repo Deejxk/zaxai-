@@ -27,6 +27,7 @@ from PIL import Image
 
 W, H = 1280, 704  # 5B; main() switches to 832 x 480 for --model 14b
 KIND = "5b"
+STEPS = 2  # denoising steps per chunk for 5B: 2 is nearly twice as fast as 4 and still clean
 EX = ThreadPoolExecutor(max_workers=1)  # the model lives on one thread
 ENC = ThreadPoolExecutor(max_workers=4)
 STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time()}
@@ -51,14 +52,13 @@ def load(source, weights):
             model = None
             if os.environ.get("G24_FAST", "1") != "0":
                 # The authors' fast profile: compiled network and CUDA graphs. It pays a few minutes
-                # once at start and then renders each chunk much faster, which is what keeps the
-                # picture steady. If this GPU or driver cannot run it, fall back to the plain profile.
+                # once at start and then renders each chunk much faster. If this GPU or driver cannot
+                # run it, fall back to the plain profile.
                 STATUS.update(state="loading", detail="Loading the model and tuning it for this GPU")
                 try:
                     began = time.time()
-                    model = em.EdenModel()
-                    model.load(source=source, weights=weights, attention_backend=os.environ.get("G24_ATTENTION", "native"),
-                               cuda_graph=os.environ.get("G24_GRAPH", "1") != "0", compile_model=True, warmup=True)
+                    model = Model5(em, source, weights, True)
+                    model.warm()
                     STATUS["profile"] = "fast"
                     print("fast profile ready in %.0fs" % (time.time() - began), flush=True)
                 except Exception:  # noqa: BLE001
@@ -73,12 +73,11 @@ def load(source, weights):
                         pass
             if model is None:
                 STATUS.update(state="loading", detail="Loading the model")
-                model = em.EdenModel()
-                model.load(source=source, weights=weights)
+                model = Model5(em, source, weights, False)
                 STATUS["profile"] = "plain"
         TYPES = em
         MODEL = model
-        STATUS.update(state="warming", detail="Warming up")
+        STATUS.update(state="warming", detail="Warming up", size="%dx%d" % (W, H), steps=STEPS)
         rng = np.random.default_rng(0)
         anchor = em.EdenAnchor(image=rng.integers(0, 256, (H, W, 3), np.uint8), prompt="A person in a room.", seed=0)
         for i in range(3):
@@ -92,6 +91,110 @@ def load(source, weights):
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         STATUS.update(state="error", detail=str(e)[:300])
+
+
+class Model5:
+    """EdenLive 5B at a chosen picture size and number of denoising steps.
+
+    The authors' backend is fixed at 1280 x 704 and 4 steps, which is too slow for live video on
+    most GPUs. The network itself accepts other sizes, so this runs the same pipeline smaller
+    (sizes must be multiples of 32) and, optionally, with fewer steps.
+    """
+
+    STEP_TIMES = {4: [1000, 750, 500, 250], 3: [1000, 750, 500], 2: [1000, 500], 1: [1000]}
+
+    def __init__(self, em, source, weights, fast):
+        for directory in (source / "realtime/flashdreams", source / "realtime/integrations_v2"):
+            if str(directory) not in sys.path:
+                sys.path.insert(0, str(directory))
+        import torch
+        from edenlive_backend import EdenBackend
+
+        if STEPS != 4:
+            import eden.game5b_config as cfg
+            from flashdreams.infra.config import derive_config
+            if not hasattr(cfg, "_G24_BASE"):
+                cfg._G24_BASE = cfg.PIPELINE_GAME2V_EDEN_WORLD_V2_5B_TAEHV
+            cfg.PIPELINE_GAME2V_EDEN_WORLD_V2_5B_TAEHV = derive_config(
+                cfg._G24_BASE,
+                diffusion_model={"scheduler": {"num_inference_steps": STEPS, "denoising_timesteps": self.STEP_TIMES[STEPS]}})
+
+        class Backend(EdenBackend):
+            def start(b, anchor):
+                with torch.no_grad():
+                    image = torch.from_numpy(np.asarray(cover(Image.fromarray(anchor.image)), dtype=np.uint8).copy())
+                    image = (image.permute(2, 0, 1).float() / 127.5 - 1).unsqueeze(0).to(device="cuda", dtype=torch.float32)
+                    diffusion = b.pipeline.diffusion_model
+                    diffusion.config.seed = anchor.seed
+                    diffusion._rng = None
+                    diffusion._initial_video_noise = None
+                    b.anchor_embeddings(anchor.prompt)
+                    b.cache = b.pipeline.initialize_cache(text=[anchor.prompt], image=image, release_oneshot_encoders=False)
+                    b.prompt = anchor.prompt
+
+            def _step(b, index, condition, prompt):
+                timed = os.environ.get("G24_TIME") == "1"
+                t = [time.time()]
+
+                def mark():
+                    if timed:
+                        torch.cuda.synchronize()
+                        t.append(time.time())
+
+                with torch.no_grad():
+                    control = b.dino.encode(b.condition_pixels(condition), latent_height=H // 16, latent_width=W // 16,
+                                            dtype=torch.bfloat16)
+                    mark()
+                    b.text_encoded = False
+                    if prompt != b.prompt:
+                        b.pipeline.replace_text_embeddings(b.cache, b.text_embeddings(prompt))
+                        b.prompt = prompt
+                    frames = b.pipeline.generate(autoregressive_index=index, cache=b.cache, input=control)
+                    mark()
+                    b.pipeline.finalize(autoregressive_index=index, cache=b.cache)
+                    mark()
+                    rgb = ((frames.float().clamp(-1, 1) + 1) * 127.5).round().clamp(0, 255)
+                    out = rgb.to(torch.uint8).permute(0, 2, 3, 1).contiguous().cpu().numpy()
+                    mark()
+                    if timed:
+                        print("chunk %d: look %.3f render %.3f commit %.3f copy %.3f" % (index, *[t[i + 1] - t[i] for i in range(4)]), flush=True)
+                    return out
+
+        self.b = Backend(source=source, weights=weights, attention_backend=os.environ.get("G24_ATTENTION", "native"),
+                         cuda_graph=fast and os.environ.get("G24_GRAPH", "1") != "0", compile_model=fast)
+        self.em = em
+        self.world = None
+        self.index = 0
+
+    def warm(self):
+        """Run every chunk shape a stream uses once, so compiling and graph capture happen before anyone is live."""
+        b = self.b
+        steady = b.capture_index + b.graph_warmup + 2
+        rng = np.random.default_rng(0)
+        for world, chunks in enumerate((steady + b.graph_warmup + 2, *(1,) * b.graph_warmup, steady)):
+            b.reset()
+            b.start(self.em.EdenAnchor(image=rng.integers(0, 256, (H, W, 3), np.uint8), prompt="A person in a room.", seed=world))
+            for index in range(chunks):
+                b.step(index, rng.integers(0, 256, (3, H, W, 3), np.uint8),
+                       "A person in a room." if index < steady else "A person in a room. It rains.")
+        b.reset()
+
+    def reset(self):
+        self.b.reset()
+        self.world = None
+        self.index = 0
+
+    def generate(self, inp):
+        if inp.world_id != self.world:
+            if inp.anchor is None:
+                raise ValueError("A fresh world requires a reference image")
+            self.b.reset()
+            self.b.start(inp.anchor)
+            self.world = inp.world_id
+            self.index = 0
+        frames = self.b.step(self.index, inp.condition, inp.prompt)
+        self.index += 1
+        return self.em.EdenResult(world_id=self.world, chunk_index=self.index, frames=frames, frames_wanted=12)
 
 
 class Model14:
@@ -267,10 +370,12 @@ def fit_face(ref_rgb, cam_rgb):
         eye = p[1] - p[0]
         d = float(np.hypot(*eye))
         mid, mouth = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
-        c = (mid + mouth) / 2
+        # From the forehead to just above the chin and out to the cheeks, so the edge runs over
+        # plain skin. An edge that crosses the eyebrows or eyes leaves marks that stay all stream.
+        c = mid + (mouth - mid) * 0.3
         v = float(np.hypot(*(mouth - mid)))
         m = np.zeros((h, w), np.uint8)
-        cv2.ellipse(m, (int(c[0]), int(c[1])), (max(2, int(d * 0.82)), max(2, int(v * 1.12))),
+        cv2.ellipse(m, (int(c[0]), int(c[1])), (max(2, int(d * 1.0)), max(2, int(v * 1.35))),
                     float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 255, -1)
         return m
 
@@ -659,11 +764,21 @@ def main():
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8089)
     ap.add_argument("--model", default="5b", choices=["5b", "14b"])
+    ap.add_argument("--size", default=os.environ.get("G24_SIZE", "1280x704"), help="5B picture size, multiples of 32")
+    ap.add_argument("--steps", type=int, default=int(os.environ.get("G24_STEPS", "2") or 2), help="5B denoising steps, 1 to 4")
     a = ap.parse_args()
-    global W, H, KIND
+    global W, H, KIND, STEPS
     KIND = a.model
     if KIND == "14b":
         W, H = 832, 480
+    else:
+        try:
+            w, h = (int(v) for v in a.size.lower().split("x"))
+            if 320 <= w <= 1280 and 192 <= h <= 704 and w % 32 == 0 and h % 32 == 0:
+                W, H = w, h
+        except ValueError:
+            pass
+        STEPS = a.steps if a.steps in (1, 2, 3, 4) else 2
     EX.submit(load, Path(a.source), Path(a.weights))
     app = web.Application(client_max_size=40 * 1024 * 1024)
     app.add_routes([web.get("/", index), web.get("/ws", ws_handler), web.get("/status", status)])

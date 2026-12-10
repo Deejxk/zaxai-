@@ -298,3 +298,7 @@ input, textarea, select { font-size: 16px; }
 .s-links a.s-btn.ghost { color: var(--text); }
 .s-links a.s-btn:hover { background: var(--accent); }
 .s-links a.s-btn.ghost:hover { background: var(--surface-2); }
+
+/* Builder credit */
+.s-built { margin-top: 18px; font-size: 13px; color: var(--muted); }
+.s-built b, .s-about p b, .s-copy b { color: var(--text, #fff); font-weight: 600; }
