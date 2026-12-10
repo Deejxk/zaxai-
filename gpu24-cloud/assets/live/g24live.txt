@@ -514,7 +514,11 @@ PAGE = r"""<!doctype html>
 <style>
 *{box-sizing:border-box}html,body{margin:0;background:#050506;color:#f4f4f6;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
 header{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #1c1c22;position:sticky;top:0;background:#050506;z-index:5}
-.logo{font-weight:800;letter-spacing:-.02em;font-size:18px}.logo b{color:#8b7cf6}
+.logo{font-weight:800;letter-spacing:-.02em;font-size:18px;display:flex;align-items:center;gap:8px;min-width:0}.logo b{color:#8b7cf6}
+.mark{width:42px;height:29px;flex:none;--logo-a:#a394ff;--logo-b:#0b0b0d}.g24-fan{transform-box:fill-box;transform-origin:center;animation:fan 3.2s linear infinite}.g24-fan.rev{animation-direction:reverse}@keyframes fan{to{transform:rotate(360deg)}}
+.mdl{font-weight:500;font-size:12px;color:#8f8fa0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emb .mark,.emb .word{display:none}
+@media(max-width:560px){header{padding:10px 12px}.logo{font-size:16px}.mark{width:36px;height:25px}.pill{padding:5px 10px;font-size:12px}.card{padding:14px;border-radius:16px}.stage{border-radius:14px}.fs{font-size:12px;padding:6px 8px}.stats{gap:10px;font-size:12px}}
 .pill{margin-left:auto;display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:#111116;border:1px solid #24242c;font-size:13px;color:#b9b9c6}
 .dot{width:8px;height:8px;border-radius:50%;background:#e0a23a}.ok .dot{background:#35d08a}.bad .dot{background:#ef5b5b}.live .dot{background:#ef4444;box-shadow:0 0 0 4px rgba(239,68,68,.25)}
 main{max-width:1240px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px}
@@ -545,7 +549,7 @@ button.stop{background:#ef4444;color:#fff}
 .msg{margin-top:10px;font-size:13px;color:#f0b35a;min-height:18px}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:#b9b9c6;margin-top:10px}
 </style></head><body>
-<header><div class="logo">GPU24 <b>Live</b> <span style="font-weight:500;font-size:12px;color:#8f8fa0">EdenLive __MODEL__</span></div><div class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting</span></div></header>
+<header><div class="logo"><svg class="mark" viewBox="0 0 64 44" aria-hidden="true"><rect x="2" y="4" width="60" height="30" rx="9.5" fill="var(--logo-a)"/><circle cx="19" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(19 19)"><g class="g24-fan" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><circle cx="45" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(45 19)"><g class="g24-fan rev" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><rect x="11" y="36.500" width="21" height="4.500" rx="2.200" fill="var(--logo-a)"/></svg><span class="word">GPU24</span> <b>Live</b> <span class="mdl">EdenLive __MODEL__</span></div><div class="pill" id="pill"><span class="dot"></span><span id="pilltext">Connecting</span></div></header>
 <main>
 <section>
   <div class="stage" id="stage">
@@ -582,6 +586,7 @@ button.stop{background:#ef4444;color:#fff}
 </main>
 <script>
 (function(){
+try{if(window.self!==window.top)document.documentElement.className='emb'}catch(e){document.documentElement.className='emb'}
 var $=function(i){return document.getElementById(i)};
 var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0,noted=false;
 var out=$('out'),octx=out.getContext('2d'),cam=$('cam');

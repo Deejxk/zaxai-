@@ -48,37 +48,74 @@ class GPU24_App
         header('X-Robots-Tag: noindex');
         $check = esc_url_raw(rest_url('gpu24/v1/open/' . preg_replace('/[^A-Za-z0-9]/', '', $pod) . '/' . (int) $port));
         $home = esc_url(home_url('/gpu24/'));
+        $back = esc_url(home_url('/gpu24/') . '#/pods/' . preg_replace('/[^A-Za-z0-9]/', '', $pod));
         ?><!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>GPU24</title><meta name="theme-color" content="#0b0b0f">
+<title>GPU24 Workspace</title><meta name="theme-color" content="#000000">
+<link rel="icon" href="<?php echo esc_url(GPU24_URL . 'assets/img/favicon-dark.svg'); ?>">
 <style>
-html,body{margin:0;height:100%;background:#0b0b0f;color:#f4f4f6;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0b0b0f}
-.w{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
-.b{font-weight:800;font-size:22px;letter-spacing:-.01em}.b i{font-style:normal;color:#8b7cf6}
-.s{width:34px;height:34px;border-radius:50%;border:3px solid #26262e;border-top-color:#8b7cf6;animation:r .8s linear infinite}
-@keyframes r{to{transform:rotate(360deg)}}
-p{margin:0;color:#a3a3ad;max-width:420px}a.k{display:inline-block;margin-top:6px;padding:11px 18px;border-radius:12px;background:#8b7cf6;color:#0b0b0f;font-weight:700;text-decoration:none}
-a.l{color:#8b7cf6}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;color:#f4f4f6;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+.bar{flex:none;height:54px;display:flex;align-items:center;gap:12px;padding:0 14px;padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));border-bottom:1px solid #25252c;background:#050507}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:#f4f4f6;font-weight:800;font-size:16px;letter-spacing:-.01em}
+.g24-mark{width:42px;height:29px;display:block;--logo-a:#a394ff;--logo-b:#0b0b0d}
+.g24-fan{transform-box:fill-box;transform-origin:center;animation:sp 3.2s linear infinite}.g24-fan.rev{animation-direction:reverse}
+.sep{width:1px;height:22px;background:#25252c}.what{color:#9a9aa6;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:#121216;border:1px solid #25252c;font-size:12px;font-weight:600;color:#b9b9c6;white-space:nowrap}
+.st i{width:7px;height:7px;border-radius:50%;background:#e0a63a}.st.ok i{background:#34c98a;box-shadow:0 0 0 4px rgba(52,201,138,.18)}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border-radius:12px;border:1px solid #25252c;background:#121216;color:#f4f4f6;font:inherit;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#8b7cf6}.btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn.p{background:#8b7cf6;border-color:#8b7cf6;color:#0b0b0d;height:44px;padding:0 20px;font-size:15px;font-weight:700}
+.stage{flex:1;position:relative;min-height:0;background:#050506}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#050506}
+.w{position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(900px 420px at 50% -10%,rgba(139,124,246,.14),transparent 60%);overflow:auto}
+.card{width:min(440px,100%);text-align:center;padding:26px 22px;border-radius:28px;border:1px solid #2a2550;background:radial-gradient(120% 120% at 50% 0%,#1b1740 0%,#0c0b14 55%,#0b0b0d 100%)}
+.ga{width:100%;max-width:280px;height:auto;display:block;margin:0 auto 8px;overflow:visible;animation:fl 4.5s ease-in-out infinite}
+.ga-ring{fill:#0b0b10;stroke:rgba(255,255,255,.1)}.ga-well{fill:#08080c}.ga-hub{fill:#1b1a2a;stroke:rgba(255,255,255,.14)}.ga-cap{fill:#8b7cf6}
+.ga-fan{fill:#6d63b8;transform-box:fill-box;transform-origin:center;animation:sp .8s linear infinite}.ga-fan.rev{animation-direction:reverse}
+.ga-led{animation:led 2.4s ease-in-out infinite;filter:drop-shadow(0 0 5px rgba(139,124,246,.9))}
+.ga-sweep{fill:rgba(255,255,255,.16);animation:sw 2.6s ease-in-out infinite}
+.still .ga-fan{animation-duration:6s}.still .ga-sweep{display:none}
+h1{font-size:20px;margin:6px 0 4px;letter-spacing:-.01em}p{margin:0 auto;color:#9a9aa6;max-width:38ch}
+.pb{height:7px;border-radius:999px;background:#1a1a22;overflow:hidden;margin:16px 0 8px}.pb i{display:block;height:100%;width:35%;border-radius:inherit;background:linear-gradient(90deg,#8b7cf6,#5eead4);animation:ind 1.6s ease-in-out infinite}
+.t{font-size:13px;color:#9a9aa6;font-variant-numeric:tabular-nums}
+.act{margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+@keyframes sp{to{transform:rotate(360deg)}}@keyframes fl{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes led{0%,100%{opacity:.55}50%{opacity:1}}@keyframes sw{0%{transform:translateX(0) skewX(-18deg)}100%{transform:translateX(400px) skewX(-18deg)}}
+@keyframes ind{0%{transform:translateX(-110%)}100%{transform:translateX(300%)}}
+@media(max-width:560px){.bar{height:48px;gap:8px;padding:0 10px}.what,.sep{display:none}.btn span{display:none}.btn{padding:0 10px}.btn.p span{display:inline}.g24-mark{width:36px;height:25px}.brand{font-size:15px}.st{padding:4px 9px}}
+@media(prefers-reduced-motion:reduce){.ga,.ga-fan,.ga-sweep,.ga-led,.g24-fan{animation:none}}
 </style></head><body>
-<div class="w" id="w"><div class="b">GPU<i>24</i></div>
+<header class="bar"><a class="brand" href="<?php echo $home; ?>" aria-label="GPU24 console"><svg class="g24-mark" viewBox="0 0 64 44" aria-hidden="true"><rect x="2" y="4" width="60" height="30" rx="9.5" fill="var(--logo-a)"/><circle cx="19" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(19 19)"><g class="g24-fan" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><circle cx="45" cy="19" r="10.6" fill="var(--logo-b)"/><g transform="translate(45 19)"><g class="g24-fan rev" fill="var(--logo-a)"><path transform="rotate(0)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(60)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(120)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(180)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(240)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/><path transform="rotate(300)" d="M0 0C-2.3-3-2.1-7.200.800-9.400 3.100-6.600 2.700-3 0 0Z"/></g><circle r="2.5" fill="var(--logo-a)"/></g><rect x="11" y="36.500" width="21" height="4.500" rx="2.200" fill="var(--logo-a)"/></svg><span>GPU24</span></a>
+<span class="sep"></span><span class="what">Model workspace</span><span class="sp"></span>
+<?php if ($target !== '') : ?><span class="st" id="st"><i></i><b id="stt">Starting</b></span>
+<button class="btn" id="fs" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full screen</span></button><?php endif; ?>
+<a class="btn" href="<?php echo $target !== '' ? $back : $home; ?>" aria-label="Back to console"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Console</span></a></header>
+<main class="stage" id="stage"><div class="w" id="w"><div class="card" id="card"><svg class="ga" viewBox="0 0 320 190" role="img" aria-label="Graphics card"><defs><linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2c2946"/><stop offset="1" stop-color="#121119"/></linearGradient><linearGradient id="gl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b7cf6"/><stop offset=".5" stop-color="#5eead4"/><stop offset="1" stop-color="#8b7cf6"/></linearGradient><clipPath id="gc"><rect x="26" y="34" width="278" height="112" rx="16"/></clipPath></defs><rect x="12" y="26" width="12" height="134" rx="3" fill="#3a3a48"/><g fill="#d9a441"><rect x="62.0" y="153" width="4.4" height="11" rx="1"/><rect x="69.4" y="153" width="4.4" height="11" rx="1"/><rect x="76.8" y="153" width="4.4" height="11" rx="1"/><rect x="84.2" y="153" width="4.4" height="11" rx="1"/><rect x="91.6" y="153" width="4.4" height="11" rx="1"/><rect x="99.0" y="153" width="4.4" height="11" rx="1"/><rect x="106.4" y="153" width="4.4" height="11" rx="1"/><rect x="113.8" y="153" width="4.4" height="11" rx="1"/><rect x="121.2" y="153" width="4.4" height="11" rx="1"/><rect x="128.6" y="153" width="4.4" height="11" rx="1"/><rect x="136.0" y="153" width="4.4" height="11" rx="1"/><rect x="143.4" y="153" width="4.4" height="11" rx="1"/><rect x="150.8" y="153" width="4.4" height="11" rx="1"/><rect x="158.2" y="153" width="4.4" height="11" rx="1"/><rect x="165.6" y="153" width="4.4" height="11" rx="1"/><rect x="173.0" y="153" width="4.4" height="11" rx="1"/></g><rect x="48" y="144" width="150" height="10" rx="2" fill="#14351f"/><rect x="26" y="34" width="278" height="112" rx="16" fill="url(#gb)" stroke="rgba(255,255,255,.12)" stroke-width="1.2"/><g clip-path="url(#gc)"><rect x="-40" y="34" width="70" height="112" class="ga-sweep"/></g><g fill="rgba(255,255,255,.1)"><rect x="147.0" y="50" width="1.8" height="80" rx=".9"/><rect x="151.2" y="50" width="1.8" height="80" rx=".9"/><rect x="155.4" y="50" width="1.8" height="80" rx=".9"/><rect x="159.6" y="50" width="1.8" height="80" rx=".9"/><rect x="163.8" y="50" width="1.8" height="80" rx=".9"/><rect x="168.0" y="50" width="1.8" height="80" rx=".9"/><rect x="172.2" y="50" width="1.8" height="80" rx=".9"/></g><g transform="translate(92 90)"><circle r="45" class="ga-ring"/><circle r="40" class="ga-well"/><g class="ga-fan"><path transform="rotate(0)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(40)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(80)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(120)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(160)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(200)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(240)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(280)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(320)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/></g><circle r="8.0" class="ga-hub"/><circle r="3.2" class="ga-cap"/></g><g transform="translate(232 90)"><circle r="45" class="ga-ring"/><circle r="40" class="ga-well"/><g class="ga-fan rev"><path transform="rotate(0)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(40)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(80)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(120)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(160)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(200)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(240)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(280)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/><path transform="rotate(320)" d="M0 0C-9.6 -12.0 -8.0 -29.6 4.0 -36.0 13.6 -24.8 11.2 -11.2 0 0Z"/></g><circle r="8.0" class="ga-hub"/><circle r="3.2" class="ga-cap"/></g><rect x="40" y="40" width="250" height="3.4" rx="1.7" fill="url(#gl)" class="ga-led"/><rect x="262" y="26" width="30" height="9" rx="2.5" fill="#23232d"/></svg>
 <?php if ($target === '') : ?>
-<p>This link is no longer active. The pod may have been deleted.</p><a class="k" href="<?php echo $home; ?>">Back to GPU24</a>
+<h1>This workspace is closed</h1><p>The link is no longer active. The pod may have been paused or deleted.</p><div class="act"><a class="btn p" href="<?php echo $home; ?>"><span>Back to GPU24</span></a></div>
 <?php else : ?>
-<div class="s" id="s"></div><p id="m">Opening your workspace…</p><a class="k" id="k" href="#" rel="noopener" hidden>Continue</a>
-<?php endif; ?></div>
+<h1 id="h">Starting your workspace</h1><p id="m">Your GPU is loading the model. This page opens by itself when it is ready.</p>
+<div class="pb" id="pb"><i></i></div><div class="t" id="t">0:00</div>
+<div class="act"><a class="btn p" id="k" href="#" target="_blank" rel="noopener" hidden><span>Open workspace</span></a></div>
+<?php endif; ?></div></div></main>
 <?php if ($target !== '') : ?>
 <script>
 (function(){
-var T=<?php echo wp_json_encode($target . '/'); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,m=document.getElementById('m');
+var T=<?php echo wp_json_encode($target . '/'); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
+function $(i){return document.getElementById(i)}
+var timer=setInterval(function(){if(done)return;var s=Math.floor((Date.now()-t0)/1000);$('t').textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)},1000);
+function ready(){done=true;clearInterval(timer);$('st').className='st ok';$('stt').textContent='Ready'}
 function go(){
   fetch(C,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(d&&d.ready){
-      if(d.embed){var f=document.createElement('iframe');f.src=T;f.allow='camera *; microphone *; fullscreen *; autoplay *; clipboard-read *; clipboard-write *; display-capture *';f.setAttribute('allowfullscreen','');f.referrerPolicy='no-referrer';document.body.appendChild(f);f.onload=function(){document.getElementById('w').style.display='none'};return}
-      document.getElementById('s').style.display='none';m.textContent='Your workspace is ready. It opens in its own window.';var k=document.getElementById('k');k.href=T;k.hidden=false;return}
-    n++;m.textContent=n>3?'Still starting. Models take a few minutes to load after a pod starts. This page opens by itself when it is ready.':'Opening your workspace…';setTimeout(go,n>20?6000:3000);
+      if(d.embed){var f=document.createElement('iframe');f.src=T;f.title='Model workspace';f.allow='camera *; microphone *; fullscreen *; autoplay *; clipboard-read *; clipboard-write *; display-capture *';f.setAttribute('allowfullscreen','');f.referrerPolicy='no-referrer';$('stage').appendChild(f);f.onload=function(){ready();$('w').style.display='none';setTimeout(function(){$('st').style.display='none'},2500)};return}
+      ready();$('card').className='card still';$('pb').style.display='none';$('t').style.display='none';$('h').textContent='Your workspace is ready';$('m').textContent='This tool opens in its own window.';var k=$('k');k.href=T;k.hidden=false;return}
+    n++;if(n>3)$('m').textContent='Still starting. Models take a few minutes to load after a pod starts. This page opens by itself when it is ready.';setTimeout(go,n>20?6000:3000);
   }).catch(function(){setTimeout(go,4000)});
 }
+$('fs').onclick=function(){var el=document.documentElement;if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
 go();
 })();
 </script>

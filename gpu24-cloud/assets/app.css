@@ -1662,3 +1662,131 @@ html[data-theme="light"] .g24-table tbody tr:hover { background: none; }
 @media (max-width: 720px) { .g24-dp-modes { grid-template-columns: 1fr; } .g24-dp-mode { flex-direction: row; flex-wrap: wrap; align-items: center; } .g24-dp-mode small { flex-basis: 100%; } }
 @media (max-width: 720px) { .g24-sv-adv summary .g24-muted { display: none; } .g24-sv-adv summary h3 { flex: 1; } }
 .g24-sv-url .grow { flex: 1; }
+
+/* =====================================================================
+   v2.10 — GPU illustration, launch screen, pods table, GPU Fleet banner
+   ===================================================================== */
+.g24-gpuart { width: 100%; max-width: 320px; height: auto; display: block; overflow: visible; }
+.g24-gpuart .ga-shadow { fill: rgba(139,124,246,.22); filter: blur(6px); }
+.g24-gpuart .ga-bracket { fill: #3a3a48; } .g24-gpuart .ga-slot { fill: #0b0b0f; }
+.g24-gpuart .ga-pins rect { fill: #d9a441; } .g24-gpuart .ga-pcb { fill: #14351f; }
+.g24-gpuart .ga-card { stroke: rgba(255,255,255,.12); stroke-width: 1.2; }
+.g24-gpuart .ga-fins rect { fill: rgba(255,255,255,.1); }
+.g24-gpuart .ga-ring { fill: #0b0b10; stroke: rgba(255,255,255,.1); stroke-width: 1; }
+.g24-gpuart .ga-well { fill: #08080c; }
+.g24-gpuart .ga-fan { fill: #4b4770; transform-box: fill-box; transform-origin: center; animation: ga-spin 1.1s linear infinite; }
+.g24-gpuart .ga-fan.rev { animation-direction: reverse; }
+.g24-gpuart .ga-hub { fill: #1b1a2a; stroke: rgba(255,255,255,.14); } .g24-gpuart .ga-cap { fill: #8b7cf6; }
+.g24-gpuart .ga-led { animation: ga-led 2.4s ease-in-out infinite; filter: drop-shadow(0 0 5px rgba(139,124,246,.9)); }
+.g24-gpuart .ga-power { fill: #23232d; stroke: rgba(255,255,255,.12); }
+.g24-gpuart .ga-fill { fill: #8b7cf6; opacity: 0; transform-box: fill-box; transform-origin: left center; }
+.g24-gpuart .ga-sweep { fill: rgba(255,255,255,.16); opacity: 0; transform: skewX(-18deg); }
+.g24-gpuart.idle .ga-fan { animation-duration: 6s; }
+.g24-gpuart.spin .ga-fan { fill: #6d63b8; animation-duration: .8s; }
+.g24-gpuart.spin .ga-sweep { opacity: 1; animation: ga-sweep 2.6s ease-in-out infinite; }
+.g24-gpuart.spin { animation: ga-float 4.5s ease-in-out infinite; }
+.g24-gpuart.load .ga-fill { opacity: .34; transform: scaleX(var(--p, 0)); transition: transform .12s linear; }
+.g24-gpuart.load .ga-fan { fill: color-mix(in srgb, #4b4770, #b3a8ff calc(var(--p, 0) * 100%)); animation-duration: calc(1.6s - var(--p, 0) * 1.25s); }
+.g24-gpuart.load .ga-sweep { opacity: 1; animation: ga-sweep 1.8s ease-in-out infinite; }
+@keyframes ga-spin { to { transform: rotate(360deg); } }
+@keyframes ga-led { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes ga-sweep { 0% { transform: translateX(0) skewX(-18deg); } 100% { transform: translateX(400px) skewX(-18deg); } }
+@keyframes ga-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+/* Launch screen */
+.g24-launch { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+.g24-launch.on { opacity: 1; }
+.g24-launch-box { width: min(440px, 100%); text-align: center; padding: 26px 24px 22px; border-radius: 28px; border: 1px solid #2a2550; background: radial-gradient(120% 120% at 50% 0%, #1b1740 0%, #0c0b14 55%, #0b0b0d 100%); box-shadow: 0 40px 120px -30px rgba(139,124,246,.55); transform: translateY(14px) scale(.97); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+.g24-launch.on .g24-launch-box { transform: none; }
+.g24-launch-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 16px; letter-spacing: -.01em; margin-bottom: 6px; }
+.g24-launch-brand .g24-mark { width: 38px; height: auto; }
+.g24-launch .g24-gpuart { margin: 6px auto 4px; max-width: 290px; }
+.g24-launch h3 { font-size: 19px; margin-top: 6px; }
+.g24-launch p { color: var(--muted); margin-top: 4px; min-height: 21px; }
+.g24-launch-bar { height: 8px; border-radius: 999px; background: #1a1a22; overflow: hidden; margin-top: 16px; }
+.g24-launch-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #8b7cf6, #5eead4); box-shadow: 0 0 14px rgba(139,124,246,.8); }
+.g24-launch-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 9px; font-size: 13px; color: var(--muted); }
+.g24-launch-foot b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.g24-launch.done .g24-launch-bar i { background: linear-gradient(90deg, #34c98a, #5eead4); }
+.g24-launch.done .ga-led { filter: drop-shadow(0 0 8px #34c98a); }
+
+/* Pod set-up card */
+.g24-setup-top { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 22px; align-items: center; margin-bottom: 16px; }
+.g24-setup-art { padding: 10px 14px; border-radius: 20px; background: radial-gradient(120% 120% at 30% 0%, #1b1740, #0b0b0d 70%); border: 1px solid #2a2550; }
+.g24-setup-info h3 { font-size: 20px; margin: 8px 0 4px; }
+.g24-setup-time { display: flex; align-items: baseline; gap: 10px; margin-top: 12px; }
+.g24-setup-time b { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.g24-setup-time small { color: var(--muted); font-size: 13px; }
+.g24-setup-bar { height: 7px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 8px; }
+.g24-setup-bar i { display: block; height: 100%; width: 4%; border-radius: inherit; background: linear-gradient(90deg, #8b7cf6, #5eead4); transition: width 1s linear; position: relative; }
+@media (max-width: 760px) { .g24-setup-top { grid-template-columns: 1fr; gap: 12px; } .g24-setup-art { max-width: 260px; margin: 0 auto; } .g24-setup-info { text-align: center; } .g24-setup-time { justify-content: center; } }
+
+/* My Pods */
+.g24-pstats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 14px; }
+.g24-pstat { display: flex; gap: 12px; align-items: center; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--border); min-width: 0; }
+.g24-pstat-ico { width: 42px; height: 42px; flex: none; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.g24-pstat.ok .g24-pstat-ico { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.g24-pstat small { display: block; color: var(--muted); font-size: 12px; }
+.g24-pstat b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; white-space: nowrap; }
+.g24-pstat em { display: block; font-style: normal; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g24-pstat > div { min-width: 0; }
+.g24-pods-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+.g24-pods-bar .g24-search { flex: 1 1 240px; max-width: 360px; }
+.g24-pseg { display: inline-flex; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); gap: 2px; max-width: 100%; overflow-x: auto; }
+.g24-pseg button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 7px 12px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.g24-pseg button i { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); }
+.g24-pseg button[aria-selected="true"] { background: var(--accent-soft); color: var(--text); }
+.g24-pseg button[aria-selected="true"] i { background: var(--accent); color: #0b0b0d; }
+.g24-pods-card { padding: 0; overflow: hidden; }
+.g24-pods-table th { padding: 13px 16px; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; background: #08080a; border-bottom: 1px solid var(--border); }
+.g24-pods-table td { padding: 14px 16px; vertical-align: middle; }
+.g24-pods-table tbody tr { position: relative; }
+.g24-pods-table tbody tr.is-live td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.g24-pods-table tbody tr.is-off { opacity: .55; }
+.g24-pods-table th:last-child, .g24-pods-table td:last-child { text-align: right; }
+.g24-pod-name { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); min-width: 0; }
+.g24-pod-ico { width: 38px; height: 38px; flex: none; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); }
+tr.is-live .g24-pod-ico { background: color-mix(in srgb, var(--ok) 14%, transparent); border-color: color-mix(in srgb, var(--ok) 35%, transparent); color: var(--ok); }
+.g24-pod-name strong { display: block; font-size: 14px; } .g24-pod-name:hover strong { color: var(--accent); }
+.g24-pod-name small { display: block; color: var(--muted); font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.g24-pod-cell b { display: block; font-weight: 600; } .g24-pod-cell small { display: block; color: var(--muted); font-size: 12px; }
+.g24-pod-actions { justify-content: flex-end; flex-wrap: nowrap; }
+.g24-pods-empty { text-align: center; padding: 34px 20px; } .g24-pods-empty .g24-gpuart { max-width: 240px; margin: 0 auto 10px; } .g24-pods-empty h3 { font-size: 19px; margin-bottom: 4px; } .g24-pods-empty p { max-width: 46ch; margin: 0 auto; }
+@media (max-width: 900px) { .g24-pstats { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 760px) {
+  .g24-pstat { padding: 12px; gap: 10px; border-radius: 16px; } .g24-pstat-ico { width: 34px; height: 34px; border-radius: 11px; } .g24-pstat b { font-size: 16px; }
+  .g24-pods-bar .g24-search { max-width: none; flex-basis: 100%; }
+  .g24-pods-card { background: none; border: 0; }
+  .g24-pods-table th:last-child, .g24-pods-table td:last-child { text-align: left; }
+  .g24-pod-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .g24-pods-table tbody tr.is-live td:first-child { box-shadow: none; }
+}
+
+/* GPU Fleet */
+.g24-fleet-hero { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 24px; align-items: center; padding: 30px; margin-bottom: 20px; border-radius: 28px; border: 1px solid #2a2550;
+  background: radial-gradient(90% 140% at 100% 0%, rgba(94,234,212,.12), transparent 55%), radial-gradient(120% 140% at 0% 0%, #211b4d 0%, #0c0b14 58%, #0b0b0d 100%); }
+.g24-fleet-hero::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 34px 34px; mask-image: radial-gradient(70% 90% at 80% 40%, #000, transparent 75%); -webkit-mask-image: radial-gradient(70% 90% at 80% 40%, #000, transparent 75%); pointer-events: none; }
+.g24-fleet-copy { position: relative; }
+.g24-fleet-tag { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; background: rgba(139,124,246,.16); color: #c4bbff; border: 1px solid rgba(139,124,246,.35); }
+.g24-fleet-tag .ico { width: 14px; height: 14px; }
+.g24-fleet-hero h2 { font-size: 30px; line-height: 1.12; letter-spacing: -.02em; margin: 12px 0 8px; max-width: 18ch; }
+.g24-fleet-hero p { color: #b6b6c6; max-width: 50ch; }
+.g24-fleet-stats { display: flex; gap: 26px; flex-wrap: wrap; margin: 18px 0; }
+.g24-fleet-stats b { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.g24-fleet-stats span { color: var(--muted); font-size: 12px; }
+.g24-fleet-art { position: relative; } .g24-fleet-art .g24-gpuart { max-width: 340px; margin-left: auto; }
+.g24-fleet-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; } .g24-fleet-head h3 { font-size: 17px; }
+.g24-fcard { gap: 0; animation: g24-fc-in .4s both; animation-delay: calc(var(--i, 0) * 25ms); }
+@keyframes g24-fc-in { from { opacity: 0; transform: translateY(8px); } }
+.g24-fcard-top { display: flex; align-items: flex-start; gap: 12px; }
+.g24-fcard-top h3 { font-size: 15.5px; margin: 0; }
+.g24-fcard-ico { width: 40px; height: 40px; flex: none; border-radius: 13px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(139,124,246,.3); }
+.g24-fcard-price { display: flex; align-items: baseline; gap: 6px; margin-top: 16px; }
+.g24-fcard-price small, .g24-fcard-price span { color: var(--muted); font-size: 12px; }
+.g24-fcard-price b { font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.g24-fcard:hover { border-color: rgba(139,124,246,.45); }
+@media (max-width: 900px) { .g24-fleet-hero { grid-template-columns: 1fr; padding: 22px; } .g24-fleet-art { order: -1; } .g24-fleet-art .g24-gpuart { max-width: 230px; margin: 0 auto; } .g24-fleet-hero h2 { font-size: 24px; } .g24-fleet-stats { gap: 18px; } .g24-fleet-stats b { font-size: 18px; } }
+@media (max-width: 760px) { .g24-fcard-top { flex-wrap: wrap; } .g24-fcard-ico { width: 32px; height: 32px; border-radius: 10px; } .g24-fcard-top .g24-pill { order: 3; } .g24-fcard-price b { font-size: 18px; } .g24-fcard-price { margin-top: 8px; } }
+@media (prefers-reduced-motion: reduce) { .g24-gpuart .ga-fan, .g24-gpuart .ga-sweep, .g24-gpuart.spin, .g24-gpuart .ga-led, .g24-fcard { animation: none !important; } }
+.g24-fcard-price { flex-wrap: wrap; } .g24-fcard-price .g24-pill { margin-left: auto; align-self: center; }
+.g24-fcard-top { align-items: center; } .g24-fcard-top h3 { overflow-wrap: anywhere; }

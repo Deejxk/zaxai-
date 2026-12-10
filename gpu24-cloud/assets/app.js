@@ -38,6 +38,8 @@
   var ICONS = {
     download: '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
     store: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v0a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/>',
     cpu: '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
     rocket: '<path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1z"/><path d="m12 15-3-3a22 22 0 0 1 2-4A13 13 0 0 1 22 2c0 3-.8 7.5-6 11a22 22 0 0 1-4 2z"/>',
@@ -293,7 +295,7 @@
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace' },
     { id: 'market', label: 'Model Market', icon: 'store' },
     { id: 'assistant', label: 'AI Assistant', icon: 'spark' },
-    { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' },
+    { id: 'catalog', label: 'GPU Fleet', icon: 'cpu' },
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
     { id: 'pods', label: 'My Pods', icon: 'server' },
     { id: 'endpoints', label: 'Serverless', icon: 'waves' },
@@ -331,7 +333,7 @@
     { id: 'more', label: 'More', icon: 'menu' },
   ];
   var MORE_USER = [
-    ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'GPU Catalog', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
+    ['deploy', 'Deploy GPU', 'rocket'], ['catalog', 'GPU Fleet', 'cpu'], ['billing', 'Wallet', 'wallet'], ['endpoints', 'Serverless', 'waves'],
     ['history', 'History', 'clock'], ['analytics', 'Analytics', 'chart'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'],
     ['support', 'Support', 'life'], ['settings', 'Settings', 'gear'],
   ];
@@ -344,7 +346,7 @@
     dashboard: ['Dashboard', 'Your GPU usage and spending at a glance'],
     market: ['Model Market', 'Free, open-source AI models ready to deploy'],
     assistant: ['AI Assistant', 'Describe what you need, by text or voice'],
-    catalog: ['GPU Catalog', 'Live GPU availability and hourly pricing in naira'],
+    catalog: ['GPU Fleet', 'Every GPU you can rent, with live availability and naira pricing'],
     deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
     pods: ['My Pods', 'Pause, resume and connect to your pods'],
     endpoints: ['Serverless', 'Endpoints that scale to zero and bill only while working'],
@@ -606,7 +608,7 @@
     if (!root.hasAttribute('data-booted')) setTimeout(function () { root.setAttribute('data-booted', '1'); }, 900);
 
     var nav = document.getElementById('g24-nav');
-    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Catalog', icon: 'cpu' }]);
+    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'GPU Fleet', icon: 'cpu' }]);
     var prevCur = nav.querySelector('a[aria-current="page"]');
     var prevTop = prevCur ? prevCur.offsetTop : null;
     nav.innerHTML = '<i class="g24-nav-glide" aria-hidden="true"></i>' + items.map(function (it) {
@@ -1203,10 +1205,14 @@
     var per = 20, pages = Math.max(1, Math.ceil(gpus.length / per)), total = gpus.length;
     if (gpuPage > pages) gpuPage = pages;
     gpus = gpus.slice((gpuPage - 1) * per, gpuPage * per);
-    return '<div class="g24-grid cards g24-gpu-grid">' + gpus.map(function (g) {
-      var cta = C.loggedIn ? '<a class="g24-btn" href="#/deploy?gpu=' + encodeURIComponent(g.id) + '">Deploy</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>';
-      return '<div class="g24-card lift g24-gpu-card"><div class="g24-row" style="padding:0;border:0"><div class="grow"><h3 style="margin:0">' + esc(g.name.replace(' (no capacity now)', '')) + '</h3><div class="g24-muted">' + g.memory_gb + ' GB VRAM</div></div>' +
-        (g.unavailable ? '<span class="g24-pill warn">No capacity now</span>' : '<span class="g24-pill ok">Available</span>') + '</div>' +
+    return '<div class="g24-grid cards g24-gpu-grid">' + gpus.map(function (g, i) {
+      var cta = C.loggedIn ? '<a class="g24-btn" href="#/deploy?gpu=' + encodeURIComponent(g.id) + '">' + ico('rocket') + 'Deploy</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>';
+      var name = g.name.replace(' (no capacity now)', ''), tier = g.memory_gb >= 80 ? 'Flagship' : g.memory_gb >= 40 ? 'Pro' : g.memory_gb >= 24 ? 'Performance' : 'Starter';
+      var best = Math.min(g.secure_kobo || Infinity, g.community_kobo || Infinity);
+      return '<div class="g24-card lift g24-gpu-card g24-fcard" style="--i:' + (i % 20) + '"><div class="g24-fcard-top"><span class="g24-fcard-ico">' + ico('cpu') + '</span>' +
+        '<div class="grow"><h3>' + esc(name) + '</h3><div class="g24-muted">' + g.memory_gb + ' GB VRAM · ' + tier + '</div></div>' +
+        '</div><div class="g24-fcard-price"><small>From</small><b>' + (isFinite(best) ? naira(best) : '—') + '</b><span>per hour</span>' +
+        (g.unavailable ? '<span class="g24-pill warn">No capacity</span>' : '<span class="g24-pill ok">Available</span>') + '</div>' +
         '<div class="g24-price-grid"><div><span class="g24-muted">Secure cloud</span><b>' + (g.secure_kobo ? hourly(g.secure_kobo) : '—') + '</b></div>' +
         '<div><span class="g24-muted">Community</span><b>' + (g.community_kobo ? hourly(g.community_kobo) : '—') + '</b></div></div>' + cta + '</div>';
     }).join('') + '</div>' + pagerHtml('gpu-page', gpuPage, pages, total, per, 'GPU pages');
@@ -1228,7 +1234,14 @@
           '<button type="button" class="g24-btn ghost sm" data-action="gf-clear">Clear filters</button><span class="g24-muted g24-count" id="gf-count"></span></div></div>' +
         '<div id="g24-gpu-list">' + catalogGrid(filterGpus(gpus)) + '</div>'
       : emptyState('Catalogue unavailable', 'GPU pricing could not be loaded. Please try again shortly.');
-    return '<div class="g24-enter">' + pageHead('GPU Catalog', 'Hourly prices per GPU, in naira, including platform fees.') + body + '</div>';
+    var priced = gpus.map(function (g) { return Math.min(g.secure_kobo || Infinity, g.community_kobo || Infinity); }).filter(isFinite);
+    var hero = '<section class="g24-fleet-hero"><div class="g24-fleet-copy"><span class="g24-fleet-tag">' + ico('zap') + 'GPU Fleet</span>' +
+      '<h2>High-performance GPUs, ready in minutes</h2><p>Rent the exact GPU you need and pay by the hour in naira. Pause any time to stop GPU billing.</p>' +
+      '<div class="g24-fleet-stats"><div><b>' + gpus.length + '</b><span>GPU types</span></div><div><b>' + (priced.length ? naira(Math.min.apply(null, priced)) : '—') + '</b><span>lowest price per hour</span></div>' +
+      '<div><b>' + (gpus.length ? Math.max.apply(null, gpus.map(function (g) { return g.memory_gb || 0; })) + ' GB' : '—') + '</b><span>largest GPU memory</span></div></div>' +
+      '<div class="g24-actions">' + (C.loggedIn ? '<a class="g24-btn" href="#/deploy">' + ico('rocket') + 'Deploy a GPU</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>') + '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Ready-made models</a></div></div>' +
+      '<div class="g24-fleet-art">' + gpuArt('spin') + '</div></section>';
+    return '<div class="g24-enter g24-fleet">' + hero + '<div class="g24-fleet-head"><h3>All GPUs</h3><p class="g24-muted">Hourly prices in naira, platform fees included.</p></div>' + body + '</div>';
   }
 
   var dp = { mode: 'template', cloud: 'SECURE', gpu: '', image: '', all: false, vram: 0 };
@@ -1344,17 +1357,148 @@
   }
 
 
+
+  /* ---------- GPU illustration, launch screen and set-up timer ---------- */
+  function gpuFan(cx, cy, r, rev) {
+    var blades = '';
+    for (var i = 0; i < 9; i++) blades += '<path transform="rotate(' + (i * 40) + ')" d="M0 0C' + (-r * 0.24) + ' ' + (-r * 0.3) + ' ' + (-r * 0.2) + ' ' + (-r * 0.74) + ' ' + (r * 0.1) + ' ' + (-r * 0.9) + ' ' + (r * 0.34) + ' ' + (-r * 0.62) + ' ' + (r * 0.28) + ' ' + (-r * 0.28) + ' 0 0Z"/>';
+    return '<g transform="translate(' + cx + ' ' + cy + ')"><circle r="' + (r + 5) + '" class="ga-ring"/><circle r="' + r + '" class="ga-well"/>' +
+      '<g class="ga-fan' + (rev ? ' rev' : '') + '">' + blades + '</g><circle r="' + (r * 0.2) + '" class="ga-hub"/><circle r="' + (r * 0.08) + '" class="ga-cap"/></g>';
+  }
+  var gpuArtSeq = 0;
+  function gpuArt(cls) {
+    var u = 'ga' + (++gpuArtSeq), fins = '', pins = '';
+    for (var i = 0; i < 7; i++) fins += '<rect x="' + (147 + i * 4.2) + '" y="50" width="1.8" height="80" rx=".9"/>';
+    for (var j = 0; j < 16; j++) pins += '<rect x="' + (62 + j * 7.4) + '" y="153" width="4.4" height="11" rx="1"/>';
+    return '<svg class="g24-gpuart ' + (cls || '') + '" viewBox="0 0 320 190" role="img" aria-label="Graphics card">' +
+      '<defs><linearGradient id="' + u + 'b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2c2946"/><stop offset="1" stop-color="#121119"/></linearGradient>' +
+      '<linearGradient id="' + u + 'l" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8b7cf6"/><stop offset=".5" stop-color="#5eead4"/><stop offset="1" stop-color="#8b7cf6"/></linearGradient>' +
+      '<clipPath id="' + u + 'c"><rect x="26" y="34" width="278" height="112" rx="16"/></clipPath></defs>' +
+      '<ellipse cx="165" cy="174" rx="120" ry="8" class="ga-shadow"/>' +
+      '<rect x="12" y="26" width="12" height="134" rx="3" class="ga-bracket"/><rect x="15" y="40" width="6" height="22" rx="2" class="ga-slot"/><rect x="15" y="70" width="6" height="22" rx="2" class="ga-slot"/><rect x="15" y="100" width="6" height="22" rx="2" class="ga-slot"/>' +
+      '<g class="ga-pins">' + pins + '</g><rect x="48" y="144" width="150" height="10" rx="2" class="ga-pcb"/>' +
+      '<rect x="26" y="34" width="278" height="112" rx="16" fill="url(#' + u + 'b)" class="ga-card"/>' +
+      '<g clip-path="url(#' + u + 'c)"><rect x="26" y="34" width="278" height="112" class="ga-fill"/><rect x="-40" y="34" width="70" height="112" class="ga-sweep"/></g>' +
+      '<g class="ga-fins">' + fins + '</g>' + gpuFan(92, 90, 40) + gpuFan(232, 90, 40, true) +
+      '<rect x="40" y="40" width="250" height="3.4" rx="1.7" fill="url(#' + u + 'l)" class="ga-led"/>' +
+      '<rect x="262" y="26" width="30" height="9" rx="2.5" class="ga-power"/></svg>';
+  }
+  function brandMark() {
+    var m = document.querySelector('.g24-brand .g24-mark');
+    return m ? m.outerHTML : '';
+  }
+  var LAUNCH_STEPS = ['Reserving your GPU', 'Allocating GPU memory', 'Loading drivers and image', 'Connecting storage', 'Starting your workspace'];
+  /* Full-screen GPU set-up screen. It runs for `ms`, then waits for `work` (the real request) if that is still going. */
+  function gpuLaunch(title, work, ms) {
+    ms = ms || 7000;
+    var old = document.getElementById('g24-launch');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.id = 'g24-launch';
+    el.className = 'g24-launch';
+    el.setAttribute('role', 'alertdialog');
+    el.setAttribute('aria-label', 'Setting up your GPU');
+    el.innerHTML = '<div class="g24-launch-box"><div class="g24-launch-brand">' + brandMark() + '<span>GPU24</span></div>' + gpuArt('load') +
+      '<h3>' + esc(title) + '</h3><p id="g24-launch-step" aria-live="polite">' + LAUNCH_STEPS[0] + '</p>' +
+      '<div class="g24-launch-bar"><i id="g24-launch-fill"></i></div>' +
+      '<div class="g24-launch-foot"><b id="g24-launch-pct">0%</b><span id="g24-launch-left">' + Math.ceil(ms / 1000) + ' seconds left</span></div></div>';
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+    var began = performance.now(), done = false, failed = null, result;
+    work.then(function (r) { result = r; done = true; }, function (e) { failed = e || new Error('Something went wrong'); });
+    function close() { el.classList.remove('on'); setTimeout(function () { el.remove(); }, 260); }
+    return new Promise(function (resolve, reject) {
+      (function tick() {
+        if (failed) { close(); return reject(failed); }
+        var t = Math.min(1, (performance.now() - began) / ms);
+        var pct = Math.round((1 - Math.pow(1 - t, 1.6)) * 100);
+        if (t >= 1 && !done) pct = 99;
+        el.style.setProperty('--p', pct / 100);
+        document.getElementById('g24-launch-fill').style.width = pct + '%';
+        document.getElementById('g24-launch-pct').textContent = pct + '%';
+        var left = Math.ceil((ms - (performance.now() - began)) / 1000);
+        document.getElementById('g24-launch-left').textContent = left > 0 ? left + (left === 1 ? ' second left' : ' seconds left') : (done ? 'Ready' : 'Finishing');
+        document.getElementById('g24-launch-step').textContent = t >= 1 ? (done ? 'Your GPU is ready' : 'Finishing set-up') : LAUNCH_STEPS[Math.min(LAUNCH_STEPS.length - 1, Math.floor(t * LAUNCH_STEPS.length))];
+        if (t >= 1 && done) { el.classList.add('done'); setTimeout(function () { close(); resolve(result); }, 600); return; }
+        requestAnimationFrame(tick);
+      })();
+    });
+  }
+  /* Set-up timer on the pod page: counts down the usual set-up time from when the pod was created. */
+  function fmtClock(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
+  function etaTick() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-g24-eta]'), function (el) {
+      var since = Number(el.getAttribute('data-since')) || Date.now(), eta = Number(el.getAttribute('data-g24-eta')) || 360;
+      var gone = Math.max(0, (Date.now() - since) / 1000), left = eta - gone;
+      var num = el.querySelector('b'), lab = el.querySelector('small'), bar = el.parentNode.querySelector('.g24-setup-bar i');
+      if (num) num.textContent = left > 0 ? fmtClock(left) : fmtClock(gone);
+      if (lab) lab.textContent = left > 0 ? 'estimated time left' : 'elapsed, almost ready';
+      if (bar) bar.style.width = Math.min(96, Math.max(4, gone / eta * 100)) + '%';
+    });
+  }
+  setInterval(etaTick, 1000);
+
+  var podsView = { tab: 'active', q: '' };
+  function podUptime(p) {
+    var t = tsOf(p.created_at);
+    if (!t) return '';
+    var h = Math.floor((Date.now() - t) / 3600000);
+    return h < 1 ? 'Less than 1 hour old' : h < 48 ? h + ' hours old' : Math.floor(h / 24) + ' days old';
+  }
+  function podIsOff(p) { return String(p.status).toUpperCase() === 'TERMINATED'; }
+  function podIsLive(p) { var s = String(p.status).toUpperCase(); return s === 'RUNNING' || s === 'PENDING'; }
+  function podsShown(pods) {
+    var out = pods.filter(function (p) {
+      if (podsView.tab === 'all') return true;
+      if (podIsOff(p)) return false;
+      return podsView.tab === 'running' ? podIsLive(p) : podsView.tab === 'paused' ? !podIsLive(p) : true;
+    });
+    var q = podsView.q.trim().toLowerCase();
+    return q ? out.filter(function (p) { return (p.name + ' ' + p.id + ' ' + (p.gpu_name || p.gpu_id)).toLowerCase().indexOf(q) > -1; }) : out;
+  }
+  function podsTable(pods) {
+    if (!pods.length) return '<div class="g24-card">' + emptyState('Nothing here', 'No pod matches this view.') + '</div>';
+    return '<div class="g24-card g24-pods-card"><div class="g24-table-wrap"><table class="g24-table g24-pods-table"><thead><tr><th>Pod</th><th>GPU</th><th>Status</th><th>Price</th><th>Created</th><th aria-label="Actions"></th></tr></thead><tbody>' +
+      pods.map(function (p) {
+        var st = String(p.status).toUpperCase(), live = st === 'RUNNING';
+        return '<tr class="' + (live ? 'is-live' : st === 'TERMINATED' ? 'is-off' : '') + '">' +
+          '<td><a class="g24-pod-name" href="#/pods/' + esc(p.id) + '"><span class="g24-pod-ico">' + ico('cpu') + '</span><span><strong>' + esc(p.name) + '</strong><small>' + esc(p.id) + '</small></span></a></td>' +
+          '<td><div class="g24-pod-cell"><b>' + p.gpu_count + '× ' + esc(p.gpu_name || p.gpu_id) + '</b><small>' + (p.cloud_type === 'COMMUNITY' ? 'Community cloud' : 'Secure cloud') + (p.volume_gb ? ' · ' + p.volume_gb + ' GB storage' : '') + '</small></div></td>' +
+          '<td>' + statusPill(p.status) + '</td>' +
+          '<td><div class="g24-pod-cell"><b>' + hourly(p.rate_kobo) + '</b><small>' + (live ? 'billing now' : st === 'TERMINATED' ? 'not billed' : p.storage_hour_kobo ? 'storage ' + hourly(p.storage_hour_kobo) : 'paused') + '</small></div></td>' +
+          '<td><div class="g24-pod-cell"><b>' + esc(dateStr(p.created_at, true)) + '</b><small>' + esc(podUptime(p)) + '</small></div></td>' +
+          '<td><div class="g24-actions g24-pod-actions"><a class="g24-btn sm' + (live ? '' : ' ghost') + '" href="#/pods/' + esc(p.id) + '">' + ico('external') + 'Open</a>' + podButtons(p) + '</div></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+  }
+  function refreshPods() {
+    var box = document.getElementById('g24-pods-list');
+    if (box && state.podsCache) box.innerHTML = podsTable(podsShown(state.podsCache));
+  }
+
   async function viewPods() {
     var data = await api('pods');
     var pods = data.pods || [];
+    var active = pods.filter(function (p) { return !podIsOff(p); }), running = pods.filter(podIsLive), paused = active.filter(function (p) { return !podIsLive(p); });
+    var burn = running.reduce(function (n, p) { return n + (p.rate_kobo || 0); }, 0) + paused.reduce(function (n, p) { return n + (p.storage_hour_kobo || 0); }, 0);
+    var stored = active.reduce(function (n, p) { return n + (p.volume_gb || 0); }, 0);
+    var tabs = [['active', 'Active', active.length], ['running', 'Running', running.length], ['paused', 'Paused', paused.length], ['all', 'All', pods.length]];
+    var stat = function (icon, label, value, sub, tone) {
+      return '<div class="g24-pstat' + (tone ? ' ' + tone : '') + '"><span class="g24-pstat-ico">' + ico(icon) + '</span><div><small>' + label + '</small><b>' + value + '</b><em>' + sub + '</em></div></div>';
+    };
+    state.podsCache = pods;
     var body = pods.length
-      ? '<div class="g24-card"><div class="g24-list">' + pods.map(function (p) {
-          return '<div class="g24-row"><div class="grow"><a href="#/pods/' + esc(p.id) + '" class="g24-link"><strong>' + esc(p.name) + '</strong></a>' +
-            '<div class="g24-muted">' + p.gpu_count + '× ' + esc(p.gpu_name || p.gpu_id) + ' · ' + hourly(p.rate_kobo) + ' · ' + esc(dateStr(p.created_at, true)) + '</div></div>' +
-            statusPill(p.status) + '<div class="g24-actions">' + podButtons(p) + '</div></div>';
-        }).join('') + '</div></div>'
-      : emptyState('No pods yet', 'Deploy a model or a GPU to see it here.', '<a class="g24-btn" href="#/market">Open Model Market</a>');
-    return '<div class="g24-enter">' + pageHead('My Pods', 'Pause, resume and connect to your pods. Paused pods keep your model saved.', '<a class="g24-btn" href="#/market">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
+      ? '<div class="g24-pstats">' +
+          stat('play', 'Running', running.length, running.length ? 'billing by the hour' : 'nothing running', running.length ? 'ok' : '') +
+          stat('pause', 'Paused', paused.length, paused.length ? 'models kept saved' : 'none paused') +
+          stat('wallet', 'Current cost', hourly(burn), 'GPU and saved storage') +
+          stat('layers', 'Saved storage', stored + ' GB', 'across ' + active.length + (active.length === 1 ? ' pod' : ' pods')) + '</div>' +
+        '<div class="g24-pods-bar"><div class="g24-pseg" role="tablist" aria-label="Filter pods">' + tabs.map(function (t) {
+          return '<button type="button" role="tab" data-action="pods-tab" data-tab="' + t[0] + '" aria-selected="' + (podsView.tab === t[0]) + '">' + t[1] + '<i>' + t[2] + '</i></button>';
+        }).join('') + '</div><div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="pods-q" placeholder="Search by name, ID or GPU" aria-label="Search pods" value="' + esc(podsView.q) + '"></div></div>' +
+        '<div id="g24-pods-list">' + podsTable(podsShown(pods)) + '</div>'
+      : '<div class="g24-card g24-pods-empty">' + gpuArt('idle') + '<h3>No pods yet</h3><p class="g24-muted">Launch a ready-made model or rent a GPU. It shows up here with its status, price and controls.</p>' +
+        '<div class="g24-actions" style="justify-content:center;margin-top:14px"><a class="g24-btn" href="#/market">' + ico('store') + 'Open Model Market</a><a class="g24-btn ghost" href="#/deploy">' + ico('rocket') + 'Deploy a GPU</a></div></div>';
+    return '<div class="g24-enter g24-pods">' + pageHead('My Pods', 'Your GPUs and models in one place. Pause to stop GPU billing, resume when you need them.', '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Model Market</a><a class="g24-btn" href="#/deploy">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
   }
 
   async function viewPod(id) {
@@ -2662,7 +2806,7 @@
   }
 
   async function viewMore() {
-    var items = [['history', 'History', 'clock'], ['catalog', 'GPU Catalog', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
+    var items = [['history', 'History', 'clock'], ['catalog', 'GPU Fleet', 'cpu'], ['endpoints', 'Serverless', 'waves'], ['analytics', 'Analytics', 'chart'], ['billing', 'Wallet & Deposits', 'wallet'], ['api-keys', 'API Keys', 'key'], ['docs', 'API Docs', 'book'], ['support', 'Support', 'life'], ['settings', 'Settings', 'gear']];
     return '<div class="g24-enter">' + pageHead('More', 'Everything else in your console.') +
       '<div class="g24-card"><div class="g24-list">' + items.map(function (i) {
         return '<a class="g24-row g24-link-row" href="#/' + i[0] + '">' + ico(i[2]) + '<div class="grow"><strong>' + i[1] + '</strong></div>' + ico('chevron') + '</a>';
@@ -2798,13 +2942,13 @@
     var btn = document.getElementById('ml-launch');
     btn.disabled = true;
     btn.innerHTML = 'Launching…';
-    api('pods', { method: 'POST', body: {
+    var req = api('pods', { method: 'POST', body: {
       gpu_id: document.getElementById('ml-gpu').value,
       gpu_count: parseInt(document.getElementById('ml-count').value, 10) || 1,
       cloud_type: document.getElementById('ml-cloud').value,
       model_id: m.id, image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
-    } }).then(function (pod) {
-      toast(m.name + ' is installing');
+    } });
+    gpuLaunch('Setting up ' + m.name, req).then(function (pod) {
       state.me = null;
       go('pods/' + pod.id);
     }).catch(function (e) {
@@ -2899,7 +3043,11 @@
     var header = pageHead(p.name, p.gpu_count + '× ' + (p.gpu_name || p.gpu_id) + ' · ' + (p.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure'),
       '<div class="g24-actions">' + podButtons(p) + '</div>');
     var progress = stage >= 0 && stage < 3
-      ? '<div class="g24-card g24-progress"><h3>Setting up your model</h3>' + stepper(stage) + '</div>'
+      ? '<div class="g24-card g24-progress g24-setup"><div class="g24-setup-top"><div class="g24-setup-art">' + gpuArt('spin') + '</div>' +
+          '<div class="g24-setup-info"><span class="g24-pill accent">' + esc(POD_STAGES[stage].label) + '</span><h3>Setting up your GPU</h3>' +
+          '<p class="g24-muted">' + esc(POD_STAGES[stage].hint) + '. This page updates by itself and opens your workspace when it is ready.</p>' +
+          '<div class="g24-setup-time" data-g24-eta="' + (p.volume_gb >= 100 ? 600 : 360) + '" data-since="' + (tsOf(p.created_at) || Date.now()) + '"><b>--:--</b><small>estimated time left</small></div>' +
+          '<div class="g24-setup-bar"><i></i></div></div></div>' + stepper(stage) + '</div>'
       : '';
     return '<div class="g24-enter">' + header + progress +
       '<div class="g24-workspace-grid">' +
@@ -3356,6 +3504,9 @@
       refreshMarket();
     }
     if (route === 'catalog') {
+      var pq = document.getElementById('pods-q');
+      if (pq) pq.addEventListener('input', function () { podsView.q = pq.value; refreshPods(); });
+      etaTick();
       var gs = document.getElementById('gf-q');
       if (gs) gs.addEventListener('input', function () { gpuFilter.q = gs.value; refreshCatalog(); });
       [['gf-mem', 'mem'], ['gf-cloud', 'cloud'], ['gf-stock', 'stock'], ['gf-sort', 'sort']].forEach(function (x) {
@@ -3427,6 +3578,7 @@
     'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price' }; render(); },
     'deploy-model': function (el) { go('market/' + el.dataset.id); },
     'model-launch': function (el) { launchModel(el.dataset.id); },
+    'pods-tab': function (el) { podsView.tab = el.dataset.tab; render(); },
     'assistant-confirm': function (el) { confirmAssistantAction(Number(el.dataset.index), 0); },
     'assistant-do': function (el) { confirmAssistantAction(Number(el.dataset.index), Number(el.dataset.j || 0)); },
     'mic': function () { toggleMic(); },
@@ -3760,7 +3912,7 @@
     var label = btn.innerHTML;
     btn.disabled = true;
     btn.textContent = 'Deploying…';
-    api('pods', { method: 'POST', body: {
+    var req = api('pods', { method: 'POST', body: {
       gpu_id: dp.gpu,
       gpu_count: parseInt(form.gpu_count.value, 10) || 1,
       cloud_type: dp.cloud,
@@ -3774,8 +3926,8 @@
       ssh_key: form.ssh.checked ? form.ssh_key.value.trim() : '',
       start_command: dp.mode === 'custom' ? form.start_command.value : '',
       env: env,
-    } }).then(function (pod) {
-      toast('Pod created');
+    } });
+    gpuLaunch('Setting up your GPU', req).then(function (pod) {
       state.me = null;
       go('pods/' + pod.id);
     }).catch(function (e) {
