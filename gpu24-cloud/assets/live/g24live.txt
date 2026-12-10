@@ -698,7 +698,8 @@ def mouth_state(sess, raws):
         sess.mouth_quiet = 0
         sess.mouth_still = False
         return False
-    base = sess.mouth_base or 1.2
+    # a level measured while the person moved (or a very noisy camera) would make talking look still
+    base = min(2.0, max(0.6, sess.mouth_base or 1.2))
     if max(vals) > base * 1.9 + 0.3:
         sess.mouth_quiet = 0
         sess.mouth_still = False
@@ -922,10 +923,96 @@ def picture_backdrop(sess, rgb):
     m = person_mask(cv2.cvtColor(small, cv2.COLOR_RGB2BGR))
     if m is None:
         return rgb
-    # a tight edge: better to lose a few hairs than let a rim of the real room through
-    m = cv2.GaussianBlur(np.clip((m - 0.35) / 0.4, 0, 1), (0, 0), 1.2)
+    # worked out at the small size (fast), then enlarged: a tight edge, so no rim of the real room gets through
+    m = cv2.GaussianBlur(np.clip((m - 0.35) / 0.4, 0, 1), (0, 0), 0.6)
+    if sess.hair is not None:
+        # the reference hair goes on top later; take the camera person's own hair away first, so the
+        # model does not see two hairstyles: around the head only the face is kept from the camera
+        det = face_detector()
+        p = find_face(det, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)) if det is not None else None
+        if p is not None:
+            p = p * (sw / w)
+            eye = p[1] - p[0]
+            d = float(np.hypot(*eye))
+            mid, mouth = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
+            v = float(np.hypot(*(mouth - mid)))
+            c = mid + (mouth - mid) * 0.3
+            face = np.zeros((sh, sw), np.float32)
+            cv2.ellipse(face, (int(c[0]), int(c[1])), (max(1, int(d * 1.0)), max(1, int(v * 1.45))),
+                        float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
+            head = np.zeros((sh, sw), np.float32)
+            head[:int(min(sh, mouth[1] + v * 1.1))] = 1.0
+            head = cv2.GaussianBlur(head, (0, 0), max(1.0, v * 0.4))
+            m = m * (1.0 - head) + np.minimum(m, cv2.GaussianBlur(face, (0, 0), max(1.0, d * 0.12))) * head
     m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
     return cv2.blendLinear(rgb, plate, m, 1.0 - m)
+
+
+def hair_layer(image):
+    """The reference person's hair (and the top of the shoulders) from the opening picture, without the face.
+
+    Returns (picture, mask, face points) or None. The model takes the shape of everything, hair
+    included, from the camera frames, so a camera person with short hair turned long hair short.
+    """
+    det = face_detector()
+    if det is None:
+        return None
+    import cv2
+    bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    p = find_face(det, bgr)
+    pm = person_mask(bgr)
+    if p is None or pm is None:
+        return None
+    h, w = image.shape[:2]
+    eye = p[1] - p[0]
+    d = float(np.hypot(*eye))
+    mid, mouth = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
+    v = float(np.hypot(*(mouth - mid)))
+    c = mid + (mouth - mid) * 0.3
+    face = np.zeros((h, w), np.float32)
+    cv2.ellipse(face, (int(c[0]), int(c[1])), (max(2, int(d * 0.95)), max(2, int(v * 1.5))),
+                float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
+    face = cv2.GaussianBlur(face, (0, 0), max(2.0, d * 0.15))
+    region = np.clip(pm, 0, 1) * (1.0 - face)
+    # down to the shoulders only: arms and body follow the camera person
+    bottom = int(min(h, mouth[1] + v * 3.2))
+    region[bottom:] = 0
+    region[max(0, bottom - int(v)):bottom] *= np.linspace(1, 0, bottom - max(0, bottom - int(v)))[:, None]
+    if region.sum() < 500:
+        return None
+    return image.copy(), region.astype(np.float32), p
+
+
+def with_ref_hair(sess, rgb):
+    """Lay the reference person's hair over the camera person, moved with their head, before the model sees it."""
+    hl = sess.hair
+    if hl is None:
+        return rgb
+    import cv2
+    det = face_detector()
+    p = find_face(det, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)) if det is not None else None
+    if p is None:
+        return rgb
+    layer, region, rp = hl
+    M, _ = cv2.estimateAffinePartial2D(rp, p, method=cv2.LMEDS)
+    if M is None:
+        return rgb
+    h, w = rgb.shape[:2]
+    if layer.shape[:2] != (h, w):
+        return rgb
+    moved = cv2.warpAffine(layer, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    m = cv2.warpAffine(region, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return cv2.blendLinear(moved, rgb, m, 1.0 - m)
+
+
+def guide_frame(sess, rgb):
+    """What the model is shown for one camera frame: the person's face and body from the camera, the
+    chosen background behind them, and the reference person's hair on top, moving with the head."""
+    try:
+        return with_ref_hair(sess, picture_backdrop(sess, rgb))
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        return rgb
 
 
 def full_prompt(text):
@@ -1097,6 +1184,18 @@ def make_anchor(sess, refresh=False):
             traceback.print_exc()
         if placed is not None:
             image = placed
+        if placed is not None and sess.use_hair and os.environ.get("G24_REF_HAIR", "1") != "0":
+            try:
+                sess.hair = hair_layer(np.asarray(cover(Image.fromarray(image)), dtype=np.uint8))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                sess.hair = None
+        if fit == "person" and sess.hair is not None:
+            try:
+                sess.backdrop = empty_room(np.asarray(cover(Image.fromarray(cam_frame)), dtype=np.uint8))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+                sess.backdrop = None
         if fit == "whole":
             try:
                 sess.backdrop = empty_room(np.asarray(cover(Image.fromarray(image)), dtype=np.uint8))
@@ -1184,6 +1283,8 @@ class Session:
         self.fade = None  # the last frame shown before a refresh, faded out over the next frames
         self.last_frame = None
         self.backdrop = None  # the picture's background, when the user chose it
+        self.hair = None  # the reference person's hair, laid over the camera person
+        self.use_hair = True
         self.mouth_meter = MouthMeter()
         self.mouth_hold = MouthHold()
         self.mouth_base = None
@@ -1198,6 +1299,10 @@ class Session:
         self.max_w = 960
         self.quality = 70
         self.smooth = 0
+        self.ack_seen = False  # the browser confirms each chunk it receives
+        self.acked = 0
+        self.sent_at = {}
+        self.dropped = 0
         self.chunks = 0
 
     async def send(self, **kw):
@@ -1253,12 +1358,20 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
         return
     if not sess.running or not sess.alive:
         return
+    if sess.ack_seen and sess.chunks - sess.acked >= 2:
+        # the browser has not received the last two chunks yet: its internet is behind. Sending more
+        # would only queue up in the network and the delay would keep growing, so skip this chunk and
+        # make the picture lighter.
+        sess.dropped += 1
+        shrink_picture(sess)
+        return
     now = time.time()
     cycle = (now - sess.prev_done) if sess.prev_done else gen_s
     sess.prev_done = now
     fps = max(4.0, min(30.0, len(jpgs) / max(cycle, 0.05)))
     sess.chunks += 1
     await sess.send(type="chunk", n=len(jpgs), fps=round(fps, 2), gen=round(gen_s, 3), chunk=sess.chunks)
+    sess.sent_at[sess.chunks] = (time.time(), gen_s)
     sent = time.time()
     try:
         for j in jpgs:
@@ -1266,16 +1379,34 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
     except Exception:  # noqa: BLE001
         sess.alive = False
         return
-    adapt(sess, time.time() - sent, gen_s)
+    if not sess.ack_seen:
+        adapt(sess, time.time() - sent, gen_s)
+    if sess.chunks % 40 == 0:
+        print("stream: chunk %d, render %.2fs, picture %d px q%d, skipped %d" % (sess.chunks, gen_s, sess.out_w, sess.quality, sess.dropped), flush=True)
+
+
+def shrink_picture(sess):
+    sess.out_w = max(480, int(sess.out_w * 0.8) // 16 * 16)
+    sess.quality = max(55, sess.quality - 5)
+    sess.smooth = 0
+
+
+def on_ack(sess, n):
+    """The browser received chunk n. Time from sending to arriving shows how its internet keeps up."""
+    sess.ack_seen = True
+    sess.acked = max(sess.acked, n)
+    got = sess.sent_at.pop(n, None)
+    for k in [k for k in sess.sent_at if k < n]:
+        sess.sent_at.pop(k, None)
+    if got is not None:
+        adapt(sess, time.time() - got[0], got[1])
 
 
 def adapt(sess, send_s, gen_s):
-    """Fit the picture to the viewer's internet: smaller when sending falls behind, larger when it is easy."""
-    if send_s > 0.5 * gen_s:
-        sess.out_w = max(480, int(sess.out_w * 0.8) // 16 * 16)
-        sess.quality = max(55, sess.quality - 5)
-        sess.smooth = 0
-    elif send_s < 0.2 * gen_s:
+    """Fit the picture to the viewer's internet: smaller when delivery falls behind, larger when it is easy."""
+    if send_s > 0.9 * gen_s:
+        shrink_picture(sess)
+    elif send_s < 0.45 * gen_s:
         sess.smooth += 1
         if sess.smooth >= 6 and (sess.out_w < sess.max_w or sess.quality < 72):
             sess.out_w = min(sess.max_w, int(sess.out_w * 1.15) // 16 * 16)
@@ -1349,7 +1480,7 @@ async def run(sess):
         try:
             began = time.time()
             raws = await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks])
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, picture_backdrop(sess, r))), r) for r in raws]))
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, guide_frame(sess, r))), r) for r in raws]))
             hold = os.environ.get("G24_MOUTH_HOLD", "1") != "0"
             mouth = loop.run_in_executor(ENC, mouth_state, sess, raws) if hold else None
             frames = await loop.run_in_executor(EX, generate, sess, cond)
@@ -1432,6 +1563,7 @@ async def ws_handler(request):
                     sess.out_w = min(sess.max_w, 800)
                     sess.quality = 70
                     sess.smooth = 0
+                    sess.acked, sess.sent_at, sess.dropped = 0, {}, 0
                     sess.frames.clear()
                     sess.last_t = time.time()
                     sess.capture_t = time.time()
@@ -1446,6 +1578,8 @@ async def ws_handler(request):
                     sess.fade = sess.last_frame = None
                     sess.mouth_meter, sess.mouth_hold = MouthMeter(), MouthHold()
                     sess.backdrop = None
+                    sess.hair = None
+                    sess.use_hair = d.get("hair", True) is not False
                     sess.mouth_base, sess.mouth_quiet, sess.mouth_still = None, 0, False
                     if sess.post is not None:
                         sess.post.cancel()
@@ -1460,6 +1594,11 @@ async def ws_handler(request):
                     if MODEL is not None:
                         await loop.run_in_executor(EX, MODEL.reset)
                     await sess.send(type="stopped")
+                elif kind == "ack":
+                    try:
+                        on_ack(sess, int(d.get("chunk") or 0))
+                    except (TypeError, ValueError):
+                        pass
                 elif kind == "ping":
                     await sess.send(type="status", **status_now())
             elif msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
@@ -1588,6 +1727,7 @@ button.stop{background:#ef4444;color:#fff}
     <select id="fit"><option value="person" selected>The person from my picture (recommended)</option><option value="face">Only the face from my picture (keeps my hair and clothes)</option></select>
     <div id="bgrow"><label class="sm" for="bg">Background</label>
     <select id="bg"><option value="camera" selected>Background from my camera (my room)</option><option value="picture">Background from my picture</option></select></div>
+    <label class="check"><input type="checkbox" id="hair" checked> Use the hair from my picture</label>
     <label class="check"><input type="checkbox" id="still" checked> Keep the background still (nothing new appears)</label>
     <label class="sm" for="quality">Picture size sent to your browser</label>
     <select id="quality"><option value="mid" selected>Auto, fits my internet (recommended)</option><option value="low">Small, for slow internet</option><option value="high">Full 1280 x 704 (fast internet only)</option></select>
@@ -1629,7 +1769,7 @@ function bootStatus(d){
 }
 
 function hold(secs){clearInterval(holdTimer);if(!secs){$('hold').hidden=true;return}var n=Math.ceil(secs);$('hold').hidden=false;$('holdn').textContent=n;$('holdt').textContent='Hold still and look straight at the camera';holdTimer=setInterval(function(){n--;if(n>0){$('holdn').textContent=n}else{clearInterval(holdTimer);$('holdn').textContent='';$('holdt').textContent='Taking your picture. Keep still for a moment.'}},1000)}
-var chunkN=12,arrT=0,arrGap=0;
+var chunkN=12,arrT=0,arrGap=0,curChunk=0;
 var ws=null,ready=false,live=false,refData=null,stream=null,sendTimer=null,expect=0,fps=12,queue=[],playing=false,lastDraw=0,noted=false;
 var out=$('out'),octx=out.getContext('2d'),cam=$('cam');
 var grab=document.createElement('canvas');grab.width=960;grab.height=528;var gctx=grab.getContext('2d');
@@ -1643,12 +1783,12 @@ function connect(){
   ws.onopen=function(){pill('','Connected')};
   ws.onclose=function(){ready=false;if(live){live=false;stopSend()}pill('bad','Disconnected, retrying');refresh();setTimeout(connect,2500)};
   ws.onmessage=function(e){
-    if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play()}return}
+    if(typeof e.data!=='string'){if(expect>0){expect--;queue.push(e.data);if(queue.length>72)queue.splice(0,queue.length-36);play();if(expect===0&&ws.readyState===1)ws.send(JSON.stringify({type:'ack',chunk:curChunk}))}return}
     var d=JSON.parse(e.data);
     if(d.type==='status'){ready=d.state==='ready';bootStatus(d);if(d.state==='ready'){if(!live)pill('ok','Ready')}else if(d.state==='error'){pill('bad','Error');msg(d.detail)}else{bootDraw();setTimeout(function(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'ping'}))},4000)}refresh()}
     else if(d.type==='started'){live=true;noted=false;queue=[];arrT=0;arrGap=0;capturing=true;startSend();pill('live','Live');msg('Hold still and look at the camera while the opening picture is taken.');hold(d.capture||0);refresh()}
     else if(d.type==='captured'){capturing=false;$('holdn').textContent='';$('holdt').textContent='Got it. Your live picture starts in a moment.';msg('')}
-    else if(d.type==='chunk'){var tn=performance.now();if(arrT){var gg=tn-arrT;if(gg<4000)arrGap=arrGap?arrGap*0.7+gg*0.3:gg}arrT=tn;chunkN=d.n;expect=d.n;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1){hold(0);if(!noted)msg('')}}
+    else if(d.type==='chunk'){var tn=performance.now();if(arrT){var gg=tn-arrT;if(gg<4000)arrGap=arrGap?arrGap*0.7+gg*0.3:gg}arrT=tn;chunkN=d.n;expect=d.n;curChunk=d.chunk;fps=d.fps;$('s-fps').textContent='Output: '+d.fps.toFixed(1)+' fps';$('s-gen').textContent='Render: '+d.gen.toFixed(2)+' s per chunk';$('s-lat').textContent='Chunks: '+d.chunk;if(d.chunk===1){hold(0);if(!noted)msg('')}}
     else if(d.type==='note'){noted=true;msg(d.message)}
     else if(d.type==='stopped'){hold(0);live=false;stopSend();pill('ok','Ready');refresh()}
     else if(d.type==='error'){hold(0);msg(d.message);live=false;stopSend();if(ready)pill('ok','Ready');refresh()}
@@ -1696,7 +1836,7 @@ $('go').onclick=function(){
   if(live){ws.send(JSON.stringify({type:'stop'}));return}
   if(!ws||ws.readyState!==1)return;
   msg('Sending your image');
-  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,still:$('still').checked,seed:Math.floor(Math.random()*1e9)}));
+  ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,still:$('still').checked,hair:$('hair').checked,seed:Math.floor(Math.random()*1e9)}));
 };
 $('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
 $('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
@@ -1718,6 +1858,13 @@ def main():
     a = ap.parse_args()
     global W, H, KIND, STEPS
     KIND = a.model
+    try:
+        import cv2
+        # pod machines are shared and have many cores; a few threads per picture job avoids the jobs
+        # fighting each other (and the GPU feeder) for the processor
+        cv2.setNumThreads(int(os.environ.get("G24_CV_THREADS", "4")))
+    except Exception:  # noqa: BLE001
+        pass
     if KIND == "14b":
         W, H = 832, 480
     else:
