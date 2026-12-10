@@ -31,6 +31,8 @@ KIND = "5b"
 STEPS = 2  # denoising steps per chunk for 5B: 2 is nearly twice as fast as 4 and still clean
 EX = ThreadPoolExecutor(max_workers=1)  # the model lives on one thread
 ENC = ThreadPoolExecutor(max_workers=4)
+# the frames for the model get their own threads, so they never queue behind the previous chunk's clean-up
+PREP = ThreadPoolExecutor(max_workers=3)
 STATUS = {"state": "loading", "detail": "Loading the model", "since": time.time()}
 MODEL = None
 TYPES = None
@@ -575,13 +577,14 @@ class MouthMeter:
         self.last = None
         self.moved = 0.0  # how far the head moved since the last frame, in mouth widths
 
-    def __call__(self, rgb):
+    def __call__(self, rgb, p=False):
         import cv2
         det = face_detector()
         if det is None:
             return None
         bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-        p = find_face(det, bgr)
+        if p is False:  # not found by the caller already
+            p = find_face(det, bgr)
         if p is None:
             self.prev = None
             return None
@@ -633,8 +636,16 @@ class MouthHold:
                 return frames
             p = find_face(det, cv2.cvtColor(frames[0], cv2.COLOR_RGB2BGR))
             d = float(np.hypot(*(self.pts[4] - self.pts[3])))
-            if p is None or np.hypot(*(p[3:5].mean(0) - self.pts[3:5].mean(0))) > 0.15 * d:
+            off = None if p is None else p[3:5].mean(0) - self.pts[3:5].mean(0)
+            if off is None or np.hypot(*off) > 0.4 * d:
                 still = False  # the face in the video moved: let go rather than leave a mouth behind
+            elif np.hypot(*off) > 0.15 * d:
+                # the face drifted a little: move the held mouth with it once (not every frame, which shook)
+                M = np.float32([[1, 0, off[0]], [0, 1, off[1]]])
+                h, w = frames[0].shape[:2]
+                self.held = cv2.warpAffine(self.held, M, (w, h), borderMode=cv2.BORDER_REPLICATE)
+                self.mask = cv2.warpAffine(self.mask, M, (w, h))
+                self.pts = self.pts + off
         elif still:
             self.pick(frames, det)
             if self.held is None:
@@ -686,10 +697,15 @@ def _pick(self, frames, det):
 MouthHold.pick = _pick
 
 
-def mouth_state(sess, raws):
-    """Decide from this chunk's camera frames whether the mouth is still (with a little patience)."""
+MOUTH_HOLD = os.environ.get("G24_MOUTH_HOLD", "1") != "0"
+
+
+def mouth_state(sess, raws, found=None):
+    """Decide from this chunk's camera frames whether the mouth is still (with a little patience).
+    found: the raw face points of each frame when the caller has them already."""
     try:
-        vals = [v for v in (sess.mouth_meter(r) for r in raws) if v is not None]
+        found = found or [False] * len(raws)
+        vals = [v for v in (sess.mouth_meter(r, p) for r, p in zip(raws, found)) if v is not None]
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return sess.mouth_still
@@ -902,7 +918,7 @@ def empty_room(rgb):
     return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB)
 
 
-def picture_backdrop(sess, rgb):
+def picture_backdrop(sess, rgb, pts=None):
     """For "background from my picture": the camera frame with the camera's room swapped for the picture's.
 
     The model draws what it sees in the camera frames, so with the real room left in, parts of it came
@@ -928,8 +944,7 @@ def picture_backdrop(sess, rgb):
     if sess.hair is not None:
         # the reference hair goes on top later; take the camera person's own hair away first, so the
         # model does not see two hairstyles: around the head only the face is kept from the camera
-        det = face_detector()
-        p = find_face(det, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)) if det is not None else None
+        p = pts
         if p is not None:
             p = p * (sw / w)
             eye = p[1] - p[0]
@@ -938,8 +953,10 @@ def picture_backdrop(sess, rgb):
             v = float(np.hypot(*(mouth - mid)))
             c = mid + (mouth - mid) * 0.3
             face = np.zeros((sh, sw), np.float32)
-            cv2.ellipse(face, (int(c[0]), int(c[1])), (max(1, int(d * 1.0)), max(1, int(v * 1.45))),
-                        float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1)
+            # drawn with sub-pixel precision, so the face window does not hop by whole pixels
+            cv2.ellipse(face, (int(round(c[0] * 16)), int(round(c[1] * 16))),
+                        (max(16, int(round(d * 16))), max(16, int(round(v * 1.45 * 16)))),
+                        float(np.degrees(np.arctan2(eye[1], eye[0]))), 0, 360, 1.0, -1, cv2.LINE_AA, 4)
             # from the camera only the face is kept; hair, body and clothes come from the reference picture
             m = np.minimum(m, cv2.GaussianBlur(face, (0, 0), max(1.0, d * 0.12)))
     m = cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
@@ -983,14 +1000,12 @@ def hair_layer(image):
     return image.copy(), region.astype(np.float32), p
 
 
-def with_ref_hair(sess, rgb):
+def with_ref_hair(sess, rgb, p=None):
     """Lay the reference person's hair over the camera person, moved with their head, before the model sees it."""
     hl = sess.hair
     if hl is None:
         return rgb
     import cv2
-    det = face_detector()
-    p = find_face(det, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)) if det is not None else None
     if p is None:
         return rgb
     layer, region, rp = hl
@@ -1004,14 +1019,97 @@ def with_ref_hair(sess, rgb):
     return cv2.blendLinear(moved, rgb, m, 1.0 - m)
 
 
-def guide_frame(sess, rgb):
-    """What the model is shown for one camera frame: the person's face and body from the camera, the
-    chosen background behind them, and the reference person's hair on top, moving with the head."""
+def guide_frame(sess, rgb, pts=None):
+    """What the model is shown for one camera frame: the person's face from the camera, the chosen
+    background behind them, and the reference person's hair and body on top, moving with the head.
+    pts are the steadied face points from track_faces."""
     try:
-        return with_ref_hair(sess, picture_backdrop(sess, rgb))
+        return with_ref_hair(sess, picture_backdrop(sess, rgb, pts), pts)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return rgb
+
+
+def steady_points(sess, p):
+    """Face points with the face finder's frame-to-frame wobble taken out.
+
+    Raw points jump by a few pixels every frame even when the head is still. Everything placed from
+    them (the face window, the reference hair and body) jumped with them, and the model turned that
+    jitter into a moving face and mouth. Small changes are ignored, larger ones are followed smoothly,
+    and a real head move is followed at once.
+    """
+    if p is None:
+        return None, False
+    last = getattr(sess, "track", None)
+    if last is None or last.shape != p.shape:
+        sess.track = p.copy()
+        return sess.track, False
+    d = max(4.0, float(np.hypot(*(p[1] - p[0]))))
+    move = float(np.abs(p - last).max()) / d
+    if move < 0.045:
+        return last, True  # wobble only: keep the points exactly where they were
+    k = 1.0 if move > 0.35 else 0.5
+    sess.track = (last + k * (p - last)).astype(np.float32)
+    return sess.track, False
+
+
+def hold_guide_mouth(sess, rgb, pts, steady):
+    """While the person is silent and still, show the model the same mouth every frame.
+
+    The camera's own noise and lighting flicker around the lips were enough for the model to open
+    and close the mouth by itself. While the mouth is still, the mouth area of the camera frame is
+    taken from one held frame, so the model is given no movement to copy there.
+    """
+    import cv2
+    held = getattr(sess, "guide_mouth", None)
+    if held is None or not steady or held[0].shape != rgb.shape:
+        return rgb
+    return cv2.blendLinear(held[0], rgb, held[1], 1.0 - held[1])
+
+
+def take_guide_mouth(sess, rgb, pts):
+    """Keep this camera frame's mouth area to show the model while the person stays silent."""
+    import cv2
+    h, w = rgb.shape[:2]
+    c = (pts[3] + pts[4]) / 2
+    d = max(4.0, float(np.hypot(*(pts[4] - pts[3]))))
+    m = np.zeros((h, w), np.float32)
+    cv2.ellipse(m, (int(round(c[0] * 16)), int(round((c[1] + d * 0.1) * 16))),
+                (int(round(d * 0.95 * 16)), int(round(d * 0.6 * 16))),
+                float(np.degrees(np.arctan2(*(pts[4] - pts[3])[::-1]))), 0, 360, 1.0, -1, cv2.LINE_AA, 4)
+    m = cv2.GaussianBlur(m, (0, 0), max(1.5, d * 0.15))
+    sess.guide_mouth = (rgb.copy(), m)
+
+
+def track_faces(sess, raws):
+    """Find the face in each camera frame of a chunk, in order, and steady the points.
+    Also decides whether the mouth is still, so the guide frames of this same chunk can use it."""
+    import cv2
+    det = face_detector()
+    out, found = [], []
+    for r in raws:
+        p = None
+        if det is not None and (sess.hair is not None or sess.backdrop is not None or MOUTH_HOLD):
+            try:
+                p = find_face(det, cv2.cvtColor(r, cv2.COLOR_RGB2BGR))
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+        found.append(p)
+        out.append(steady_points(sess, p))
+    still = mouth_state(sess, raws, found if det is not None else None) if MOUTH_HOLD else False
+    if not still or not all(st for _, st in out):
+        sess.guide_mouth = None  # talking, or the head moved: the camera mouth goes to the model again
+    elif getattr(sess, "guide_mouth", None) is None:
+        try:
+            take_guide_mouth(sess, raws[0], out[0][0])
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+    return out, still
+
+
+def make_guides(sess, raws, tracked):
+    return [draft_view(tone_condition(sess, guide_frame(sess, hold_guide_mouth(sess, r, pts, steady), pts)))
+            for r, (pts, steady) in zip(raws, tracked)]
 
 
 def full_prompt(text):
@@ -1289,6 +1387,8 @@ class Session:
         self.mouth_base = None
         self.mouth_quiet = 0
         self.mouth_still = False
+        self.track = None  # steadied face points of the camera person
+        self.guide_mouth = None  # held camera mouth shown to the model while silent
         self.post = None  # the chunk being tidied and sent
         self.prev_done = None
         self.prompt = ""
@@ -1478,12 +1578,12 @@ async def run(sess):
         sess.last_t = end
         try:
             began = time.time()
-            raws = await asyncio.gather(*[loop.run_in_executor(ENC, decode_frame, p[1]) for p in picks])
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda r: draft_view(tone_condition(sess, guide_frame(sess, r))), r) for r in raws]))
-            hold = os.environ.get("G24_MOUTH_HOLD", "1") != "0"
-            mouth = loop.run_in_executor(ENC, mouth_state, sess, raws) if hold else None
+            raws = await asyncio.gather(*[loop.run_in_executor(PREP, decode_frame, p[1]) for p in picks])
+            # face points and the mouth state first (in order, they carry over from frame to frame),
+            # then the guide frames in parallel
+            tracked, still_mouth = await loop.run_in_executor(PREP, track_faces, sess, raws)
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(PREP, lambda i: make_guides(sess, [raws[i]], [tracked[i]])[0], i) for i in range(len(raws))]))
             frames = await loop.run_in_executor(EX, generate, sess, cond)
-            still_mouth = bool(await mouth) if mouth is not None else False
             gen_s = time.time() - began
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -1580,6 +1680,7 @@ async def ws_handler(request):
                     sess.hair = None
                     sess.use_hair = d.get("hair", True) is not False
                     sess.mouth_base, sess.mouth_quiet, sess.mouth_still = None, 0, False
+                    sess.track, sess.guide_mouth = None, None
                     if sess.post is not None:
                         sess.post.cancel()
                         sess.post = None
