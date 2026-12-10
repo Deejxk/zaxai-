@@ -575,6 +575,24 @@ def shift_skin(rgb, wmap, delta):
     return np.clip(rgb.astype(np.float32) + big * delta, 0, 255).astype(np.uint8)
 
 
+def draft_view(rgb):
+    """What the model reads from a camera frame: shape and movement, with less of the camera's colours.
+
+    EdenLive was trained on grey game previews. Colour and skin tone in a camera picture are read as
+    part of the look, so the camera person's skin and clothes slowly take over from the reference
+    picture. A grey, evenly lit view keeps the movement and leaves the look to the reference.
+    """
+    mode = os.environ.get("G24_DRAFT", "color")  # "gray" / "soft" are experiments, not yet tested on a GPU
+    if mode == "color":
+        return rgb
+    import cv2
+    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    g = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(g)
+    if mode == "soft":
+        g = cv2.GaussianBlur(g, (0, 0), 1.2)
+    return cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
+
+
 def tone_condition(sess, rgb):
     """Give the camera person the reference skin tone before the model reads the frame.
 
@@ -650,6 +668,11 @@ def make_anchor(sess):
         elif fit == "person":
             note = ("The person could not be cut out of your picture, so the picture's own background is used. "
                     "Use a photo where the person's face is clear and look at the camera when you press Go live.")
+    if os.environ.get("G24_TIME") == "1":
+        try:
+            Image.fromarray(image).save("/workspace/t/anchor.jpg")
+        except Exception:  # noqa: BLE001
+            pass
     return TYPES.EdenAnchor(image=image, prompt=prompt, seed=seed), note
 
 
@@ -743,7 +766,7 @@ async def run(sess):
         sess.last_t = end
         try:
             began = time.time()
-            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda b: tone_condition(sess, decode_frame(b)), p[1]) for p in picks]))
+            cond = np.stack(await asyncio.gather(*[loop.run_in_executor(ENC, lambda b: draft_view(tone_condition(sess, decode_frame(b))), p[1]) for p in picks]))
             frames = await loop.run_in_executor(EX, generate, sess, cond)
             gen_s = time.time() - began
             fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
