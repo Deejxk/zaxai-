@@ -1694,21 +1694,21 @@ html[data-theme="light"] .g24-table tbody tr:hover { background: none; }
 @keyframes ga-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 
 /* Launch screen */
-.g24-launch { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
-.g24-launch.on { opacity: 1; }
-.g24-launch-box { width: min(440px, 100%); text-align: center; padding: 26px 24px 22px; border-radius: 28px; border: 1px solid #2a2550; background: radial-gradient(120% 120% at 50% 0%, #1b1740 0%, #0c0b14 55%, #0b0b0d 100%); box-shadow: 0 40px 120px -30px rgba(139,124,246,.55); transform: translateY(14px) scale(.97); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
-.g24-launch.on .g24-launch-box { transform: none; }
-.g24-launch-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 16px; letter-spacing: -.01em; margin-bottom: 6px; }
-.g24-launch-brand .g24-mark { width: 38px; height: auto; }
-.g24-launch .g24-gpuart { margin: 6px auto 4px; max-width: 290px; }
-.g24-launch h3 { font-size: 19px; margin-top: 6px; }
-.g24-launch p { color: var(--muted); margin-top: 4px; min-height: 21px; }
-.g24-launch-bar { height: 8px; border-radius: 999px; background: #1a1a22; overflow: hidden; margin-top: 16px; }
-.g24-launch-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #8b7cf6, #5eead4); box-shadow: 0 0 14px rgba(139,124,246,.8); }
-.g24-launch-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 9px; font-size: 13px; color: var(--muted); }
-.g24-launch-foot b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
-.g24-launch.done .g24-launch-bar i { background: linear-gradient(90deg, #34c98a, #5eead4); }
-.g24-launch.done .ga-led { filter: drop-shadow(0 0 8px #34c98a); }
+.g24-boot { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+.g24-boot.on { opacity: 1; }
+.g24-boot-box { width: min(440px, 100%); text-align: center; padding: 26px 24px 22px; border-radius: 28px; border: 1px solid #2a2550; background: radial-gradient(120% 120% at 50% 0%, #1b1740 0%, #0c0b14 55%, #0b0b0d 100%); box-shadow: 0 40px 120px -30px rgba(139,124,246,.55); transform: translateY(14px) scale(.97); transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+.g24-boot.on .g24-boot-box { transform: none; }
+.g24-boot-brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 16px; letter-spacing: -.01em; margin-bottom: 6px; }
+.g24-boot-brand .g24-mark { width: 38px; height: auto; }
+.g24-boot .g24-gpuart { margin: 6px auto 4px; max-width: 290px; }
+.g24-boot h3 { font-size: 19px; margin-top: 6px; }
+.g24-boot p { color: var(--muted); margin-top: 4px; min-height: 21px; }
+.g24-boot-bar { height: 8px; border-radius: 999px; background: #1a1a22; overflow: hidden; margin-top: 16px; }
+.g24-boot-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #8b7cf6, #5eead4); box-shadow: 0 0 14px rgba(139,124,246,.8); }
+.g24-boot-foot { display: flex; justify-content: space-between; align-items: baseline; margin-top: 9px; font-size: 13px; color: var(--muted); }
+.g24-boot-foot b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.g24-boot.done .g24-boot-bar i { background: linear-gradient(90deg, #34c98a, #5eead4); }
+.g24-boot.done .ga-led { filter: drop-shadow(0 0 8px #34c98a); }
 
 /* Pod set-up card */
 .g24-setup-top { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 22px; align-items: center; margin-bottom: 16px; }
@@ -1790,3 +1790,10 @@ tr.is-live .g24-pod-ico { background: color-mix(in srgb, var(--ok) 14%, transpar
 @media (prefers-reduced-motion: reduce) { .g24-gpuart .ga-fan, .g24-gpuart .ga-sweep, .g24-gpuart.spin, .g24-gpuart .ga-led, .g24-fcard { animation: none !important; } }
 .g24-fcard-price { flex-wrap: wrap; } .g24-fcard-price .g24-pill { margin-left: auto; align-self: center; }
 .g24-fcard-top { align-items: center; } .g24-fcard-top h3 { overflow-wrap: anywhere; }
+
+/* v2.10.3: model page. On narrow screens the Install & launch panel comes first, above the guide. */
+@media (max-width: 1100px) {
+  .g24-workspace-grid > aside.g24-stack { order: -1; }
+}
+.g24-workspace-grid .g24-table th, .g24-workspace-grid .g24-table td { padding-left: 10px; padding-right: 10px; }
+.g24-workspace-grid .g24-table .g24-pill { white-space: nowrap; }

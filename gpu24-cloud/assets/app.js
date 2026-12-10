@@ -1391,17 +1391,17 @@
   /* Full-screen GPU set-up screen. It runs for `ms`, then waits for `work` (the real request) if that is still going. */
   function gpuLaunch(title, work, ms) {
     ms = ms || 7000;
-    var old = document.getElementById('g24-launch');
+    var old = document.getElementById('g24-boot');
     if (old) old.remove();
     var el = document.createElement('div');
-    el.id = 'g24-launch';
-    el.className = 'g24-launch';
+    el.id = 'g24-boot';
+    el.className = 'g24-boot';
     el.setAttribute('role', 'alertdialog');
     el.setAttribute('aria-label', 'Setting up your GPU');
-    el.innerHTML = '<div class="g24-launch-box"><div class="g24-launch-brand">' + brandMark() + '<span>GPU24</span></div>' + gpuArt('load') +
-      '<h3>' + esc(title) + '</h3><p id="g24-launch-step" aria-live="polite">' + LAUNCH_STEPS[0] + '</p>' +
-      '<div class="g24-launch-bar"><i id="g24-launch-fill"></i></div>' +
-      '<div class="g24-launch-foot"><b id="g24-launch-pct">0%</b><span id="g24-launch-left">' + Math.ceil(ms / 1000) + ' seconds left</span></div></div>';
+    el.innerHTML = '<div class="g24-boot-box"><div class="g24-boot-brand">' + brandMark() + '<span>GPU24</span></div>' + gpuArt('load') +
+      '<h3>' + esc(title) + '</h3><p id="g24-boot-step" aria-live="polite">' + LAUNCH_STEPS[0] + '</p>' +
+      '<div class="g24-boot-bar"><i id="g24-boot-fill"></i></div>' +
+      '<div class="g24-boot-foot"><b id="g24-boot-pct">0%</b><span id="g24-boot-left">' + Math.ceil(ms / 1000) + ' seconds left</span></div></div>';
     document.body.appendChild(el);
     requestAnimationFrame(function () { el.classList.add('on'); });
     var began = performance.now(), done = false, failed = null, result;
@@ -1414,11 +1414,11 @@
         var pct = Math.round((1 - Math.pow(1 - t, 1.6)) * 100);
         if (t >= 1 && !done) pct = 99;
         el.style.setProperty('--p', pct / 100);
-        document.getElementById('g24-launch-fill').style.width = pct + '%';
-        document.getElementById('g24-launch-pct').textContent = pct + '%';
+        document.getElementById('g24-boot-fill').style.width = pct + '%';
+        document.getElementById('g24-boot-pct').textContent = pct + '%';
         var left = Math.ceil((ms - (performance.now() - began)) / 1000);
-        document.getElementById('g24-launch-left').textContent = left > 0 ? left + (left === 1 ? ' second left' : ' seconds left') : (done ? 'Ready' : 'Finishing');
-        document.getElementById('g24-launch-step').textContent = t >= 1 ? (done ? 'Your GPU is ready' : 'Finishing set-up') : LAUNCH_STEPS[Math.min(LAUNCH_STEPS.length - 1, Math.floor(t * LAUNCH_STEPS.length))];
+        document.getElementById('g24-boot-left').textContent = left > 0 ? left + (left === 1 ? ' second left' : ' seconds left') : (done ? 'Ready' : 'Finishing');
+        document.getElementById('g24-boot-step').textContent = t >= 1 ? (done ? 'Your GPU is ready' : 'Finishing set-up') : LAUNCH_STEPS[Math.min(LAUNCH_STEPS.length - 1, Math.floor(t * LAUNCH_STEPS.length))];
         if (t >= 1 && done) { el.classList.add('done'); setTimeout(function () { close(); resolve(result); }, 600); return; }
         requestAnimationFrame(tick);
       })();
