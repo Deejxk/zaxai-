@@ -528,7 +528,7 @@ class Still:
         if m is None:
             return None
         # reach a little past the person's outline, so hair and hands are never cut off
-        m = cv2.dilate(m, np.ones((9, 9), np.uint8))
+        m = cv2.dilate(m, np.ones((15, 15), np.uint8))
         m = cv2.GaussianBlur(m, (0, 0), 3)
         if self.prev is not None:
             m = np.maximum(m, self.prev * 0.6)  # no flicker where the cut-out wavers
@@ -540,8 +540,7 @@ class Still:
         out = []
         a = None
         for i, f in enumerate(frames):
-            if i % 4 == 0 or a is None or a.shape != f.shape[:2]:
-                a = self.alpha(f)  # the person barely moves within 4 frames; one cut-out covers them
+            a = self.alpha(f)  # every frame: a cut-out from a few frames ago lets a moving body fade into the background
             if a is None:
                 return frames
             if self.plate is not None and self.plate.shape != f.shape:
@@ -573,6 +572,8 @@ class MouthMeter:
     def __init__(self):
         self.geo = None
         self.prev = None
+        self.last = None
+        self.moved = 0.0  # how far the head moved since the last frame, in mouth widths
 
     def __call__(self, rgb):
         import cv2
@@ -585,6 +586,9 @@ class MouthMeter:
             self.prev = None
             return None
         geo = np.concatenate([(p[3] + p[4]) / 2, [np.hypot(*(p[4] - p[3]))]])
+        centre = p.mean(0)
+        self.moved = 0.0 if self.last is None else float(np.hypot(*(centre - self.last)) / max(4.0, geo[2]))
+        self.last = centre
         g = self.geo
         if g is None or abs(geo[2] - g[2]) > 0.15 * g[2] or np.hypot(*(geo[:2] - g[:2])) > 0.3 * g[2]:
             self.geo, self.prev = geo, None
@@ -690,7 +694,8 @@ def mouth_state(sess, raws):
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return sess.mouth_still
-    if not vals:
+    if not vals or sess.mouth_meter.moved > 0.12:
+        # no face, or the head is moving: let the mouth follow the model freely, so nothing smears
         sess.mouth_quiet = 0
         sess.mouth_still = False
         return False
@@ -1024,7 +1029,7 @@ def tone_output(sess, frames):
         sess.out_delta = delta if sess.out_delta is None else 0.6 * sess.out_delta + 0.4 * delta
         if float(np.abs(sess.out_delta).max()) < 4:
             return None
-        return skin_weight(frames[0], now), sess.out_delta.astype(np.float32)
+        return now, sess.out_delta.astype(np.float32)
     except Exception:  # noqa: BLE001
         traceback.print_exc()
         return None
@@ -1219,10 +1224,12 @@ async def deliver(sess, frames, gen_s, still_mouth=False):
         check = None
         if n_chunk % 2 == 0:
             check = loop.run_in_executor(ENC, face_check, sess, frames)
+        frames = await asyncio.gather(*[loop.run_in_executor(ENC, shrink, f, sess.max_w) for f in frames])
         fix = await loop.run_in_executor(ENC, tone_output, sess, frames)
         if fix is not None:
-            frames = await asyncio.gather(*[loop.run_in_executor(ENC, shift_skin, f, fix[0], fix[1]) for f in frames])
-        frames = await asyncio.gather(*[loop.run_in_executor(ENC, shrink, f, sess.max_w) for f in frames])
+            # where the skin is, worked out for every frame: a map from the chunk's first frame put the
+            # colour change in the wrong place once the person moved, so parts seemed to change or fade
+            frames = await asyncio.gather(*[loop.run_in_executor(ENC, lambda f: shift_skin(f, skin_weight(f, fix[0], 192), fix[1]), f) for f in frames])
         if sess.lock_bg:
             frames = await loop.run_in_executor(ENC, sess.still.apply, frames, n_chunk >= 1)
         if os.environ.get("G24_MOUTH_HOLD", "1") != "0":
