@@ -109,6 +109,13 @@ class GPU24_Assistant
             . "- When the customer says go to, open or show me a page, call navigate: the console moves there and the chat folds away so they can see it. Use open_page instead when you only want to offer a button.\n"
             . "- The customer's current page and the text visible on it are given to you each turn, so this page, this server or this model means what they are looking at.\n"
             . "- Deploying, resuming or deleting a server, and any admin change, are prepared with a propose_* tool. That shows the customer a card with a confirm button; the action runs when they tap it. After proposing, say in one short sentence what the card will do and ask them to confirm. Never say something was deployed, resumed, deleted or changed by you; it happens on their confirmation.\n"
+            . "## Starting a model for the customer (do this carefully)\n"
+            . "1. Find the model: use search_models with the customer's words (it searches names, categories, tags and what each model does). If they name a model loosely (for example \"eden live 5b\" or \"the voice clone one\"), match it to the closest model and say which one you mean.\n"
+            . "2. If you do not know yet what they want to make with it, ask one short question first (for example: going live on a camera, or making video clips from a reference video?). If another model fits their goal better, say so and suggest it.\n"
+            . "3. Before proposing, explain in a few short lines: what the model does for their goal; the GPU memory it needs; two or three GPUs that fit and are in stock now (list_gpus with min_vram_gb and in_stock_only), each with its hourly price in naira, and which one you recommend and why (cheapest that runs it well); their wallet balance (get_account) and roughly how many hours it covers; and that the first start takes a few minutes, longer for big models that download (10 to 30 minutes).\n"
+            . "4. Then call propose_deploy with your recommended GPU. The card lets the customer switch to another GPU that fits and shows the price and their balance. It is charged from their wallet only after they tap Confirm, every 5 minutes while the server runs, and at least one hour must be covered by the wallet. If propose_deploy says the wallet is too low, do not show a card: tell them how much to add and offer open_page to billing.\n"
+            . "5. After they confirm, the chat itself shows the start-up progress and posts the model's link the moment it answers, so tell them they can stay in the chat. If they later ask whether it is ready or for the link, call test_pod: when a link is ready it gives open_url; share that full GPU24 link so they can open the model and start generating.\n"
+            . "- Pausing or deleting the server stops the charges; remind them of that when they are done.\n"
             . "- When the customer asks for a kind of result (clone a voice, make videos, run an LLM API), pick the best matching model, pick the cheapest GPU that has enough memory and is in stock (list_gpus with min_vram_gb), check the wallet covers at least one hour, then propose the deploy. If the wallet is too low, say how much is missing and offer the wallet page with open_page.\n"
             . "- To test a server, call test_pod and explain the result plainly: is it running, are its workspace links answering, how busy the GPU is, what to do next. Do not paste raw server addresses; offer open_page to pods/<pod_id> instead.\n"
             . "- If a model needs consent (face, voice, likeness), remind the customer to have consent from the people involved.\n"
@@ -141,6 +148,9 @@ class GPU24_Assistant
                 'min_vram_gb' => ['type' => 'integer', 'description' => 'Only GPUs with at least this much memory'],
                 'in_stock_only' => ['type' => 'boolean'],
             ]]],
+            ['name' => 'search_models', 'description' => 'Search every Model Market model by what the customer typed: name, category, tags, what it does and its uses. Returns the best matches with GPU memory needed, cheapest GPU price that runs it and whether it can be installed now.', 'input_schema' => ['type' => 'object', 'properties' => [
+                'query' => ['type' => 'string', 'description' => 'The customer\'s words, e.g. eden live 5b, clone my voice, make videos'],
+            ], 'required' => ['query']]],
             ['name' => 'get_model', 'description' => 'Full details of one Model Market model: what it does, how to use it, requirements and the recommended GPU.', 'input_schema' => ['type' => 'object', 'properties' => ['model_id' => ['type' => 'string']], 'required' => ['model_id']]],
             ['name' => 'list_transactions', 'description' => 'The customer\'s recent wallet transactions (charges, deposits, refunds).', 'input_schema' => $none],
             ['name' => 'list_deposits', 'description' => 'The customer\'s deposits and their status (pending, paid, rejected).', 'input_schema' => $none],
@@ -260,6 +270,57 @@ class GPU24_Assistant
         return $out;
     }
 
+    /** Ranks Model Market models against what the customer typed. */
+    private static function search_models($query)
+    {
+        $q = strtolower(trim($query));
+        $words = array_values(array_filter(preg_split('/[^a-z0-9.]+/', $q), function ($w) {
+            return strlen($w) > 1 && !in_array($w, ['the', 'and', 'for', 'want', 'need', 'use', 'model', 'models', 'with', 'can', 'my', 'to', 'a', 'i', 'me', 'on', 'of', 'it'], true);
+        }));
+        $gpus = self::gpus(0, true);
+        $hits = [];
+        foreach (GPU24_Models::all() as $m) {
+            $name = strtolower($m['name'] . ' ' . $m['id']);
+            $text = strtolower($m['category'] . ' ' . implode(' ', $m['tags'] ?? []) . ' ' . $m['summary'] . ' ' . ($m['about'] ?? '') . ' ' . implode(' ', $m['uses'] ?? []));
+            $score = 0;
+            if ($q !== '' && strpos($name, $q) !== false) {
+                $score += 30;
+            }
+            foreach ($words as $w) {
+                if (strpos($name, $w) !== false) {
+                    $score += 8;
+                } elseif (strpos(str_replace([' ', '-'], '', $name), $w) !== false) {
+                    $score += 6;
+                }
+                if (strpos($text, $w) !== false) {
+                    $score += 2;
+                }
+            }
+            if ($score <= 0) {
+                continue;
+            }
+            $from = null;
+            if (!is_wp_error($gpus)) {
+                foreach ($gpus as $g) {
+                    if ($g['memory_gb'] >= (int) $m['min_vram_gb'] && $g['secure_kobo']) {
+                        $from = $g;
+                        break;
+                    }
+                }
+            }
+            $hits[] = ['score' => $score + (!empty($m['featured']) ? 1 : 0), 'model_id' => $m['id'], 'name' => $m['name'], 'category' => $m['category'],
+                'summary' => $m['summary'], 'gpu_memory_needed_gb' => (int) $m['min_vram_gb'], 'consent_required' => !empty($m['consent_required']),
+                'can_install_now' => $m['image'] !== '',
+                'cheapest_gpu_in_stock' => $from ? $from['name'] . ' (' . $from['memory_gb'] . ' GB) ' . self::naira($from['secure_kobo']) . '/hour' : 'none in stock right now'];
+        }
+        usort($hits, function ($a, $b) { return $b['score'] <=> $a['score']; });
+        $hits = array_slice($hits, 0, 6);
+        foreach ($hits as &$h) {
+            unset($h['score']);
+        }
+        return $hits ? ['matches' => $hits] : ['matches' => [], 'note' => 'Nothing matched. Try other words, or read the Model Market list in your instructions.'];
+    }
+
     private static function find_gpu($id)
     {
         $all = self::gpus();
@@ -294,27 +355,14 @@ class GPU24_Assistant
             if (empty($c['url'])) {
                 continue;
             }
-            $r = wp_remote_get($c['url'], ['timeout' => 8, 'redirection' => 2, 'user-agent' => 'GPU24-Assistant/1.0']);
-            if (is_wp_error($r)) {
-                $checks[] = ['port' => $c['port'], 'state' => 'no answer yet'];
-                continue;
-            }
-            $code = (int) wp_remote_retrieve_response_code($r);
-            $body = (string) wp_remote_retrieve_body($r);
-            if ($code === 502 || $code === 503 || $code === 504 || stripos($body, 'Waiting for service') !== false || stripos($body, 'Bad Gateway') !== false) {
-                $state = 'still starting (the app on this port is not answering yet)';
-            } elseif ($code >= 200 && $code < 400) {
-                $state = 'online';
-            } elseif ($code === 401 || $code === 403) {
-                $state = 'online (asks for the workspace password)';
-            } elseif ($code === 404 || $code === 405) {
-                $state = 'online (API style service, no web page at the root address)';
-            } else {
-                $state = 'answering with HTTP ' . $code;
-            }
-            $checks[] = ['port' => $c['port'], 'state' => $state];
+            // Ask the model's own app (through GPU24), not the GPU24 wrapper page.
+            $r = self::rest('GET', '/open/' . $id . '/' . (int) $c['port']);
+            $ready = !is_wp_error($r) && !empty($r['ready']);
+            $checks[] = ['port' => $c['port'], 'app' => (int) $c['port'] === 8888 ? 'Jupyter notebook' : 'model app',
+                'state' => $ready ? 'ready' : 'still starting (installing or downloading; the app is not answering yet)'] + ($ready ? ['open_url' => $c['url']] : []);
         }
         $out['workspace_links'] = $checks;
+        $out['ready'] = (bool) array_filter($checks, function ($c) { return isset($c['open_url']); });
         $out['note'] = 'If links are still starting on a newly launched server, the model is probably still installing or downloading; this usually finishes within 10 to 30 minutes.';
         return $out;
     }
@@ -393,6 +441,8 @@ class GPU24_Assistant
                 $d = self::rest('POST', '/pods/' . $pod_id . '/pause');
                 return is_wp_error($d) ? $d : ['ok' => true, 'status' => $d['status'] ?? 'PAUSED', 'note' => 'GPU billing has stopped. Saved storage is kept.'];
 
+            case 'search_models':
+                return self::search_models((string) ($in['query'] ?? ''));
             case 'propose_deploy':
                 $m = GPU24_Models::find(sanitize_key((string) ($in['model_id'] ?? '')));
                 if (!$m || $m['image'] === '') {
@@ -407,9 +457,15 @@ class GPU24_Assistant
                 }
                 $count = max(1, min(8, (int) ($in['gpu_count'] ?? 1)));
                 $cloud = ($in['cloud_type'] ?? '') === 'COMMUNITY' && $g['community_kobo'] ? 'COMMUNITY' : 'SECURE';
-                self::$actions[] = ['kind' => 'deploy', 'action' => 'deploy', 'model_id' => $m['id'], 'gpu_id' => $g['gpu_id'], 'gpu_count' => $count, 'cloud_type' => $cloud];
                 $rate = ($cloud === 'COMMUNITY' ? $g['community_kobo'] : $g['secure_kobo']) * $count;
-                return ['card_shown' => true, 'rate_per_hour' => self::naira($rate), 'note' => 'The customer must tap Confirm on the card. Nothing has been launched yet.'];
+                $balance = (int) GPU24_Billing::balance(get_current_user_id());
+                if ($rate > 0 && $balance < $rate) {
+                    return new WP_Error('gpu24_low_balance', 'Not shown: the wallet has ' . self::naira($balance) . ' but one hour of ' . $g['name'] . ' costs ' . self::naira($rate) . '. The customer needs to add at least ' . self::naira($rate - $balance) . ' (more to run longer). Offer open_page to billing, or a cheaper GPU that fits.');
+                }
+                self::$actions[] = ['kind' => 'deploy', 'action' => 'deploy', 'model_id' => $m['id'], 'gpu_id' => $g['gpu_id'], 'gpu_count' => $count, 'cloud_type' => $cloud];
+                return ['card_shown' => true, 'rate_per_hour' => self::naira($rate), 'wallet_balance' => self::naira($balance),
+                    'hours_covered' => $rate > 0 ? round($balance / $rate, 1) : null,
+                    'note' => 'The customer must tap Confirm on the card. Nothing has been launched or charged yet. After they confirm, the chat tracks the start-up and posts the link when the model is ready.'];
             case 'propose_deploy_blank':
                 $image = trim((string) ($in['image'] ?? ''));
                 if (!in_array($image, GPU24_Cloud::allowed_images(GPU24_Cloud::settings()), true)) {

@@ -3385,6 +3385,7 @@
   }
 
   function bubbleHtml(m, i) {
+    if (m.launch) return '<div class="g24-bubble bot"><span class="avatar">' + aiGpu('av') + '</span><div class="g24-bubble-body">' + launchCard(m.launch) + '</div></div>';
     var who = m.role === 'user' ? 'me' : 'bot';
     var body = '<p>' + chatText(m.content) + '</p>';
     if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
@@ -3410,6 +3411,8 @@
       (rows && rows.length ? '<div class="g24-charges compact">' + rows.map(function (r) { return '<div><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>'; }).join('') + '</div>' : '') +
       foot + '</div>';
   }
+
+  function deployRate(g, a) { return ((a.cloud_type === 'COMMUNITY' ? g.community_kobo : g.secure_kobo) || g.secure_kobo || 0) * (a.gpu_count || 1); }
 
   function actionCard(a, i, j) {
     j = j || 0;
@@ -3450,14 +3453,25 @@
     var gpus = state.gpus || [];
     var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
     if (!gpu) return '';
-    var unit = a.cloud_type === 'COMMUNITY' ? gpu.community_kobo : gpu.secure_kobo;
-    var rate = (unit || gpu.secure_kobo || 0) * a.gpu_count;
+    var rate = deployRate(gpu, a);
+    var fits = gpus.filter(function (g) { return gpuFits(g, m) && !g.unavailable && (a.cloud_type === 'COMMUNITY' ? g.community_kobo : g.secure_kobo); })
+      .sort(function (x, y) { return deployRate(x, a) - deployRate(y, a); });
+    if (!fits.some(function (g) { return g.id === gpu.id; })) fits.unshift(gpu);
+    var bal = state.me ? state.me.balance_kobo : 0;
+    var gpuPick = a.done ? '' : '<label class="g24-ac-gpu"><span>GPU</span><select class="g24-select" id="ac-gpu-' + i + '-' + j + '" data-action-change="ac-gpu" data-index="' + i + '" data-j="' + j + '">' +
+      fits.slice(0, 12).map(function (g) { return '<option value="' + esc(g.id) + '"' + (g.id === gpu.id ? ' selected' : '') + '>' + esc(g.name.replace(/ \(no capacity now\)$/, '')) + ' · ' + g.memory_gb + ' GB · ' + hourly(deployRate(g, a)) + '</option>'; }).join('') +
+      '</select></label>';
+    var hours = rate ? bal / rate : 0;
     return '<div class="g24-action-card" data-index="' + i + '" data-j="' + j + '">' +
-      '<div class="g24-action-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(gpu.name) + ' × ' + a.gpu_count + ' · ' + esc(a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + ' cloud</div></div></div>' +
-      '<div class="g24-charges compact"><div><span>Installation</span><b class="ok-text">Free</b></div><div><span>GPU rental</span><b>' + hourly(rate) + '</b></div></div>' +
+      '<div class="g24-action-head">' + ico(CAT_ICON[m.category] || 'code') + '<div><b>' + esc(m.name) + '</b><div class="g24-muted">' + esc(gpu.name) + ' × ' + a.gpu_count + ' · ' + esc(a.cloud_type === 'COMMUNITY' ? 'Community' : 'Secure') + ' cloud · needs ' + m.min_vram_gb + ' GB</div></div></div>' +
+      gpuPick +
+      '<div class="g24-charges compact"><div><span>Installation</span><b class="ok-text">Free</b></div><div><span>GPU rental</span><b>' + hourly(rate) + '</b></div>' +
+        (state.me && !a.done ? '<div><span>Your wallet</span><b>' + naira(bal) + '</b></div><div><span>Covers about</span><b class="' + (hours < 1 ? 'bad-text' : '') + '">' + (hours >= 100 ? '100+ hours' : hours.toFixed(1) + ' hours') + '</b></div>' : '') + '</div>' +
+      (state.me && !a.done && rate && bal < rate ? '<p class="g24-ac-low">Your wallet needs at least ' + naira(rate) + ' (one hour) to start. <a href="#/billing" data-action="ai-close">Add funds</a></p>' : '') +
       (m.consent_required ? '<label class="g24-consent"><input type="checkbox" id="ac-consent-' + i + '-' + j + '"> <span>I have consent from everyone involved and accept the acceptable-use policy.</span></label>' : '') +
-      '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl" type="button" data-action="assistant-do" data-index="' + i + '" data-j="' + j + '"' + (m.image ? '' : ' disabled') + '>' + ico('rocket') + (m.image ? 'Confirm &amp; install' : 'Setting up soon') + '</button>' +
-      '<span class="g24-hint">Nothing is launched until you confirm.</span></div></div>';
+      (a.done ? '<div class="g24-action-done">' + ico('check') + '<span>' + esc(a.done) + '</span></div></div>' :
+      '<div class="g24-action-foot"><button class="g24-btn g24-btn-xl" type="button" data-action="assistant-do" data-index="' + i + '" data-j="' + j + '"' + (m.image ? '' : ' disabled') + '>' + ico('rocket') + (m.image ? 'Confirm &amp; start' : 'Setting up soon') + '</button>' +
+      '<span class="g24-hint">Nothing is started or charged until you confirm. Then it is charged from your wallet every 5 minutes while it runs.</span></div></div>');
   }
 
   function paintChat(scrollToEnd) {
@@ -3548,7 +3562,10 @@
     }
     if (a.kind === 'resume_pod') {
       busy('Resuming…');
-      return api('pods/' + a.pod_id + '/resume', { method: 'POST' }).then(function () { done('Resumed. It will be ready in a few minutes.'); toast(a.name + ' is resuming'); }).catch(fail);
+      return api('pods/' + a.pod_id + '/resume', { method: 'POST' }).then(function () {
+        done('Resumed.'); toast(a.name + ' is resuming');
+        startLaunch(a.pod_id, a.name, 'Resuming ' + a.name);
+      }).catch(fail);
     }
     if (a.kind === 'delete_pod') {
       busy('Deleting…');
@@ -3570,7 +3587,8 @@
       busy('Launching…');
       return api('pods', { method: 'POST', body: { gpu_id: a.gpu_id, gpu_count: a.gpu_count, cloud_type: a.cloud_type, image: a.image, name: a.name } }).then(function (pod) {
         a.done = 'Launched.'; if (!msg.actions) msg.actions = [a];
-        state.me = null; saveChat(); closeAI(); go('pods/' + pod.id);
+        state.me = null;
+        startLaunch(pod.id, a.name || 'Your GPU server', 'Starting ' + (a.name || 'your GPU server') + ' on ' + a.gpu_name);
       }).catch(fail);
     }
 
@@ -3581,19 +3599,100 @@
       return toast('Please confirm the consent and acceptable-use terms first.', 'err');
     }
     var gpus = state.gpus || [];
+    var picked = document.getElementById('ac-gpu-' + i + '-' + (j || 0));
+    if (picked && picked.value) a.gpu_id = picked.value;
     var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
     if (!gpu) return toast('No GPU fits this model right now.', 'err');
-    busy('Installing…');
+    var bal = state.me ? state.me.balance_kobo : 0, rate = deployRate(gpu, a);
+    if (state.me && rate && bal < rate) return toast('Your wallet needs at least ' + naira(rate) + ' (one hour of ' + gpu.name + ') to start. Please add funds first.', 'err');
+    busy('Starting…');
     api('pods', { method: 'POST', body: {
       gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
       model_id: m.id, image: m.image, name: m.id, ports: m.ports, consent: !!(consent && consent.checked),
     } }).then(function (pod) {
-      state.me = null;
-      chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. Ask me to test it in a few minutes and I will check that it is ready.' });
-      saveChat();
-      closeAI(); go('pods/' + pod.id);
+      refreshMe();
+      a.done = 'Confirmed. ' + gpu.name + ' at ' + hourly(rate) + ', charged from your wallet while it runs.';
+      if (!msg.actions) msg.actions = [a];
+      startLaunch(pod.id, m.name, 'Starting ' + m.name + ' on ' + gpu.name);
     }).catch(fail);
   }
+
+  /* Start-up tracker: after a confirm, the chat follows the server until the model answers, then posts its link. */
+  var LAUNCH_STEPS = ['Reserving the GPU', 'Installing the model', 'Starting the app', 'Ready'];
+  function launchText(L) {
+    if (L.state === 'ready') return L.name + ' is ready. Open it here: ' + L.url + ' (GPU24 link). It is charged from the wallet while it runs; pause or delete it when done.';
+    if (L.state === 'failed') return L.name + ' stopped before it was ready (' + (L.note || 'the server is no longer running') + ').';
+    return L.title + '. Started at ' + new Date(L.t0).toLocaleTimeString() + '; the chat posts the link when it is ready.';
+  }
+  function launchCard(L) {
+    var mins = Math.max(0, Math.floor(((L.state === 'ready' ? L.t1 : Date.now()) - L.t0) / 1000));
+    var clock = Math.floor(mins / 60) + ':' + ('0' + (mins % 60)).slice(-2);
+    var head = L.state === 'ready'
+      ? '<div class="g24-launch-head ok">' + ico('check') + '<div><b>' + esc(L.name) + ' is ready</b><span>Started in ' + clock + '. Open it and start creating.</span></div></div>'
+      : L.state === 'failed'
+        ? '<div class="g24-launch-head bad">' + ico('stop') + '<div><b>' + esc(L.name) + ' did not start</b><span>' + esc(L.note || 'The server is no longer running.') + '</span></div></div>'
+        : '<div class="g24-launch-head"><span class="g24-launch-spin">' + aiGpu() + '</span><div><b>' + esc(L.title) + '</b><span>' + esc(LAUNCH_STEPS[L.step || 0]) + ' · ' + clock + ' · big models take 10 to 30 minutes the first time</span></div></div>';
+    var steps = '<ol class="g24-launch-steps">' + LAUNCH_STEPS.map(function (s, k) {
+      var st = L.state === 'ready' || k < (L.step || 0) ? 'done' : (k === (L.step || 0) && L.state !== 'failed' ? 'on' : '');
+      return '<li class="' + st + '"><i>' + (st === 'done' ? ico('check') : '') + '</i>' + esc(s) + '</li>';
+    }).join('') + '</ol>';
+    var foot = L.state === 'ready'
+      ? '<div class="g24-launch-btns"><a class="g24-btn g24-btn-xl" href="' + esc(L.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open ' + esc(L.name) + '</a>' +
+        '<div class="g24-launch-link"><code>' + esc(L.url) + '</code>' + copyBtn(L.url, 'Link copied') + '</div>' +
+        '<a class="g24-btn ghost sm" href="#/pods/' + esc(L.pod) + '" data-action="ai-close">' + ico('server') + 'Manage server, pause or delete</a></div>'
+      : '<div class="g24-launch-btns"><a class="g24-btn ghost sm" href="#/pods/' + esc(L.pod) + '" data-action="ai-close">' + ico('server') + 'View the server page</a></div>';
+    return '<div class="g24-launch' + (L.state ? ' ' + L.state : '') + '" data-pod="' + esc(L.pod) + '">' + head + (L.state === 'failed' ? '' : steps) + foot + '</div>';
+  }
+  function startLaunch(podId, name, title) {
+    var L = { pod: podId, name: name, title: title, t0: Date.now(), step: 0, state: '' };
+    chat.msgs.push({ role: 'assistant', content: launchText(L), launch: L });
+    saveChat();
+    paintChat(true);
+    watchLaunches(true);
+  }
+  function refreshMe() { api('me').then(function (me) { state.me = me; }).catch(function () {}); }
+  var launchTimer = null;
+  function watchLaunches(now) {
+    if (launchTimer) { clearTimeout(launchTimer); launchTimer = null; }
+    var open = chat.msgs.filter(function (m) { return m.launch && !m.launch.state; });
+    if (!open.length) return;
+    launchTimer = setTimeout(function () {
+      Promise.all(open.map(function (m) { return checkLaunch(m); })).then(function () { saveChat(); watchLaunches(); });
+    }, now ? 2500 : 8000);
+  }
+  function checkLaunch(m) {
+    var L = m.launch;
+    if (Date.now() - L.t0 > 90 * 60 * 1000) { L.state = 'failed'; L.note = 'It took longer than 90 minutes. Check the server page or ask me to test it.'; return Promise.resolve(updateLaunch(m)); }
+    return api('pods/' + encodeURIComponent(L.pod)).then(function (p) {
+      var st = String(p.status).toUpperCase();
+      if (st === 'TERMINATED' || st === 'EXITED') { L.state = 'failed'; L.note = 'The server is ' + st.toLowerCase() + '.'; return updateLaunch(m); }
+      if (st !== 'RUNNING') { L.step = 0; return updateLaunch(m); }
+      var web = (p.connect || []).filter(function (c) { return c.url; });
+      var main = web.find(function (c) { return c.port !== 8888; }) || web[0];
+      if (!main) { L.state = 'ready'; L.t1 = Date.now(); L.url = C.userUrl || location.href.split('#')[0] + '#/pods/' + L.pod; return updateLaunch(m, true); }
+      L.step = Math.max(L.step, 1);
+      return api('open/' + encodeURIComponent(L.pod) + '/' + main.port).then(function (r) {
+        if (r && r.ready) { L.state = 'ready'; L.t1 = Date.now(); L.url = main.url; updateLaunch(m, true); }
+        else { if (Date.now() - L.t0 > 4 * 60 * 1000) L.step = 2; updateLaunch(m); }
+      });
+    }).catch(function () { updateLaunch(m); });
+  }
+  function updateLaunch(m, justReady) {
+    m.content = launchText(m.launch);
+    var el = document.querySelector('.g24-launch[data-pod="' + m.launch.pod + '"]');
+    if (el) el.outerHTML = launchCard(m.launch);
+    if (justReady) {
+      refreshMe();
+      toast(m.launch.name + ' is ready');
+      if (!aiIsOpen()) aiPeek(m.launch.name + ' is ready. Tap to get the link.');
+      var sc = document.getElementById('g24-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
+    }
+  }
+  setInterval(function () {
+    // keep the elapsed time on open trackers moving
+    chat.msgs.forEach(function (m) { if (m.launch && !m.launch.state) { var el = document.querySelector('.g24-launch[data-pod="' + m.launch.pod + '"]'); if (el) el.outerHTML = launchCard(m.launch); } });
+  }, 1000);
+  if (C.loggedIn) setTimeout(function () { watchLaunches(true); }, 1500);
 
   /* Voice input (Web Speech API where the browser supports it) */
   var recognizer = null;
@@ -3752,6 +3851,18 @@
     if (e.key === 'Escape' && aiIsOpen() && document.getElementById('g24-modal').hidden) closeAI();
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'g24-chat-input') fitInput(e.target); });
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('select[data-action-change="ac-gpu"]')) return;
+    var i = Number(el.dataset.index), j = Number(el.dataset.j || 0), msg = chat.msgs[i];
+    var a = msg && msgActions(msg)[j];
+    if (!a) return;
+    a.gpu_id = el.value;
+    if (!msg.actions) msg.actions = [a];
+    saveChat();
+    var card = el.closest('.g24-action-card');
+    if (card) card.outerHTML = actionCard(a, i, j);
+  });
   window.addEventListener('hashchange', function () {
     var w = document.getElementById('g24-ai-where');
     if (w) w.textContent = 'On ' + pageName(currentRoute());
