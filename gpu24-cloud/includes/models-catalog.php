@@ -8188,6 +8188,7 @@ exec /app/llama-server
         'image' => 'registry.hf.space/suno-bark:latest',
         'ports' => ['7860/http'],
         'min_vram_gb' => 12,
+        'min_cuda' => '12.8',
         'consent_required' => false,
         'tags' => ['text-to-speech', 'sound effects', 'multilingual', 'new'],
         'featured' => false,
