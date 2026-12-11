@@ -362,7 +362,7 @@ return [
         'license' => 'MIT',
         'source' => 'https://github.com/mcmonkeyprojects/SwarmUI',
         'image' => 'nerdylive/stableswarm:dev-1938923f3213be03194b412bd177f38c3f48c76c-cuda12.8',
-        'ports' => ['7821/http', '2254/http', '7888/http', '7822/http'],
+        'ports' => ['2254/http', '7888/http'],
         'min_vram_gb' => 8,
         'consent_required' => false,
         'tags' => ['image', 'video', 'simple UI'],
