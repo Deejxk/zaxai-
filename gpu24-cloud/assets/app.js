@@ -986,7 +986,8 @@
     var ready = !!m.image;
     var icon = CAT_ICON[m.category] || 'code';
     var from = modelFrom(m);
-    return '<article class="g24-card g24-model g24-mcard lift" data-model="' + esc(m.id) + '">' +
+    return '<article class="g24-card g24-model g24-mcard g24-mcard-photo lift" data-model="' + esc(m.id) + '" data-bg="' + esc(C.assetsUrl + 'img/models/card/' + m.id + '.webp?v=1') + '">' +
+      '<span class="g24-mcard-bg" aria-hidden="true"></span>' +
       '<div class="g24-mcard-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
         '<div class="g24-mcard-title"><h3><a class="g24-model-link" href="#/market/' + esc(m.id) + '">' + esc(m.name) + '</a></h3>' +
         '<span class="g24-mcard-cat">' + esc(cats[m.category] || m.category) + '</span></div>' +
@@ -1103,6 +1104,24 @@
     });
   }
 
+  /* Each model card shows its own photo; photos load as the cards come into view. */
+  var cardObs = null;
+  function cardPhotos() {
+    var cards = document.querySelectorAll('.g24-mcard-photo[data-bg]:not(.bg-on)');
+    function show(el) {
+      var url = el.getAttribute('data-bg');
+      var img = new Image();
+      img.onload = function () { el.querySelector('.g24-mcard-bg').style.backgroundImage = 'url("' + url + '")'; el.classList.add('bg-ready'); };
+      img.src = url;
+      el.classList.add('bg-on');
+    }
+    if (!('IntersectionObserver' in window)) { Array.prototype.forEach.call(cards, show); return; }
+    if (!cardObs) cardObs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { cardObs.unobserve(e.target); show(e.target); } });
+    }, { rootMargin: '400px 0px' });
+    Array.prototype.forEach.call(cards, function (el) { cardObs.observe(el); });
+  }
+
   function refreshMarket(keepPage) {
     if (!state.models) return;
     if (keepPage !== true) marketPage = 1;
@@ -1112,6 +1131,7 @@
     if (list) {
       list.innerHTML = marketGrid(found, cats);
     }
+    cardPhotos();
     var feat = document.getElementById('g24-featured');
     if (feat) feat.hidden = !!marketFiltered();
     mfBadge();

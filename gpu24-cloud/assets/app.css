@@ -2025,3 +2025,34 @@ html.g24-ai-on .g24-toasts { bottom: 90px; }
   .g24-cam-apps { display: none; }
 }
 @media (max-width: 1100px) { .g24-mside-x .ico { transform: rotate(-90deg); } }
+
+/* Model Market: every card has its model's own photo as the background */
+.g24-mcard.g24-mcard-photo { position: relative; overflow: hidden; isolation: isolate; color: #fff; background: #0b0b12; border-color: rgba(255,255,255,.10); min-height: 340px; }
+.g24-mcard-bg { position: absolute; inset: 0; z-index: -2; background: #11111a center 30% / cover no-repeat; opacity: 0; transform: scale(1.04); transition: opacity .5s ease, transform .6s ease; }
+.g24-mcard-photo.bg-ready .g24-mcard-bg { opacity: 1; transform: none; }
+.g24-mcard-photo:hover .g24-mcard-bg { transform: scale(1.06); }
+.g24-mcard-photo::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(6,6,12,.28) 0%, rgba(6,6,12,.04) 16%, rgba(6,6,12,.10) 30%, rgba(6,6,12,.62) 46%, rgba(6,6,12,.90) 62%, rgba(6,6,12,.96) 100%); }
+.g24-mcard-photo .g24-mcard-top { margin-bottom: 78px; }
+.g24-mcard-bg { filter: saturate(1.08) contrast(1.04); }
+.g24-mcard-photo .g24-mcard-title h3, .g24-mcard-photo .g24-mcard-title h3 a { color: #fff; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+.g24-mcard-photo .g24-mcard-cat { color: rgba(255,255,255,.82); text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+.g24-mcard-photo .g24-model-ico { background: rgba(10,10,20,.45); color: #fff; border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.g24-mcard-photo .g24-mcard-star { width: 30px; height: 30px; border-radius: 10px; background: rgba(10,10,20,.45); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.g24-mcard-photo .g24-summary { color: rgba(255,255,255,.80); }
+.g24-mcard-photo .g24-chip { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.16); color: rgba(255,255,255,.86); }
+.g24-mcard-photo .g24-chip-warn { background: rgba(245,158,11,.16); border-color: rgba(245,158,11,.45); color: #fcd34d; }
+.g24-mcard-photo .g24-mcard-meta { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.g24-mcard-photo .g24-mcard-meta span { color: rgba(255,255,255,.62); }
+.g24-mcard-photo .g24-mcard-meta b { color: #fff; }
+.g24-mcard-photo .g24-mcard-meta b.ok-text { color: #4ade80; }
+.g24-mcard-photo .g24-btn.ghost { color: #fff; border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.06); }
+.g24-mcard-photo .g24-btn.ghost:hover { border-color: rgba(255,255,255,.45); }
+.g24-mcard-photo:hover { border-color: rgba(167,139,250,.6); }
+@media (max-width: 640px) { .g24-mcard-photo .g24-mcard-top { margin-bottom: 90px; } }
+/* The photo cards look the same in light and dark mode */
+html .g24-mcard-photo .g24-osbadge { color: #34d399; background: rgba(16,185,129,.16); border-color: rgba(52,211,153,.45); }
+html .g24-mcard-photo .g24-osbadge.w { color: #93c5fd; background: rgba(59,130,246,.16); border-color: rgba(147,197,253,.45); }
+html .g24-mcard-photo .g24-btn.ghost, html[data-theme="light"] .g24-mcard-photo .g24-btn.ghost { color: #fff; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.24); box-shadow: none; }
+html[data-theme="light"] .g24-mcard-photo .g24-btn.ghost::before, html[data-theme="light"] .g24-mcard-photo .g24-btn.ghost::after { opacity: 0; }
+html[data-theme="light"] .g24-mcard.g24-mcard-photo { background: #0b0b12; border-color: rgba(0,0,0,.08); box-shadow: 0 10px 30px -16px rgba(15,23,42,.45); }
