@@ -19,4 +19,5 @@ return [
     'chat-d1-3b'               => 'A scoring model, not a chat model: the chat app cannot talk to it.',
     'chat-d1-omni-600m'        => 'A scoring model, not a chat model: the chat app cannot talk to it.',
     'chat-molmo3-4b'           => 'Only runs on Apple MLX; it cannot run on NVIDIA GPUs.',
+    'instantmesh-3d'           => 'Its app now needs Hugging Face ZeroGPU servers (nvcc path that only exists there); use Hunyuan3D instead.',
 ];
