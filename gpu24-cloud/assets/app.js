@@ -1050,7 +1050,12 @@
     try { await ensureGpus(); } catch (e) { /* prices are optional on this page */ }
     var models = data.models || [];
     var cats = data.categories || {};
-    var featured = models.filter(function (m) { return m.featured; });
+    // EdenLive 5B Live Camera always leads the popular models
+    var FIRST = ['edenlive-5b-live'];
+    var featured = models.filter(function (m) { return m.featured || FIRST.indexOf(m.id) >= 0; }).sort(function (a, b) {
+      var ia = FIRST.indexOf(a.id), ib = FIRST.indexOf(b.id);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
     var counts = {};
     models.forEach(function (m) { counts[m.category] = (counts[m.category] || 0) + 1; });
     var catList = [['all', 'All models', 'grid', models.length]].concat(Object.keys(cats).filter(function (k) { return counts[k]; }).map(function (k) { return [k, cats[k], CAT_ICON[k] || 'code', counts[k]]; }));
@@ -1100,7 +1105,7 @@
       if (modelFilter.sort === 'name') return a.name.localeCompare(b.name);
       if (modelFilter.sort === 'vram') return a.min_vram_gb - b.min_vram_gb || a.name.localeCompare(b.name);
       if (modelFilter.sort === 'price') return (modelFrom(a) || 1e12) - (modelFrom(b) || 1e12);
-      return (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+      return (b.id === 'edenlive-5b-live' ? 1 : 0) - (a.id === 'edenlive-5b-live' ? 1 : 0) || (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
     });
   }
 
@@ -1247,6 +1252,91 @@
       '<button type="button" data-action="' + action + '" data-p="' + (page + 1) + '"' + (page === pages ? ' disabled' : '') + ' aria-label="Next page">' + ico('chevron') + '</button>' +
       '<small>' + ((page - 1) * per + 1) + '–' + Math.min(total, page * per) + ' of ' + total + '</small></nav>';
   }
+  /* Product-style render of each GPU, drawn by form factor, used as the card background on Rent GPU. */
+  var gpN = 0;
+  function gpuKind(n) {
+    if (/MI3\d\d/i.test(n)) return 'oam';
+    if (/SXM|^B200|^B300$/i.test(n)) return 'sxm';
+    if (/RTX (20|30|40|50)\d\d/i.test(n) && !/Ada/i.test(n)) return 'consumer';
+    if (/PCIe|NVL|^A40\b|L40|^L4\b|B300 PC|MIG|SE\b|Server/i.test(n)) return n === 'L4' || /^L4\b/.test(n) ? 'lp' : 'passive';
+    return 'blower';
+  }
+  function gpuPic(g) {
+    var n = String(g.name || '').replace(' (no capacity now)', '').replace(/^(NVIDIA|AMD)\s+/i, '');
+    var k = gpuKind(n), u = 'gp' + (++gpN), mem = (g.memory_gb || '') + 'GB', s = '';
+    var amd = /MI3/i.test(n), lbl = esc(n.toUpperCase());
+    var defs = '<defs>' +
+      '<linearGradient id="' + u + 'm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f5f8"/><stop offset=".45" stop-color="#a9adb8"/><stop offset=".55" stop-color="#7d828e"/><stop offset="1" stop-color="#d9dce3"/></linearGradient>' +
+      '<linearGradient id="' + u + 'd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3d46"/><stop offset=".5" stop-color="#16171c"/><stop offset="1" stop-color="#26282f"/></linearGradient>' +
+      '<linearGradient id="' + u + 'g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3dc97"/><stop offset=".5" stop-color="#b8903f"/><stop offset="1" stop-color="#e9c878"/></linearGradient>' +
+      '<radialGradient id="' + u + 'f" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#30333c"/><stop offset=".8" stop-color="#0c0d10"/><stop offset="1" stop-color="#000"/></radialGradient>' +
+      '<linearGradient id="' + u + 'c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b6070"/><stop offset=".35" stop-color="#14161c"/><stop offset=".6" stop-color="#2c3040"/><stop offset="1" stop-color="#0a0b0e"/></linearGradient>' +
+      '<linearGradient id="' + u + 'p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="' + (amd ? '#3a1d1f' : '#163a24') + '"/><stop offset="1" stop-color="' + (amd ? '#170b0c' : '#0a1d12') + '"/></linearGradient>' +
+      '</defs>';
+    function fan(cx, cy, r, blades) {
+      var b = '';
+      for (var i = 0; i < blades; i++) b += '<path d="M0 ' + (-r * .22) + ' C ' + (r * .35) + ' ' + (-r * .45) + ' ' + (r * .55) + ' ' + (-r * .7) + ' ' + (r * .2) + ' ' + (-r * .92) + ' L ' + (-r * .05) + ' ' + (-r * .9) + ' C ' + (r * .2) + ' ' + (-r * .6) + ' ' + (r * .05) + ' ' + (-r * .4) + ' 0 ' + (-r * .22) + 'Z" transform="rotate(' + (i * 360 / blades) + ')" fill="#2a2d35" stroke="#454955" stroke-width=".6"/>';
+      return '<g transform="translate(' + cx + ' ' + cy + ')"><circle r="' + (r + 4) + '" fill="#08090b" stroke="#50545f" stroke-width="1.5"/><circle r="' + r + '" fill="url(#' + u + 'f)"/><g class="gp-fan">' + b + '</g><circle r="' + (r * .24) + '" fill="#1b1d23" stroke="#5c606b"/></g>';
+    }
+    function bracket(x, y, h) {
+      var v = ''; for (var i = 0; i < 6; i++) v += '<rect x="' + (x + 4) + '" y="' + (y + 14 + i * (h - 28) / 6) + '" width="6" height="' + ((h - 28) / 6 - 4) + '" rx="2" fill="#2a2d33"/>';
+      return '<rect x="' + x + '" y="' + (y - 6) + '" width="14" height="' + (h + 12) + '" rx="2" fill="url(#' + u + 'm)"/>' + v;
+    }
+    function fingers(x, y, w) { var f = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="9" fill="#1d4a2c"/>'; for (var i = 0; i < w / 4.5 - 1; i++) f += '<rect x="' + (x + 2 + i * 4.5) + '" y="' + (y + 1) + '" width="2.6" height="8" fill="url(#' + u + 'g)"/>'; return f; }
+    if (k === 'consumer') {
+      var gen = (n.match(/RTX (\d\d)/) || [])[1] || '40';
+      var frame = gen === '30' ? '#2b2d33' : 'url(#' + u + 'm)', body = 'url(#' + u + 'd)';
+      s = bracket(14, 40, 120) + fingers(80, 162, 120) +
+        '<rect x="26" y="30" width="360" height="136" rx="14" fill="' + frame + '"/>' +
+        '<rect x="32" y="36" width="348" height="124" rx="10" fill="' + body + '"/>' +
+        (gen === '30' ? '<path d="M32 36 L206 98 L380 36 M32 160 L206 98 L380 160" stroke="#8d929e" stroke-width="5" fill="none" opacity=".85"/>' : '') +
+        (gen === '50' ? '<rect x="160" y="36" width="92" height="124" fill="#0d0e12"/><path d="M168 46h76M168 58h76M168 70h76M168 82h76M168 94h76M168 106h76M168 118h76M168 130h76M168 142h76" stroke="#2f323b" stroke-width="3"/>' : '') +
+        fan(gen === '50' ? 96 : 112, 98, 50, 9) + fan(gen === '50' ? 316 : 300, 98, 50, 9) +
+        '<text x="206" y="182" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="11" letter-spacing="3" fill="#cfd3db">GEFORCE RTX</text>';
+    } else if (k === 'blower') {
+      var acc = /PRO/i.test(n) ? '#9fb4ff' : /Ada/i.test(n) ? '#7d7f88' : '#d4b05e';
+      s = bracket(14, 46, 108) + fingers(70, 160, 120) +
+        '<rect x="26" y="38" width="362" height="122" rx="10" fill="url(#' + u + 'd)" stroke="#43464f"/>' +
+        '<path d="M40 52 H270 L250 146 H40 Z" fill="#1a1b20" stroke="#383b44"/>' +
+        '<path d="M40 99 H258" stroke="' + acc + '" stroke-width="3"/><path d="M40 99 H258" stroke="' + acc + '" stroke-width="10" opacity=".15"/>' +
+        fan(322, 99, 42, 30) +
+        '<text x="52" y="84" font-family="Inter,Arial" font-weight="800" font-size="15" letter-spacing="1.5" fill="#e6e8ee">' + lbl + '</text>' +
+        '<text x="52" y="128" font-family="Inter,Arial" font-weight="600" font-size="11" letter-spacing="2" fill="' + acc + '">' + mem + ' · WORKSTATION</text>';
+    } else if (k === 'passive' || k === 'lp') {
+      var lp = k === 'lp', w = lp ? 220 : 362, gold = /A100|H100|H200|B300/.test(n), dark = /L40|A40|MIG|PRO|SE\b/.test(n);
+      var skin = gold ? 'url(#' + u + 'g)' : dark ? 'url(#' + u + 'd)' : 'url(#' + u + 'm)', fins = '';
+      for (var i = 0; i < (w - 70) / 7; i++) fins += '<rect x="' + (60 + i * 7) + '" y="' + (lp ? 66 : 48) + '" width="3" height="' + (lp ? 72 : 102) + '" rx="1" fill="' + (gold ? '#7a5d22' : dark ? '#30333c' : '#686d78') + '" opacity=".75"/>';
+      s = bracket(14, lp ? 60 : 44, lp ? 84 : 112) + fingers(70, lp ? 150 : 162, lp ? 100 : 120) +
+        '<rect x="26" y="' + (lp ? 56 : 36) + '" width="' + w + '" height="' + (lp ? 94 : 126) + '" rx="8" fill="' + skin + '" stroke="rgba(255,255,255,.25)"/>' + fins +
+        '<rect x="' + (w - 150) + '" y="' + (lp ? 100 : 86) + '" width="' + (lp ? 120 : 160) + '" height="26" rx="4" fill="rgba(0,0,0,.72)"/>' +
+        '<text x="' + (w - 140) + '" y="' + (lp ? 118 : 104) + '" font-family="Inter,Arial" font-weight="800" font-size="' + (lp ? 11 : 13) + '" letter-spacing="1.5" fill="' + (gold ? '#f3dc97' : '#e6e8ee') + '">' + lbl + '</text>' +
+        '<text x="' + (w - 140) + '" y="' + (lp ? 140 : 140) + '" font-family="Inter,Arial" font-weight="700" font-size="10" letter-spacing="2" fill="' + (gold ? '#3a2a08' : '#b8bcc6') + '">' + mem + ' · DATA CENTER</text>';
+    } else {
+      var oam = k === 'oam', two = /B200|B300/.test(n), dies = '', hbm = '', caps = '';
+      var bx = 60, by = 12, bw = 300, bh = 176;
+      for (var c = 0; c < 70; c++) caps += '<rect x="' + (bx + 10 + (c * 37) % (bw - 20)) + '" y="' + (by + 8 + ((c * 53) % 6) * 2 + (c % 2 ? bh - 26 : 0)) + '" width="4" height="2.4" fill="#b98a3c" opacity=".8"/>';
+      if (oam) {
+        dies = '<rect x="140" y="52" width="140" height="96" rx="6" fill="#0b0b0e" stroke="#6b6f7a"/>';
+        for (var r = 0; r < 2; r++) for (var q = 0; q < 4; q++) dies += '<rect x="' + (148 + q * 33) + '" y="' + (60 + r * 44) + '" width="28" height="38" rx="2" fill="url(#' + u + 'c)"/>';
+        for (var h = 0; h < 4; h++) hbm += '<rect x="112" y="' + (56 + h * 23) + '" width="22" height="19" rx="2" fill="#1a1c22" stroke="#555a66"/><rect x="286" y="' + (56 + h * 23) + '" width="22" height="19" rx="2" fill="#1a1c22" stroke="#555a66"/>';
+      } else if (two) {
+        dies = '<rect x="118" y="54" width="184" height="92" rx="6" fill="#0b0b0e" stroke="#6b6f7a"/><rect x="128" y="64" width="78" height="72" rx="3" fill="url(#' + u + 'c)"/><rect x="214" y="64" width="78" height="72" rx="3" fill="url(#' + u + 'c)"/>';
+        for (var h2 = 0; h2 < 4; h2++) hbm += '<rect x="' + (126 + h2 * 42) + '" y="34" width="36" height="16" rx="2" fill="#1a1c22" stroke="#555a66"/><rect x="' + (126 + h2 * 42) + '" y="150" width="36" height="16" rx="2" fill="#1a1c22" stroke="#555a66"/>';
+      } else {
+        var stacks = /V100/.test(n) ? 2 : 3;
+        dies = '<rect x="150" y="50" width="120" height="100" rx="6" fill="#0b0b0e" stroke="#6b6f7a"/><rect x="166" y="58" width="88" height="84" rx="3" fill="url(#' + u + 'c)"/>';
+        for (var h3 = 0; h3 < stacks; h3++) { var yy = 58 + h3 * (84 / stacks); hbm += '<rect x="124" y="' + yy + '" width="22" height="' + (84 / stacks - 5) + '" rx="2" fill="#1a1c22" stroke="#555a66"/><rect x="274" y="' + yy + '" width="22" height="' + (84 / stacks - 5) + '" rx="2" fill="#1a1c22" stroke="#555a66"/>'; }
+      }
+      s = '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="8" fill="url(#' + u + 'p)" stroke="' + (amd ? '#7a2a2e' : '#2f6b45') + '"/>' +
+        '<path d="M' + (bx + 14) + ' ' + (by + 30) + ' H' + (bx + 46) + ' V' + (by + 150) + ' M' + (bx + bw - 14) + ' ' + (by + 40) + ' H' + (bx + bw - 46) + ' V' + (by + 140) + '" stroke="' + (amd ? '#5a2226' : '#24553a') + '" stroke-width="2" fill="none"/>' +
+        caps + '<rect x="' + (bx + 6) + '" y="' + (by + 6) + '" width="8" height="8" rx="4" fill="#d8dbe2"/><rect x="' + (bx + bw - 14) + '" y="' + (by + 6) + '" width="8" height="8" rx="4" fill="#d8dbe2"/>' +
+        '<rect x="' + (bx + 6) + '" y="' + (by + bh - 14) + '" width="8" height="8" rx="4" fill="#d8dbe2"/><rect x="' + (bx + bw - 14) + '" y="' + (by + bh - 14) + '" width="8" height="8" rx="4" fill="#d8dbe2"/>' +
+        hbm + dies +
+        '<text x="210" y="' + (two ? 26 : 30) + '" text-anchor="middle" font-family="Inter,Arial" font-weight="800" font-size="11" letter-spacing="2.5" fill="' + (amd ? '#ff9a9a' : '#bfe6a0') + '">' + lbl + '</text>' +
+        '<text x="210" y="' + (two ? 182 : 176) + '" text-anchor="middle" font-family="Inter,Arial" font-weight="700" font-size="9.5" letter-spacing="2" fill="#c8ccd4" opacity=".8">' + mem + ' HBM · ' + (oam ? 'OAM MODULE' : 'SXM MODULE') + '</text>';
+    }
+    return '<svg class="g24-gpic-svg k-' + k + '" viewBox="0 0 420 200" aria-hidden="true">' + defs + s + '</svg>';
+  }
   function catalogGrid(gpus) {
     if (!gpus.length) return emptyState('No GPUs match', 'Try a different search or clear the filters.', '<button class="g24-btn ghost" type="button" data-action="gf-clear">Clear filters</button>');
     var per = 20, pages = Math.max(1, Math.ceil(gpus.length / per)), total = gpus.length;
@@ -1256,7 +1346,7 @@
       var cta = C.loggedIn ? '<a class="g24-btn" href="#/deploy?gpu=' + encodeURIComponent(g.id) + '">' + ico('rocket') + 'Deploy</a>' : '<a class="g24-btn" href="' + esc(C.loginUrl) + '">Sign in to deploy</a>';
       var name = g.name.replace(' (no capacity now)', ''), tier = g.memory_gb >= 80 ? 'Flagship' : g.memory_gb >= 40 ? 'Pro' : g.memory_gb >= 24 ? 'Performance' : 'Starter';
       var best = Math.min(g.secure_kobo || Infinity, g.community_kobo || Infinity);
-      return '<div class="g24-card lift g24-gpu-card g24-fcard" style="--i:' + (i % 20) + '"><div class="g24-fcard-top"><span class="g24-fcard-ico">' + ico('cpu') + '</span>' +
+      return '<div class="g24-card lift g24-gpu-card g24-fcard g24-gpic" style="--i:' + (i % 20) + '"><div class="g24-gpic-bg">' + gpuPic(g) + '</div><div class="g24-fcard-top"><span class="g24-fcard-ico">' + ico('cpu') + '</span>' +
         '<div class="grow"><h3>' + esc(name) + '</h3><div class="g24-muted">' + g.memory_gb + ' GB VRAM · ' + tier + '</div></div>' +
         '</div><div class="g24-fcard-price"><small>From</small><b>' + (isFinite(best) ? naira(best) : '—') + '</b><span>per hour</span>' +
         (g.unavailable ? '<span class="g24-pill warn">No capacity</span>' : '<span class="g24-pill ok">Available</span>') + '</div>' +
