@@ -104,6 +104,7 @@ class GPU24_Models
             'volume'           => max(0, min(2000, (int) ($m['volume'] ?? 0))),
             'volume_path'      => preg_match('#^/[\w./-]{1,120}$#', (string) ($m['volume_path'] ?? '')) ? (string) $m['volume_path'] : '/workspace',
             'env'              => self::clean_env($m['env'] ?? []),
+            'photo'            => sanitize_key((string) ($m['photo'] ?? '')),
             'args'             => array_slice(array_values(array_map('strval', array_filter((array) ($m['args'] ?? []), 'is_scalar'))), 0, 40),
         ];
     }

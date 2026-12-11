@@ -926,21 +926,60 @@
       '<b data-count="' + value + '" data-fmt="' + fmt + '">' + (fmt === 'naira' ? naira(value) : value) + '</b><small>' + esc(sub) + '</small></div>';
   }
 
+  /* Saved copies of the GPU and model lists: pages open at once from the copy kept on this device,
+     and a fresh copy is fetched in the background. Copies are dropped when the app version changes. */
+  function cacheGet(key, maxAge) {
+    try {
+      var c = JSON.parse(localStorage.getItem('g24c_' + key) || 'null');
+      if (c && c.v === C.version && Date.now() - c.t < maxAge) return c.d;
+    } catch (e) {}
+    return null;
+  }
+  function cachePut(key, data) {
+    try { localStorage.setItem('g24c_' + key, JSON.stringify({ v: C.version, t: Date.now(), d: data })); } catch (e) {}
+  }
+  function prepGpus(data) {
+    // GPUs reported as out of stock are labelled and moved to the end.
+    return (data.gpus || []).map(function (g) {
+      if (g.availability === 'NONE') { g.unavailable = true; g.name = g.name + ' (no capacity now)'; }
+      return g;
+    }).sort(function (a, b) { return (a.unavailable ? 1 : 0) - (b.unavailable ? 1 : 0); });
+  }
+  var fresh = {};
+  function dropCache() {
+    fresh = {};
+    try { ['gpus', 'models'].forEach(function (k) { localStorage.removeItem('g24c_' + k); }); } catch (e) {}
+  }
+  function refreshInBackground(key, apply) {
+    if (fresh[key]) return;
+    fresh[key] = true;
+    api(key).then(function (data) { cachePut(key, data); apply(data); }).catch(function () { fresh[key] = false; });
+  }
   async function ensureGpus() {
     if (!state.gpus) {
-      var data = await api('gpus');
-      // GPUs RunPod reports as out of stock are labelled and moved to the end.
-      state.gpus = (data.gpus || []).map(function (g) {
-        if (g.availability === 'NONE') { g.unavailable = true; g.name = g.name + ' (no capacity now)'; }
-        return g;
-      }).sort(function (a, b) { return (a.unavailable ? 1 : 0) - (b.unavailable ? 1 : 0); });
+      var saved = cacheGet('gpus', 10 * 60000);
+      if (saved) {
+        state.gpus = prepGpus(saved);
+        refreshInBackground('gpus', function (data) { state.gpus = prepGpus(data); });
+      } else {
+        var data = await api('gpus');
+        cachePut('gpus', data); fresh.gpus = true;
+        state.gpus = prepGpus(data);
+      }
     }
     return state.gpus;
   }
   async function ensureModels() {
     if (!state.models) {
-      var data = await api('models');
-      state.models = data;
+      var saved = cacheGet('models', 12 * 3600000);
+      if (saved) {
+        state.models = saved;
+        refreshInBackground('models', function (data) { state.models = data; });
+      } else {
+        var data = await api('models');
+        cachePut('models', data); fresh.models = true;
+        state.models = data;
+      }
     }
     return state.models;
   }
@@ -986,7 +1025,7 @@
     var ready = !!m.image;
     var icon = CAT_ICON[m.category] || 'code';
     var from = modelFrom(m);
-    return '<article class="g24-card g24-model g24-mcard g24-mcard-photo lift" data-model="' + esc(m.id) + '" data-bg="' + esc(C.assetsUrl + 'img/models/card/' + m.id + '.webp?v=1') + '">' +
+    return '<article class="g24-card g24-model g24-mcard g24-mcard-photo lift" data-model="' + esc(m.id) + '" data-bg="' + esc(C.assetsUrl + 'img/models/card/' + (m.photo || m.id) + '.webp?v=1') + '"' + photoHue(m) + '>' +
       '<span class="g24-mcard-bg" aria-hidden="true"></span>' +
       '<div class="g24-mcard-top"><div class="g24-model-ico">' + ico(icon) + '</div>' +
         '<div class="g24-mcard-title"><h3><a class="g24-model-link" href="#/market/' + esc(m.id) + '">' + esc(m.name) + '</a></h3>' +
@@ -1005,6 +1044,12 @@
     '</article>';
   }
 
+  /* Models that share a photo get a small, steady colour shift so neighbouring cards look different. */
+  function photoHue(m) {
+    if (!m.photo) return '';
+    var h = 0; for (var i = 0; i < m.id.length; i++) h = (h * 31 + m.id.charCodeAt(i)) % 360;
+    return ' style="--hue:' + (h - 180) + 'deg"';
+  }
   var marketPage = 1;
   function marketPer() { return 20; }
   function marketPager(pages, total, per) {
@@ -3155,7 +3200,7 @@
 
     return '<div class="g24-enter">' +
       '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Model Market</a>' +
-      '<figure class="g24-model-banner"><img src="' + esc(C.assetsUrl + 'img/models/' + m.id + '.jpg?v=3') + '" alt="Example of what you can create with ' + esc(m.name) + '" width="1280" height="534" decoding="async" onerror="this.parentNode.remove()">' +
+      '<figure class="g24-model-banner"><img src="' + esc(C.assetsUrl + 'img/models/' + (m.photo || m.id) + '.jpg?v=3') + '"' + photoHue(m) + ' alt="Example of what you can create with ' + esc(m.name) + '" width="1280" height="534" decoding="async" onerror="this.parentNode.remove()">' +
         '<figcaption><b>What you can create with ' + esc(m.name) + '</b><span>AI-generated example</span></figcaption></figure>' +
       '<section class="g24-model-hero"><div class="g24-model-hero-ico">' + ico(CAT_ICON[m.category] || 'code') + '</div>' +
         '<div class="grow"><div class="g24-model-badges"><span class="g24-free">Free to install</span>' + openBadge(m) + (m.consent_required ? '<span class="g24-tag warn-tag">Consent required</span>' : '') + '</div>' +
@@ -3646,7 +3691,7 @@
         if (res && typeof res.link === 'string' && /^https:\/\//.test(res.link)) { done('Opening checkout…'); window.location.href = res.link; return; }
         done(res && res.key ? 'Done. Copy your new key now, it is shown only once: ' + res.key : 'Done.');
         toast('Done');
-        state.gpus = null;
+        state.gpus = null; dropCache();
         if (a.after_route) openRoute(a.after_route); else render();
       }).catch(fail);
     }
@@ -3663,7 +3708,7 @@
     }
     if (a.kind === 'settings') {
       busy('Saving…');
-      return api('admin/settings', { method: 'POST', body: a.changes }).then(function () { state.gpus = null; done('Saved.'); toast('Settings saved'); }).catch(fail);
+      return api('admin/settings', { method: 'POST', body: a.changes }).then(function () { state.gpus = null; dropCache(); done('Saved.'); toast('Settings saved'); }).catch(fail);
     }
     if (a.kind === 'deposit') {
       busy('Working…');
@@ -4108,7 +4153,7 @@
         try { parsed = JSON.parse(f.json.value); } catch (ex) { err.textContent = 'Invalid JSON: ' + ex.message; return; }
         if (!Array.isArray(parsed)) { err.textContent = 'The catalogue must be a JSON array.'; return; }
         api('admin/models', { method: 'POST', body: { models: parsed } })
-          .then(function () { state.models = null; toast('Model Market saved'); render(); })
+          .then(function () { state.models = null; dropCache(); toast('Model Market saved'); render(); })
           .catch(function (ex) { err.textContent = ex.message; });
       });
     }
@@ -4139,7 +4184,7 @@
     'nav-back': function () { go(state.prevRoute || defaultRoute(state.mode)); },
     'nav-home': function () { go(defaultRoute(state.mode)); },
     'install-app': function () { var m = document.querySelector('.g24-user-menu'); if (m) m.remove(); closeSheet(); installApp(); },
-    'reload': function () { state.me = null; state.gpus = null; state.models = null; render(); },
+    'reload': function () { state.me = null; state.gpus = null; state.models = null; dropCache(); render(); },
     'user-menu': function (el) {
       var existing = document.querySelector('.g24-user-menu');
       if (existing) { existing.remove(); return; }
@@ -4421,7 +4466,7 @@
     },
     'models-reset': function () {
       if (!confirm('Reset the Model Market to the default catalogue?')) return;
-      api('admin/models', { method: 'POST', body: { models: [] } }).then(function () { state.models = null; toast('Reset'); render(); }).catch(function (e) { toast(e.message, 'err'); });
+      api('admin/models', { method: 'POST', body: { models: [] } }).then(function () { state.models = null; dropCache(); toast('Reset'); render(); }).catch(function (e) { toast(e.message, 'err'); });
     },
     'test-runpod': function () {
       api('admin/settings/test', { method: 'POST' })
@@ -4554,7 +4599,7 @@
 
   function saveSettings(body, okMsg) {
     api('admin/settings', { method: 'POST', body: body })
-      .then(function () { state.gpus = null; state.models = null; state.me = null; toast(okMsg); render(); })
+      .then(function () { state.gpus = null; state.models = null; dropCache(); state.me = null; toast(okMsg); render(); })
       .catch(function (e) { toast(e.message, 'err'); });
   }
 
