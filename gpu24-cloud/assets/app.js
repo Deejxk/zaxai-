@@ -66,6 +66,7 @@
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
     minimize: '<path d="M5 12h14"/>',
+    move: '<path d="M4 7h13l-3-3"/><path d="M20 17H7l3 3"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     bin: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-.9 13.1A2 2 0 0 1 16.1 21H7.9a2 2 0 0 1-2-1.9L5 6"/><path d="M10 11v6M14 11v6"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
@@ -764,6 +765,9 @@
       out += '<button class="g24-btn ghost sm" type="button" data-action="pod-stop" data-id="' + esc(p.id) + '" data-vol="' + (p.volume_gb || 0) + '" data-fee="' + (p.storage_hour_kobo || 0) + '" data-paid="' + esc(p.storage_paid_until || '') + '" aria-label="Pause pod">' + ico('pause') + 'Pause</button>';
     } else if (st !== 'TERMINATED') {
       out += '<button class="g24-btn sm" type="button" data-action="pod-start" data-id="' + esc(p.id) + '" aria-label="Resume pod">' + ico('play') + 'Resume</button>';
+    }
+    if ((st === 'RUNNING' || st === 'PENDING') && p.name && (!state.models || ((state.models.models) || []).some(function (m) { return m.id === p.name; }))) {
+      out += '<button class="g24-btn ghost sm" type="button" data-action="pod-move" data-id="' + esc(p.id) + '" aria-label="Move to another GPU" title="Move to another GPU">' + ico('move') + 'Move</button>';
     }
     if (st !== 'TERMINATED') {
       out += '<button class="g24-btn ghost sm" type="button" data-action="pod-terminate" data-id="' + esc(p.id) + '" aria-label="Delete pod" title="Delete pod">' + ico('trash') + '</button>';
@@ -3678,6 +3682,7 @@
      exact error, what it means in plain words and what to do next. The assistant sees it on the next turn. */
   function errHelp(msg, status) {
     var t = String(msg || '');
+    if (/busy or unavailable|cuda error|cuda-capable|ecc error|gpu (?:is )?faulty|hardware fault/i.test(t)) return { hint: 'The GPU machine itself is faulty, not your settings. Open the pod and tap Move to move your model to a healthy GPU, or ask me to do it.' };
     if (/no longer any instances|not available|no capacity|sold out|out of stock|no gpu that fits/i.test(t)) return { hint: 'That GPU was just taken by someone else. Pick another GPU in the list on the card and tap the button again, or ask me to choose one that is in stock now.' };
     if (/wallet|balance|insufficient|add funds|not enough/i.test(t)) return { hint: 'Your wallet does not have enough for one hour on this GPU. Add funds, then tap the button again, or ask me for a cheaper GPU.', fund: true };
     if (/consent|acceptable-use/i.test(t)) return { hint: 'Tick the consent box on the card to confirm you have permission from the people in the photos, voices or videos, then tap the button again.' };
@@ -4506,6 +4511,19 @@
         : '<p>GPU billing stops now. This pod has no saved storage, so files inside it may not be kept.</p>';
       openModal({ title: 'Pause this pod?', body: body, submit: 'Pause pod',
         onSubmit: function () { return api('pods/' + encodeURIComponent(el.dataset.id) + '/pause', { method: 'POST' }).then(function () { toast('Pod paused. Your files are saved.'); state.me = null; render(); }); } });
+    },
+    'pod-move': function (el) {
+      openModal({
+        title: 'Move to another GPU?',
+        body: '<p>Use this if the model shows a GPU error or will not start. GPU24 starts the same model on a fresh machine with the same GPU, then deletes this pod.</p><p class="g24-muted">Files saved inside this pod are not copied. Setup on the new machine is free; you only pay GPU time.</p>',
+        submit: 'Move my model',
+        onSubmit: function () {
+          return api('pods/' + encodeURIComponent(el.dataset.id) + '/move', { method: 'POST', body: {} }).then(function (np) {
+            toast('Moved. Your model is starting on a new GPU.'); state.me = null; dropCache();
+            if (np.open_url && /[?&]open=/.test(np.open_url)) location.href = np.open_url; else go('pods/' + np.id);
+          });
+        },
+      });
     },
     'pod-terminate': function (el) {
       openModal({

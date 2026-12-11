@@ -97,10 +97,83 @@ def status_now():
     return out
 
 
+GPU_FAULT = ("busy or unavailable", "no cuda gpus are available", "cuda driver initialization failed",
+             "uncorrectable ecc", "unknown error", "device not ready", "found no nvidia driver",
+             "cuda-capable device", "illegal memory access", "launch failure", "nvml")
+GPU_FAULT_TEXT = ("This GPU server has a hardware fault: its graphics card is locked or not responding. "
+                  "It is a problem with the machine, not with your settings. Tap Move to another GPU and "
+                  "GPU24 starts your model on a healthy machine.")
+
+
+def gpu_fault(text):
+    t = str(text).lower()
+    return any(k in t for k in GPU_FAULT)
+
+
+def free_gpu():
+    """Stop other programs of ours that still hold the GPU (an older copy of this server, a notebook kernel)."""
+    import subprocess
+    me = os.getpid()
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except Exception:  # noqa: BLE001
+        out = ""
+    for line in out.split():
+        try:
+            pid = int(line.strip())
+        except ValueError:
+            continue
+        if pid != me and pid > 1:
+            try:
+                os.kill(pid, 9)
+                print("stopped process %d that held the GPU" % pid, flush=True)
+            except Exception:  # noqa: BLE001
+                pass
+    try:
+        # a card left in exclusive mode only lets one program in; ask for the shared mode (allowed on some hosts)
+        subprocess.run(["nvidia-smi", "-c", "0"], capture_output=True, timeout=20)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def gpu_ok():
+    """Try the GPU in a separate process: a failed start inside this process could not be retried."""
+    import subprocess
+    code = ("import torch;x=torch.ones(256,256,device='cuda');(x@x).sum().item();"
+            "torch.cuda.synchronize();print('gpu ok', torch.cuda.get_device_name(0))")
+    try:
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+    out = (r.stdout or "") + (r.stderr or "")
+    print(out.strip()[-400:], flush=True)
+    return r.returncode == 0, out.strip().splitlines()[-1] if out.strip() else "no output"
+
+
+def check_gpu():
+    """Wait for a healthy GPU: up to 6 tries over about 2 minutes, clearing anything that holds it."""
+    last = ""
+    for i in range(6):
+        ok, last = gpu_ok()
+        if ok:
+            return True, ""
+        STATUS.update(state="loading", detail="Waiting for the GPU to become free (try %d of 6)" % (i + 2), step=1)
+        free_gpu()
+        time.sleep(8 + i * 4)
+    return False, last
+
+
 def load(source, weights):
     global MODEL, TYPES
     LOAD_T0[0] = time.time()
-    STATUS.update(state="loading", detail="Loading the model", step=1, expect=expected_start())
+    STATUS.update(state="loading", detail="Checking the GPU", step=1, expect=expected_start())
+    ok, why = check_gpu()
+    if not ok:
+        print("GPU FAULT: %s" % why, flush=True)
+        STATUS.update(state="error", code="gpu_fault", detail=GPU_FAULT_TEXT, why=str(why)[:300])
+        return
+    STATUS.update(state="loading", detail="Loading the model", step=1)
     try:
         sys.path.insert(0, str(source / "reactor"))
         import edenlive_model as em
@@ -151,7 +224,10 @@ def load(source, weights):
         print("GPU24 LIVE READY in %.0fs" % (time.time() - LOAD_T0[0]), flush=True)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
-        STATUS.update(state="error", detail=str(e)[:300])
+        if gpu_fault(e):
+            STATUS.update(state="error", code="gpu_fault", detail=GPU_FAULT_TEXT, why=str(e)[:300])
+        else:
+            STATUS.update(state="error", detail=str(e)[:300])
 
 
 class Model5:
@@ -1893,6 +1969,10 @@ async def run(sess):
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             sess.running = False
+            if gpu_fault(e):
+                STATUS.update(state="error", code="gpu_fault", detail=GPU_FAULT_TEXT, why=str(e)[:300])
+                await sess.send(type="status", **status_now())
+                return
             await loop.run_in_executor(EX, MODEL.reset)
             await sess.send(type="error", message="The model stopped: %s. Press Go live to start again." % str(e)[:200])
             continue
@@ -2038,6 +2118,7 @@ async def status(request):
 async def index(request):
     page = PAGE.replace("1280/704", "%d/%d" % (W, H)).replace('width="1280" height="704"', 'width="%d" height="%d"' % (W, H))
     page = page.replace("Full 1280 x 704", "Full %d x %d" % (W, H)).replace("__MODEL__", KIND.upper())
+    page = page.replace("__PODID__", "".join(c for c in os.environ.get("RUNPOD_POD_ID", "") if c.isalnum()))
     return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
 
@@ -2070,6 +2151,8 @@ main{max-width:1240px;margin:0 auto;padding:18px;display:grid;grid-template-colu
 .boot .num b{font-size:44px;font-weight:800;letter-spacing:.5px;font-variant-numeric:tabular-nums;line-height:1}
 .boot .num small{font-size:12px;color:#a9a6c4;margin-top:6px;text-transform:uppercase;letter-spacing:1.4px}
 .boot.done .ring .bar{stroke:#35d08a;filter:none}.boot.done .ring svg{filter:drop-shadow(0 0 12px rgba(53,208,138,.45))}.boot.done .num b{color:#35d08a;animation:pop .5s ease}
+.boot.err{overflow:auto;align-items:flex-start}.boot.err ol,.boot.err .line,.boot.err .tip{display:none}.boot.err .sub{overflow-wrap:anywhere}
+.bootmv{margin:4px 0 0}.bootmv button{width:100%;min-height:48px;border:0;border-radius:14px;padding:12px 18px;font:inherit;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(180deg,#a094ff,#6a58e8);cursor:pointer;box-shadow:0 10px 26px -14px rgba(139,124,246,.95)}.bootmv button:disabled{opacity:.6;cursor:wait}.bootmv small{display:block;margin-top:8px;color:#a9a6c4;font-size:12.5px;line-height:1.45}
 .boot .side{max-width:360px}.boot h4{margin:0 0 4px;font-size:20px}.boot .sub{margin:0 0 14px;color:#b9b6d3;font-size:14px}
 .boot ol{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
 .boot li{display:flex;align-items:center;gap:10px;font-size:14px;color:#77748f;transition:color .3s}
@@ -2082,7 +2165,7 @@ main{max-width:1240px;margin:0 auto;padding:18px;display:grid;grid-template-colu
 .boot .tip{margin:12px 0 0;font-size:12.5px;color:#8f8cab}
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 @keyframes pop{0%{transform:scale(.7)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
-@media(max-width:700px){.boot{flex-direction:column;gap:8px;padding:10px}.boot .ring{width:92px;height:92px}.boot .ring .spin{inset:-5px}.boot .num b{font-size:24px}.boot .num small{font-size:9px;margin-top:3px}.pill{white-space:nowrap}.boot h4{font-size:16px;text-align:center}.boot .sub{text-align:center;font-size:12.5px;margin-bottom:8px}.boot ol,.boot .tip{display:none}}
+@media(max-width:700px){.boot{flex-direction:column;gap:8px;padding:10px}.boot .ring{width:92px;height:92px}.boot .ring .spin{inset:-5px}.boot .num b{font-size:24px}.boot .num small{font-size:9px;margin-top:3px}.pill{white-space:nowrap}.boot h4{font-size:16px;text-align:center}.boot .sub{text-align:center;font-size:12.5px;margin-bottom:8px}.boot ol,.boot .tip{display:none}.boot.err .ring{display:none}.boot.err{justify-content:center;padding:14px}.boot.err .sub{font-size:12px;margin-bottom:10px}.bootmv button{min-height:44px;font-size:15px}.bootmv small{font-size:11.5px;text-align:center}}
 @media(prefers-reduced-motion:reduce){.boot *{animation:none!important}}
 .hold{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(5,5,9,.62);color:#fff;text-align:center;padding:20px;z-index:3}
 .hold[hidden]{display:none}.hold b{font-size:64px;line-height:1;font-weight:800}.hold span{font-size:16px;color:#d6d6e2;max-width:420px}
@@ -2118,7 +2201,7 @@ button.stop{background:#ef4444;color:#fff}
     <canvas id="out" width="1280" height="704"></canvas>
     <div class="hint" id="hint">Choose a face photo, turn on your camera and press Go live.<br>Hold still and look at the camera for 3 seconds while the opening picture is taken.</div>
     <div class="boot" id="boot"><div class="ring"><div class="spin"></div><svg viewBox="0 0 120 120"><defs><linearGradient id="bootg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c6cff"/><stop offset="1" stop-color="#d4ccff"/></linearGradient></defs><circle class="trk" cx="60" cy="60" r="52"/><circle class="bar" id="bootbar" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg><div class="num"><b id="bootn">--:--</b><small id="bootl">until ready</small></div></div>
-      <div class="side"><h4 id="booth">Getting EdenLive __MODEL__ ready</h4><p class="sub" id="boots">Connecting to your GPU</p>
+      <div class="side"><h4 id="booth">Getting EdenLive __MODEL__ ready</h4><p class="sub" id="boots">Connecting to your GPU</p><div class="bootmv" id="bootmv" hidden><button type="button" id="bootmove">Move to another GPU</button><small id="bootmvt">Your model starts again on a healthy machine. The faulty pod is deleted and you stop paying for it.</small></div>
       <ol><li id="bs1"><i></i>Loading the model</li><li id="bs2"><i></i>Tuning it for this GPU</li><li id="bs3"><i></i>Warming up</li><li id="bs4"><i></i>Ready to go live</li></ol>
       <div class="line"><span id="bootline"></span></div><p class="tip">While you wait, choose your photo and turn on your camera. Go live opens up the moment the countdown ends.</p></div></div>
     <div class="hold" id="hold" hidden><b id="holdn">3</b><span id="holdt">Hold still and look straight at the camera</span></div>
@@ -2178,7 +2261,7 @@ function bootStatus(d){
     $('bootbar').style.strokeDashoffset='0';$('bootline').style.width='100%';$('booth').textContent='EdenLive __MODEL__ is ready';$('boots').textContent='Press Go live when your photo and camera are set.';
     clearTimeout(bootHide);bootHide=setTimeout(function(){b.classList.add('gone');setTimeout(function(){b.hidden=true},650)},1800);return}
   b.hidden=false;b.classList.remove('gone','done');
-  if(d.state==='error'){clearInterval(bootTick);bootTick=null;$('bootn').textContent='!';$('bootl').textContent='problem';$('booth').textContent='The model could not start';$('boots').textContent=d.detail||'';return}
+  if(d.state==='error'){clearInterval(bootTick);bootTick=null;b.classList.add('err');$('bootn').textContent='!';$('bootl').textContent='problem';var gf=d.code==='gpu_fault';$('booth').textContent=gf?'This GPU machine is faulty':'The model could not start';$('boots').textContent=d.detail||'';$('bootmv').hidden=!gf;return}
   if(typeof d.left==='number'){bootEnd=performance.now()+d.left*1000;bootTotal=d.total||bootTotal}
   bootSteps(d.step||1);$('boots').textContent=(d.detail||'Starting')+'\u2026';
   if(!bootTick)bootTick=setInterval(bootDraw,250);bootDraw();
@@ -2274,6 +2357,9 @@ $('go').onclick=function(){
   ws.send(JSON.stringify({type:'start',image:refData,prompt:$('prompt').value,quality:$('quality').value,fit:$('fit').value,background:$('bg').value,still:$('still').checked,hair:$('hair').checked,video:canVideo,seed:Math.floor(Math.random()*1e9)}));
 };
 $('upd').onclick=function(){if(live&&$('prompt').value.trim()){ws.send(JSON.stringify({type:'prompt',prompt:$('prompt').value}));msg('Look updated. It changes over the next few seconds.')}};
+$('bootmove').onclick=function(){var b=this;b.disabled=true;b.textContent='Moving your model\u2026';$('bootmvt').textContent='Starting a fresh GPU. This page switches over by itself.';
+  if(window.parent!==window){parent.postMessage({g24:'move-gpu'},'*')}else{location.href='https://gpu24.cloud/gpu24/#/pods/__PODID__'}};
+window.addEventListener('message',function(e){if(e.source!==window.parent||!e.data||e.data.g24!=='move-failed')return;var b=$('bootmove');b.disabled=false;b.textContent='Move to another GPU';$('bootmvt').textContent=String(e.data.message||'Could not move. Try again.').slice(0,300)});
 $('fs').onclick=function(){var el=$('stage');if(document.fullscreenElement){document.exitFullscreen()}else if(el.requestFullscreen){el.requestFullscreen()}else if(el.webkitRequestFullscreen){el.webkitRequestFullscreen()}};
 connect();
 })();

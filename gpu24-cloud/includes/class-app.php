@@ -105,6 +105,16 @@ h1{font-size:20px;margin:6px 0 4px;letter-spacing:-.01em}p{margin:0 auto;color:#
 <script>
 (function(){
 var T=<?php echo wp_json_encode($target . '/' . ($token === '' ? '' : ((int) $port === 8888 ? 'lab?token=' : '?key=') . rawurlencode($token))); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
+var MV=<?php echo wp_json_encode(esc_url_raw(rest_url('gpu24/v1/pods/' . preg_replace('/[^A-Za-z0-9]/', '', $pod) . '/move'))); ?>,NC=<?php echo wp_json_encode(is_user_logged_in() ? wp_create_nonce('wp_rest') : ''); ?>,moving=false;
+window.addEventListener('message',function(e){
+  var f=document.querySelector('#stage iframe');if(!f||e.source!==f.contentWindow||!e.data||e.data.g24!=='move-gpu'||moving)return;
+  moving=true;$('st').style.display='';$('st').className='st';$('stt').textContent='Moving to a new GPU';
+  function bad(m){moving=false;$('stt').textContent='Move failed';try{f.contentWindow.postMessage({g24:'move-failed',message:m},'*')}catch(x){}}
+  fetch(MV,{method:'POST',credentials:'same-origin',headers:{'X-WP-Nonce':NC,'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})}).then(function(x){
+    if(!x.ok||!x.d||!x.d.open_url){bad((x.d&&x.d.message)||'Could not move your model. Try again.');return}
+    location.replace(x.d.open_url);
+  }).catch(function(){bad('Network problem. Check your connection and try again.')});
+});
 function $(i){return document.getElementById(i)}
 var timer=setInterval(function(){if(done)return;var s=Math.floor((Date.now()-t0)/1000);$('t').textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2)},1000);
 function ready(){done=true;clearInterval(timer);$('st').className='st ok';$('stt').textContent='Ready'}

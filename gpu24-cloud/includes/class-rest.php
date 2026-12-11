@@ -57,6 +57,7 @@ class GPU24_REST
         register_rest_route($ns, '/open/(?P<id>[A-Za-z0-9]+)/(?P<port>\d{2,5})', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'open_check'], 'permission_callback' => '__return_true',
         ]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/move', ['methods' => 'POST', 'callback' => [__CLASS__, 'pods_move'], 'permission_callback' => $u]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/live', ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_live'], 'permission_callback' => $u]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/logs', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'pods_logs'], 'permission_callback' => $u,
@@ -606,6 +607,66 @@ class GPU24_REST
         ]);
 
         return rest_ensure_response(self::format_pod(self::find_pod((string) $pod['id'])));
+    }
+
+    /**
+     * Move a Model Market pod off a faulty machine: start the same model on a fresh pod of the same GPU
+     * (the other cloud if that GPU is gone), then delete the old pod. The new pod is made while the old
+     * one still holds its GPU, so it cannot land on the same broken card.
+     */
+    public static function pods_move(WP_REST_Request $request)
+    {
+        $row = self::find_pod($request['id']);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $model = GPU24_Models::find(sanitize_key((string) $row->name));
+        if (!$model || $model['image'] === '') {
+            $model = GPU24_Models::find_by_image((string) $row->image);
+        }
+        if (!$model || empty($model['id'])) {
+            return self::error('gpu24_invalid', 'Only models from the Model Market can be moved. Delete this pod and start a new one.', 400);
+        }
+        $clouds = array_values(array_unique([strtoupper((string) $row->cloud_type), 'SECURE', 'COMMUNITY']));
+        $made = null;
+        foreach ($clouds as $cloud) {
+            $sub = new WP_REST_Request('POST', '/' . self::NS . '/pods');
+            $sub->set_body_params([
+                'model_id' => $model['id'], 'gpu_id' => (string) $row->gpu_id, 'gpu_count' => (int) $row->gpu_count,
+                'cloud_type' => $cloud, 'name' => $model['id'], 'consent' => true,
+            ]);
+            $made = self::pods_store($sub);
+            if (!is_wp_error($made)) {
+                break;
+            }
+            $code = $made->get_error_code();
+            if ($code === 'gpu24_insufficient_funds' || $code === 'gpu24_consent') {
+                return $made;
+            }
+        }
+        if (is_wp_error($made)) {
+            return self::error('gpu24_unavailable', 'No other ' . $row->gpu_name . ' is free right now. Delete this pod and start the model on another GPU.', 409);
+        }
+        $new = $made instanceof WP_REST_Response ? $made->get_data() : $made;
+        // Remove the faulty pod (its charges are settled as with a normal delete).
+        $old = GPU24_Cloud::client()->delete_pod($row->pod_id);
+        if (!is_wp_error($old) || (int) ($old->get_error_data()['status'] ?? 0) === 404) {
+            global $wpdb;
+            GPU24_Billing::charge_storage($row);
+            GPU24_Billing::settle($row);
+            $wpdb->update($wpdb->prefix . 'gpu24_pods', ['status' => 'TERMINATED', 'last_billed_at' => null], ['id' => $row->id]);
+        }
+        GPU24_Push::unwatch((int) $row->user_id, $row->pod_id);
+        $port = 0;
+        foreach ((array) ($new['connect'] ?? []) as $c) {
+            if (!empty($c['url']) && (int) $c['port'] !== 8888) {
+                $port = (int) $c['port'];
+                break;
+            }
+        }
+        $new['moved_from'] = $row->pod_id;
+        $new['open_url'] = $port ? add_query_arg(['open' => $new['id'], 'port' => $port], home_url('/gpu24/')) : home_url('/gpu24/#/pods/' . $new['id']);
+        return rest_ensure_response($new);
     }
 
     public static function pods_action(WP_REST_Request $request)
