@@ -1907,7 +1907,7 @@ exec /app/llama-server
         'disk' => 10,
         'volume' => 50,
         'volume_path' => '/workspace',
-        'env' => ['PACKAGES' => 'python=3.11 setuptools=69.5 cxx-compiler gxx=10 cuda-toolkit -c nvidia/label/cuda-12.8.0'],
+        'env' => ['PACKAGES' => 'python=3.11 setuptools=69.5'],
         'args' => [],
         'about' => 'A full development machine in your browser: VS Code, JupyterLab, Conda and SSH. Set up any AI project the way you would on your own computer.',
         'uses' => ['Code in VS Code in the browser', 'Manage Python environments with Conda', 'Run notebooks alongside your editor', 'Host your own web app on a spare port'],
