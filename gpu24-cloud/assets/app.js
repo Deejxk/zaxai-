@@ -3294,6 +3294,7 @@
     'I want to clone my voice for a podcast',
     'Test my server and tell me if it is ready',
     'How much is in my wallet and what am I paying for?',
+    'Open my pods and pause anything that is idle',
   ];
 
   async function viewAssistant() {
@@ -3319,15 +3320,15 @@
   }
 
   function welcomeHtml() {
-    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + ico('spark') + '</div><h2>How can I help?</h2>' +
-      '<p class="g24-muted">Type or speak. I can set up a server for you, test it, pause it, check your wallet and answer anything about GPU24.</p>' +
+    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + gpuArt() + '</div><h2>How can I help?</h2>' +
+      '<p class="g24-muted">Type or speak. I can open any page, set up and test servers, manage your wallet, API keys and serverless endpoints' + (C.isAdmin ? ', run the admin panel' : '') + ' and answer anything about GPU24. Anything that costs money or deletes something waits for your confirm.</p>' +
       '<div class="g24-suggest">' + SUGGESTIONS.map(function (s) {
         return '<button type="button" class="g24-suggest-btn" data-action="suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>';
       }).join('') + '</div></div>';
   }
 
   function typingHtml() {
-    return '<div class="g24-bubble bot typing"><span class="avatar">' + ico('spark') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
+    return '<div class="g24-bubble bot typing"><span class="avatar">' + gpuArt('av') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
   }
 
   function chatText(t) {
@@ -3343,8 +3344,9 @@
     var who = m.role === 'user' ? 'me' : 'bot';
     var body = '<p>' + chatText(m.content) + '</p>';
     if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
-    var cards = msgActions(m).map(function (a, j) { return actionCard(a, i, j); }).join('');
-    return '<div class="g24-bubble bot"><span class="avatar">' + ico('spark') + '</span><div class="g24-bubble-body">' + body + cards + '</div></div>';
+    var cards = msgActions(m).map(function (a, j) { return actionCard(a, i, j); }).join('') +
+      (m.opened ? '<a class="g24-ai-opened" href="#/' + esc(m.opened) + '" data-action="ai-close">' + ico('check') + 'Opened ' + esc(pageName(m.opened)) + '</a>' : '');
+    return '<div class="g24-bubble bot"><span class="avatar">' + gpuArt('av') + '</span><div class="g24-bubble-body">' + body + cards + '</div></div>';
   }
 
   var SETTING_LABEL = {
@@ -3369,6 +3371,11 @@
     j = j || 0;
     if (a.kind === 'open_page') {
       return '<a class="g24-btn ghost g24-action-link" href="#/' + esc(a.route) + '">' + esc(a.label || 'Open') + ico('chevron') + '</a>';
+    }
+    if (a.kind === 'navigate' || a.kind === 'theme') return '';
+    if (a.kind === 'api') {
+      return simpleCard(i, j, a, a.danger ? 'trash' : 'check', a.title, a.method === 'DELETE' ? 'This removes it' : '',
+        (a.details || []).map(function (d) { return [d, '']; }), ico(a.danger ? 'trash' : 'check') + 'Confirm', a.danger ? 'This cannot be undone.' : 'Nothing changes until you confirm.', a.danger);
     }
     if (a.kind === 'resume_pod') {
       return simpleCard(i, j, a, 'play', 'Resume ' + a.name, a.gpu_name, [['GPU rental', hourly(a.rate_kobo)]], ico('play') + 'Confirm &amp; resume', 'GPU billing starts again when you confirm.');
@@ -3412,16 +3419,19 @@
   function paintChat(scrollToEnd) {
     var box = document.getElementById('g24-chat');
     if (!box) return;
-    var scroller = document.getElementById('g24-chat-scroll');
+    var host = document.getElementById('g24-ai-body');
+    if (!host) return;
     var prevInput = document.getElementById('g24-chat-input');
     var draft = prevInput ? prevInput.value : '';
-    view.innerHTML = '<div class="g24-edge-pad g24-enter">' + assistantHtml() + '</div>';
+    var focused = document.activeElement === prevInput;
+    host.innerHTML = assistantHtml();
     var input = document.getElementById('g24-chat-input');
     input.value = draft;
     fitInput(input);
+    if (focused) input.focus({ preventScroll: true });
     var sc = document.getElementById('g24-chat-scroll');
     if (scrollToEnd && sc) sc.scrollTop = sc.scrollHeight;
-    void scroller;
+    aiFab();
   }
 
   function fitInput(el) {
@@ -3436,9 +3446,17 @@
     chat.busy = true;
     saveChat();
     paintChat(true);
-    api('assistant', { method: 'POST', body: { messages: chat.msgs.map(function (m) { return { role: m.role, content: m.content }; }) } })
+    var nav = null, reply = '';
+    var page = { route: currentRoute(), text: (view.innerText || '').replace(/\s+\n/g, '\n').slice(0, 4000) };
+    api('assistant', { method: 'POST', body: { page: page, messages: chat.msgs.map(function (m) { return { role: m.role, content: m.content }; }) } })
       .then(function (res) {
-        chat.msgs.push({ role: 'assistant', content: res.reply || 'Here is what I suggest.', action: res.action || null, actions: res.actions || null });
+        var acts = (res.actions || []).filter(function (a) {
+          if (a.kind === 'theme') { setTheme(a.theme); return false; }
+          if (a.kind === 'navigate') { nav = a.route; return false; }
+          return true;
+        });
+        reply = res.reply || 'Done.';
+        chat.msgs.push({ role: 'assistant', content: reply, action: res.action || null, actions: acts.length ? acts : null, opened: nav || undefined });
       })
       .catch(function (e) {
         chat.msgs.push({ role: 'assistant', content: e.message || 'Something went wrong. Please try again.' });
@@ -3447,6 +3465,13 @@
         chat.busy = false;
         saveChat();
         paintChat(true);
+        aiFab();
+        if (!aiIsOpen() && reply) aiPeek(reply);
+        if (nav) {
+          openRoute(nav);
+          var last = chat.msgs[chat.msgs.length - 1];
+          if (!(last.actions && last.actions.length)) setTimeout(function () { closeAI(); aiPeek(reply); }, 900);
+        }
       });
   }
 
@@ -3467,6 +3492,16 @@
       paintChat(false);
     }
 
+    if (a.kind === 'api') {
+      busy('Working…');
+      return api(a.path, { method: a.method, body: a.method === 'DELETE' ? undefined : a.body }).then(function (res) {
+        if (res && typeof res.link === 'string' && /^https:\/\//.test(res.link)) { done('Opening checkout…'); window.location.href = res.link; return; }
+        done(res && res.key ? 'Done. Copy your new key now, it is shown only once: ' + res.key : 'Done.');
+        toast('Done');
+        state.gpus = null;
+        if (a.after_route) openRoute(a.after_route); else render();
+      }).catch(fail);
+    }
     if (a.kind === 'resume_pod') {
       busy('Resuming…');
       return api('pods/' + a.pod_id + '/resume', { method: 'POST' }).then(function () { done('Resumed. It will be ready in a few minutes.'); toast(a.name + ' is resuming'); }).catch(fail);
@@ -3491,7 +3526,7 @@
       busy('Launching…');
       return api('pods', { method: 'POST', body: { gpu_id: a.gpu_id, gpu_count: a.gpu_count, cloud_type: a.cloud_type, image: a.image, name: a.name } }).then(function (pod) {
         a.done = 'Launched.'; if (!msg.actions) msg.actions = [a];
-        state.me = null; saveChat(); go('pods/' + pod.id);
+        state.me = null; saveChat(); closeAI(); go('pods/' + pod.id);
       }).catch(fail);
     }
 
@@ -3512,7 +3547,7 @@
       state.me = null;
       chat.msgs.push({ role: 'assistant', content: m.name + ' is installing on ' + gpu.name + '. Ask me to test it in a few minutes and I will check that it is ready.' });
       saveChat();
-      go('pods/' + pod.id);
+      closeAI(); go('pods/' + pod.id);
     }).catch(fail);
   }
 
@@ -3547,6 +3582,128 @@
     var input = document.getElementById('g24-chat-input');
     if (input) input.placeholder = chat.listening ? 'Listening… tap the mic to stop' : 'Tell me what you need…';
   }
+
+  /* ---------- Assistant widget: animated GPU button, full-screen panel ---------- */
+
+  function gpuArt(cls) {
+    var blades = function (cx) {
+      return [0, 72, 144, 216, 288].map(function (r) { return '<path transform="rotate(' + r + ' ' + cx + ' 23)" d="M' + cx + ' 23c-.6-2.6.4-5 2.9-6.1-.3 2.4-1.2 4.4-2.9 6.1z"/>'; }).join('');
+    };
+    return '<svg class="g24-gpu' + (cls ? ' ' + cls : '') + '" viewBox="0 0 48 48" aria-hidden="true">' +
+      '<rect class="g24-gpu-bracket" x="3" y="10" width="3.2" height="29" rx="1.2"/>' +
+      '<rect class="g24-gpu-body" x="6" y="12" width="39" height="22" rx="4.5"/>' +
+      '<rect class="g24-gpu-led" x="11" y="14.2" width="29" height="1.6" rx=".8"/>' +
+      '<rect class="g24-gpu-pins" x="12" y="34" width="20" height="3.6" rx="1"/>' +
+      '<g class="g24-gpu-fan"><circle cx="17.5" cy="23" r="6.6"/>' + blades(17.5) + '<circle class="hub" cx="17.5" cy="23" r="1.5"/></g>' +
+      '<g class="g24-gpu-fan b"><circle cx="33.5" cy="23" r="6.6"/>' + blades(33.5) + '<circle class="hub" cx="33.5" cy="23" r="1.5"/></g>' +
+      '</svg>';
+  }
+
+  var PAGE_NAMES = { dashboard: 'Dashboard', market: 'Model Market', catalog: 'Rent GPU', deploy: 'Deploy GPU', pods: 'My Pods', endpoints: 'Serverless',
+    history: 'History', transactions: 'Transactions', analytics: 'Analytics', billing: 'Wallet', 'api-keys': 'API Keys', docs: 'API Docs',
+    support: 'Support', settings: 'Settings', more: 'More', admin: 'Admin overview' };
+  function pageName(r) {
+    r = String(r || '');
+    if (PAGE_NAMES[r]) return PAGE_NAMES[r];
+    if (TITLES[r]) return TITLES[r][0];
+    if (r.indexOf('pods/') === 0) return 'pod ' + r.slice(5);
+    if (r.indexOf('market/') === 0) { var m = modelById(r.slice(7)); return m ? m.name : 'model'; }
+    return r.replace(/[-/]/g, ' ');
+  }
+  function openRoute(r) { if (currentRoute() === r) render(); else go(r); }
+  function aiIsOpen() { return !!document.getElementById('g24-ai'); }
+
+  function aiFab() {
+    var fab = document.getElementById('g24-ai-fab');
+    if (!C.loggedIn) { if (fab) fab.remove(); return; }
+    if (!fab) {
+      fab = document.createElement('button');
+      fab.id = 'g24-ai-fab'; fab.type = 'button'; fab.className = 'g24-ai-fab';
+      fab.setAttribute('data-action', 'ai-open');
+      fab.setAttribute('aria-label', 'Open the GPU24 AI assistant');
+      fab.innerHTML = '<span class="g24-ai-fab-ring" aria-hidden="true"></span>' + gpuArt();
+      document.body.appendChild(fab);
+    }
+    fab.classList.toggle('busy', chat.busy);
+    fab.hidden = aiIsOpen();
+  }
+
+  function aiPeek(text) {
+    var old = document.getElementById('g24-ai-peek');
+    if (old) old.remove();
+    if (!text) return;
+    var p = document.createElement('button');
+    p.id = 'g24-ai-peek'; p.type = 'button'; p.className = 'g24-ai-peek';
+    p.setAttribute('data-action', 'ai-open');
+    p.innerHTML = '<span>' + esc(text.length > 160 ? text.slice(0, 157) + '…' : text) + '</span><b>Tap to reply</b>';
+    document.body.appendChild(p);
+    setTimeout(function () { if (p.parentNode) { p.classList.add('out'); setTimeout(function () { p.remove(); }, 300); } }, 9000);
+  }
+
+  async function openAI() {
+    if (!C.loggedIn) return;
+    var peek = document.getElementById('g24-ai-peek'); if (peek) peek.remove();
+    closeSheet(true);
+    var box = document.getElementById('g24-ai');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'g24-ai'; box.className = 'g24-ai';
+      box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'GPU24 AI assistant');
+      box.innerHTML = '<header class="g24-ai-head">' +
+          '<span class="g24-ai-logo">' + gpuArt('sm') + '</span>' +
+          '<div class="g24-ai-title"><b>GPU24 Assistant</b><span id="g24-ai-where">' + esc('On ' + pageName(currentRoute() || defaultRoute(state.mode))) + '</span></div>' +
+          '<button class="g24-ai-btn" type="button" data-action="ai-new" aria-label="New chat" title="New chat">' + ico('plus') + '</button>' +
+          '<button class="g24-ai-btn" type="button" data-action="ai-close" aria-label="Close assistant" title="Close">✕</button>' +
+        '</header><div class="g24-ai-body" id="g24-ai-body"><div class="g24-chat" id="g24-chat"><div class="g24-chat-scroll">' + typingHtml() + '</div></div></div>';
+      document.body.appendChild(box);
+      requestAnimationFrame(function () { box.classList.add('open'); });
+    }
+    document.documentElement.classList.add('g24-lock', 'g24-ai-on');
+    aiFab();
+    try { await loadMe(); await ensureModels(); await ensureGpus(); } catch (e) {}
+    if (!document.getElementById('g24-ai')) return;
+    if (state.me && !state.me.assistant) {
+      document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + gpuArt() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Model Market</a></div>';
+      return;
+    }
+    paintChat(true);
+    syncViewport();
+    var ta = document.getElementById('g24-chat-input');
+    if (ta && window.matchMedia('(min-width: 961px)').matches) ta.focus({ preventScroll: true });
+  }
+
+  function closeAI() {
+    var box = document.getElementById('g24-ai');
+    if (!box) return;
+    if (recognizer && chat.listening) recognizer.stop();
+    box.classList.remove('open');
+    document.documentElement.classList.remove('g24-lock', 'g24-ai-on', 'g24-kb');
+    setTimeout(function () { if (box.parentNode) box.remove(); aiFab(); }, 220);
+    aiFab();
+    var fab = document.getElementById('g24-ai-fab'); if (fab) fab.hidden = false;
+  }
+
+  document.addEventListener('submit', function (e) {
+    if (e.target.id !== 'g24-chat-form') return;
+    e.preventDefault();
+    var ta = document.getElementById('g24-chat-input');
+    var v = ta ? ta.value : '';
+    if (ta) ta.value = '';
+    sendChat(v);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target.id === 'g24-chat-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      var f = document.getElementById('g24-chat-form');
+      if (f) { f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); }
+    }
+    if (e.key === 'Escape' && aiIsOpen() && document.getElementById('g24-modal').hidden) closeAI();
+  });
+  document.addEventListener('input', function (e) { if (e.target.id === 'g24-chat-input') fitInput(e.target); });
+  window.addEventListener('hashchange', function () {
+    var w = document.getElementById('g24-ai-where');
+    if (w) w.textContent = 'On ' + pageName(currentRoute());
+  });
 
   /* ---------- Router ---------- */
 
@@ -3596,6 +3753,11 @@
   async function render() {
     var token = ++state.token;
     var route = currentRoute();
+    if (route === 'assistant') {
+      openAI();
+      location.replace('#/' + (state.prevRoute || state.route || defaultRoute(state.mode)));
+      return;
+    }
     if (route && route !== state.route) { if (state.route && state.route !== 'assistant') state.prevRoute = state.route; state.route = route; }
 
     if (C.start === 'admin' && !C.isAdmin) {
@@ -3639,25 +3801,13 @@
     if (route === 'dashboard' || route === 'market') startAds(); else if (adTimer) { clearInterval(adTimer); adTimer = null; }
     if (route.indexOf('pods/') === 0) loadUsage();
     if (route.indexOf('endpoints/') === 0) svSync();
-    view.classList.toggle('g24-edge', route === 'assistant');
-    root.classList.toggle('g24-assist', route === 'assistant');
-    document.documentElement.classList.toggle('g24-lock', route === 'assistant');
+    document.documentElement.classList.toggle('g24-lock', aiIsOpen());
+    aiFab();
     syncViewport();
     if (route.indexOf('market/') === 0) {
       var ids = ['ml-gpu', 'ml-count', 'ml-cloud'];
       ids.forEach(function (x) { var el = document.getElementById(x); if (el) { el.addEventListener('change', updateModelCharges); el.addEventListener('input', updateModelCharges); } });
       updateModelCharges();
-    }
-    if (route === 'assistant') {
-      var f = document.getElementById('g24-chat-form');
-      var ta = document.getElementById('g24-chat-input');
-      if (f && ta) {
-        fitInput(ta);
-        ta.addEventListener('input', function () { fitInput(ta); });
-        ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit ? f.requestSubmit() : f.dispatchEvent(new Event('submit', { cancelable: true })); } });
-        f.addEventListener('submit', function (e) { e.preventDefault(); var v = ta.value; ta.value = ''; sendChat(v); });
-        var sc = document.getElementById('g24-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight;
-      }
     }
     if (route === 'market') {
       var s = document.getElementById('g24-model-search');
@@ -3767,6 +3917,12 @@
     'assistant-confirm': function (el) { confirmAssistantAction(Number(el.dataset.index), 0); },
     'assistant-do': function (el) { confirmAssistantAction(Number(el.dataset.index), Number(el.dataset.j || 0)); },
     'mic': function () { toggleMic(); },
+    'ai-open': function () { openAI(); },
+    'ai-close': function (el) { closeAI(); if (el.getAttribute('href')) openRoute(el.getAttribute('href').replace(/^#\/?/, '')); },
+    'ai-new': function () {
+      if (chat.busy) return;
+      chat.msgs = []; saveChat(); paintChat(true);
+    },
     'suggest': function (el) { sendChat(el.dataset.text); },
     'range': function (el) {
       if (el.dataset.scope === 'admin') adminRange = Number(el.dataset.range); else userRange = Number(el.dataset.range);

@@ -1039,7 +1039,9 @@ class GPU24_REST
         if (!is_array($messages)) {
             return self::error('gpu24_invalid', 'Send a list of messages.');
         }
-        $res = GPU24_Assistant::chat($messages);
+        $body = self::body($request);
+        $page = is_array($body['page'] ?? null) ? $body['page'] : [];
+        $res = GPU24_Assistant::chat($messages, $page);
         return is_wp_error($res) ? $res : rest_ensure_response($res);
     }
 }
