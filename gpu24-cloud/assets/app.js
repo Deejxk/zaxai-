@@ -779,6 +779,7 @@
 
   /* Dashboard banners: featured models, swipeable, auto-advance every 5 seconds */
   var ADS = [
+    { id: 'edenlive-5b-live', cam: true },
     { id: 'edenlive-5b', eden: true },
     { id: 'comfyui-flux', tag: 'Images', title: 'Flux image studio', line: 'Photorealistic pictures, clean hands and readable text from a prompt.', pts: ['Text to image', 'Posters and graphics', 'Ready workflows'], icon: 'image', bg: 'linear-gradient(135deg,#1e1b4b 0%,#6d28d9 55%,#c084fc 100%)' },
     { id: 'gpt-oss-120b', tag: 'AI chat API', title: 'GPT-OSS 120B', line: 'Run OpenAI\'s open model on your own GPU with a private API key.', pts: ['OpenAI-compatible API', 'No per-token fees', 'Your data stays yours'], icon: 'brain', bg: 'linear-gradient(135deg,#022c22 0%,#047857 55%,#34d399 100%)' },
@@ -830,6 +831,16 @@
     var list = ADS.filter(function (a) { return have[a.id]; });
     if (!list.length) return '';
     return '<section class="g24-ads" aria-label="Featured models"><div class="g24-ads-track" id="g24-ads-track">' + list.map(function (a, i) {
+      if (a.cam) {
+        return '<div class="g24-ad g24-ad-eden g24-ad-cam" style="background-image:url(' + esc((C.assetsUrl || '') + 'img/ad-edenlive-live.jpg') + ')">' +
+          '<div class="g24-ad-txt"><span class="g24-ad-tag g24-ad-live"><i></i>New · Live camera</span> <span class="g24-ad-tag">EdenLive 5B &amp; 14B</span>' +
+          '<h2>Go live as anyone, in real time</h2><p>Your webcam drives a realistic AI person that copies every move, blink and word. Stream it to Zoom, Google Meet, TikTok or YouTube Live as a virtual camera with OBS.</p>' +
+          '<ul><li>' + ico('check') + 'Wear the face from any photo</li><li>' + ico('check') + 'Follows your expressions live</li><li>' + ico('check') + 'Works as a virtual webcam</li></ul>' +
+          '<div class="g24-ad-btns"><a class="g24-ad-cta" href="#/market/edenlive-5b-live">' + ico('play') + 'Go live with 5B</a>' +
+          (have['edenlive-14b-live'] ? '<a class="g24-ad-cta alt" href="#/market/edenlive-14b-live">14B Live ' + ico('chevron') + '</a>' : '') + '</div></div>' +
+          '<div class="g24-cam-hud" aria-hidden="true"><span class="g24-cam-rec"><i></i>LIVE</span><span>1280 × 704 · real time</span></div>' +
+          '<div class="g24-cam-apps" aria-hidden="true"><b>Virtual cam</b><span>Zoom</span><span>Meet</span><span>OBS</span><span>TikTok Live</span></div></div>';
+      }
       if (a.eden) {
         return '<div class="g24-ad g24-ad-eden" style="background-image:url(' + esc((C.assetsUrl || '') + 'img/edenlive-banner.jpg') + ')">' +
           '<div class="g24-ad-txt"><span class="g24-ad-tag g24-ad-live"><i></i>New · EdenLive by VAST</span> <span class="g24-ad-tag">Open source</span>' +
@@ -936,6 +947,17 @@
 
   /* Model Market */
   var modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' };
+  var mfOpen = false; // the filter panel starts collapsed so the models get the space
+  function mfActive() { return (modelFilter.cat !== 'all' ? 1 : 0) + (modelFilter.vram !== '0' ? 1 : 0) + (modelFilter.consent !== 'all' ? 1 : 0); }
+  function setMf(open) {
+    mfOpen = !!open;
+    var l = document.getElementById('g24-mlayout'); if (l) l.classList.toggle('mf-open', mfOpen);
+    var b = document.getElementById('mf-toggle'); if (b) b.setAttribute('aria-expanded', String(mfOpen));
+  }
+  function mfBadge() {
+    var n = mfActive(), el = document.getElementById('mf-badge');
+    if (el) { el.textContent = n; el.hidden = !n; }
+  }
   var MF_VRAM = [['0', 'Any GPU size'], ['8', 'Runs on 8 GB'], ['12', 'Runs on 12 GB'], ['16', 'Runs on 16 GB'], ['24', 'Runs on 24 GB']];
   var MF_CONSENT = [['all', 'All models'], ['no', 'No consent needed'], ['yes', 'Consent required']];
   var MF_SORT = [['featured', 'Sort: Popular first'], ['price', 'Sort: Lowest GPU price'], ['vram', 'Sort: Smallest GPU first'], ['name', 'Sort: Name A to Z']];
@@ -1040,9 +1062,10 @@
         '<div class="g24-msearch">' + ico('search') + '<input type="search" id="g24-model-search" placeholder="Search ' + models.length + ' models, for example video, voice clone or Flux" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
         '<div class="g24-mstats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span><span><b>' + catList.length + '</b> categories</span><span><b>₦0</b> licence fees</span><span><b>1-click</b> deploy</span></div>' +
       '</section>' +
-      '<div class="g24-mlayout">' +
+      '<div class="g24-mlayout' + (mfOpen ? ' mf-open' : '') + '" id="g24-mlayout">' +
         '<aside class="g24-mside" id="g24-mside">' +
-          '<div class="g24-mside-head"><h3>Filters</h3><button type="button" class="g24-link-btn" data-action="mf-clear">Clear all</button></div>' +
+          '<div class="g24-mside-head"><h3>Filters</h3><button type="button" class="g24-link-btn" data-action="mf-clear">Clear all</button>' +
+            '<button type="button" class="g24-mside-x" data-action="mf-toggle" aria-label="Hide filters" title="Hide filters">' + ico('chevron') + '</button></div>' +
           '<div class="g24-mside-block"><h4>Category</h4><div class="g24-mcats">' + catList.map(function (c) {
             return '<button type="button" class="g24-mcat g24-cat-btn" data-action="cat" data-cat="' + esc(c[0]) + '" aria-pressed="' + (modelFilter.cat === c[0]) + '">' + ico(c[2]) + '<span>' + esc(c[1]) + '</span><em>' + c[3] + '</em></button>';
           }).join('') + '</div></div>' +
@@ -1050,7 +1073,7 @@
           '<div class="g24-mside-block"><h4>Consent</h4>' + mfGroup('consent', [['all', 'All'], ['no', 'Not needed'], ['yes', 'Required']]) + '</div>' +
         '</aside>' +
         '<div class="g24-mmain">' +
-          '<div class="g24-mbar"><button type="button" class="g24-btn ghost sm g24-mfilter-toggle" data-action="mf-toggle">' + ico('list') + 'Filters</button>' +
+          '<div class="g24-mbar"><button type="button" class="g24-btn ghost sm g24-mfilter-toggle" id="mf-toggle" data-action="mf-toggle" aria-controls="g24-mside" aria-expanded="' + mfOpen + '">' + ico('list') + '<span>Filters</span><em class="g24-mf-badge" id="mf-badge"' + (mfActive() ? '' : ' hidden') + '>' + mfActive() + '</em>' + ico('chevron', 'g24-mf-chev') + '</button>' +
             '<span class="g24-mcount" id="mf-count"></span><div class="g24-fchips" id="mf-chips"></div>' +
             '<select class="g24-select g24-filter" id="mf-sort" aria-label="Sort models">' + MF_SORT.map(function (o) { return '<option value="' + o[0] + '"' + (modelFilter.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
           (featured.length ? '<div id="g24-featured"' + (marketFiltered() ? ' hidden' : '') + '><h3 class="g24-section">' + ico('spark') + ' Popular right now</h3><div class="g24-mgrid">' + featured.slice(0, 6).map(function (m) { return modelCard(m, cats); }).join('') + '</div><h3 class="g24-section">All models</h3></div>' : '') +
@@ -1091,6 +1114,7 @@
     }
     var feat = document.getElementById('g24-featured');
     if (feat) feat.hidden = !!marketFiltered();
+    mfBadge();
     var cnt = document.getElementById('mf-count');
     if (cnt) cnt.textContent = found.length + (found.length === 1 ? ' model' : ' models');
     var chips = document.getElementById('mf-chips');
@@ -3905,13 +3929,14 @@
         (C.logoutUrl ? '<a href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a>' : '');
       el.parentNode.appendChild(menu);
     },
-    'cat': function (el) { modelFilter.cat = el.dataset.cat; refreshMarket(); },
+    'cat': function (el) { modelFilter.cat = el.dataset.cat; refreshMarket(); if (window.innerWidth <= 1100) setMf(false); },
     'mf-set': function (el) {
       modelFilter[el.dataset.key] = el.dataset.val;
       if (el.dataset.key === 'q') { var si = document.getElementById('g24-model-search'); if (si) si.value = ''; }
       refreshMarket();
+      if (window.innerWidth <= 1100 && el.closest('#g24-mside')) setMf(false);
     },
-    'mf-toggle': function () { var sd = document.getElementById('g24-mside'); if (sd) sd.classList.toggle('open'); },
+    'mf-toggle': function () { setMf(!mfOpen); },
     'mf-clear': function () { modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' }; render(); },
     'gf-clear': function () { gpuFilter = { q: '', mem: '0', cloud: 'all', stock: 'all', sort: 'price', ids: [] }; render(); },
     'gf-pick-none': function () {

@@ -790,10 +790,9 @@ body.g24-body { background: #000; background-image: radial-gradient(900px 420px 
 .g24-mcard-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .g24-mcard-foot .g24-btn { justify-content: center; }
 @media (max-width: 1100px) {
-  .g24-mlayout { grid-template-columns: 1fr; }
+  .g24-mlayout, .g24-mlayout.mf-open { grid-template-columns: 1fr; gap: 0; }
   .g24-mside { position: static; display: none; }
-  .g24-mside.open { display: block; }
-  .g24-mfilter-toggle { display: inline-flex; }
+  .g24-mlayout.mf-open .g24-mside { display: block; animation: g24-fade-up .25s ease both; }
 }
 @media (max-width: 640px) {
   .g24-mhero { padding: 26px 16px 22px; border-radius: 22px; }
@@ -1990,3 +1989,39 @@ html.g24-ai-on .g24-toasts { bottom: 90px; }
 .g24-welcome-ico .g24-gpu { width: 92px; height: 92px; filter: drop-shadow(0 6px 18px rgba(139,92,246,.55)); }
 .g24-view { padding-bottom: 96px; }
 @media (max-width: 960px) { .g24-view { padding-bottom: calc(var(--tab-h) + 84px); } }
+
+/* Model Market: collapsible filter panel (collapsed by default) */
+.g24-mfilter-toggle { display: inline-flex !important; align-items: center; gap: 7px; }
+.g24-mf-badge { font-style: normal; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.g24-mf-badge[hidden] { display: none; }
+.g24-mf-chev { width: 14px; height: 14px; transform: rotate(90deg); transition: transform .25s; }
+.g24-mfilter-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.g24-mfilter-toggle[aria-expanded="true"] .g24-mf-chev { transform: rotate(-90deg); }
+.g24-mside-head { gap: 8px; }
+.g24-mside-head h3 { flex: 1; }
+.g24-mside-x { width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); display: grid; place-items: center; cursor: pointer; flex: none; }
+.g24-mside-x .ico { width: 14px; height: 14px; transform: rotate(180deg); }
+.g24-mside-x:hover { border-color: var(--accent); color: var(--accent); }
+@media (min-width: 1101px) {
+  .g24-mlayout { grid-template-columns: 0px minmax(0, 1fr); gap: 0; transition: grid-template-columns .3s ease, gap .3s ease; }
+  .g24-mlayout.mf-open { grid-template-columns: 250px minmax(0, 1fr); gap: 18px; }
+  .g24-mside { overflow: hidden; opacity: 0; visibility: hidden; transform: translateX(-14px); transition: opacity .2s ease, transform .3s ease, visibility 0s linear .3s; }
+  .g24-mlayout.mf-open .g24-mside { overflow-y: auto; opacity: 1; visibility: visible; transform: none; transition: opacity .25s ease .08s, transform .3s ease, visibility 0s; }
+}
+
+/* Banner: EdenLive live camera */
+.g24-ad-cam { background-position: 70% center; }
+.g24-cam-hud { position: absolute; z-index: 1; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; padding: 6px 10px; border-radius: 99px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.g24-cam-rec { display: inline-flex; align-items: center; gap: 5px; color: #fff; background: #e11d48; padding: 2px 7px; border-radius: 6px; letter-spacing: .06em; font-weight: 800; }
+.g24-cam-rec i { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: g24-cam-blink 1.2s ease-in-out infinite; }
+@keyframes g24-cam-blink { 50% { opacity: .2; } }
+.g24-cam-apps { position: absolute; z-index: 1; right: 16px; bottom: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 46%; }
+.g24-cam-apps > * { font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 99px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.22); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.g24-cam-apps b { background: rgba(124,58,237,.75); border-color: rgba(196,181,253,.5); }
+@media (max-width: 760px) {
+  .g24-ad-cam { background-position: 78% top; }
+  .g24-cam-hud { top: auto; bottom: 14px; right: 14px; font-size: 10.5px; padding: 4px; }
+  .g24-cam-hud > span:last-child { display: none; }
+  .g24-cam-apps { display: none; }
+}
+@media (max-width: 1100px) { .g24-mside-x .ico { transform: rotate(-90deg); } }
