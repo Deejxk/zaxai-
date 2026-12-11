@@ -94,6 +94,34 @@ class GPU24_REST
         register_rest_route($ns, '/serverless/hf', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'hf'], 'permission_callback' => $u]);
         register_rest_route($ns, '/serverless/options', ['methods' => 'GET', 'callback' => ['GPU24_Endpoints', 'options'], 'permission_callback' => $u]);
         register_rest_route($ns, '/models', ['methods' => 'GET', 'callback' => [__CLASS__, 'models_index'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/key', ['methods' => 'GET', 'callback' => function () {
+            $out = ['key' => GPU24_Push::public_key(), 'devices' => GPU24_Push::devices(get_current_user_id())];
+            if (current_user_can('manage_options')) {
+                $next = wp_next_scheduled(GPU24_Push::HOOK);
+                $out['check_in_s'] = $next ? $next - time() : null;
+                $out['watching'] = count((array) get_option(GPU24_Push::OPT_WATCH, []));
+            }
+            return rest_ensure_response($out);
+        }, 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/subscribe', ['methods' => 'POST', 'callback' => function (WP_REST_Request $r) {
+            $out = GPU24_Push::subscribe(get_current_user_id(), (array) (self::body($r)['subscription'] ?? []));
+            return is_wp_error($out) ? $out : rest_ensure_response($out);
+        }, 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/unsubscribe', ['methods' => 'POST', 'callback' => function (WP_REST_Request $r) {
+            return rest_ensure_response(GPU24_Push::unsubscribe(get_current_user_id(), (string) (self::body($r)['endpoint'] ?? '')));
+        }, 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/watch', ['methods' => 'POST', 'callback' => function (WP_REST_Request $r) {
+            $b = self::body($r);
+            $out = GPU24_Push::watch(get_current_user_id(), (string) ($b['pod_id'] ?? ''), (string) ($b['name'] ?? ''));
+            return is_wp_error($out) ? $out : rest_ensure_response($out);
+        }, 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/unwatch', ['methods' => 'POST', 'callback' => function (WP_REST_Request $r) {
+            return rest_ensure_response(GPU24_Push::unwatch(get_current_user_id(), (string) (self::body($r)['pod_id'] ?? '')));
+        }, 'permission_callback' => $u]);
+        register_rest_route($ns, '/push/test', ['methods' => 'POST', 'callback' => function () {
+            $n = GPU24_Push::notify(get_current_user_id(), 'Notifications are on', 'GPU24 will tell you here when your model is live.', home_url('/gpu24/#/assistant'), 'g24-test');
+            return rest_ensure_response(['sent' => $n] + (current_user_can('manage_options') ? ['results' => GPU24_Push::$last] : []));
+        }, 'permission_callback' => $u]);
         register_rest_route($ns, '/assistant', ['methods' => 'POST', 'callback' => [__CLASS__, 'assistant_chat'], 'permission_callback' => $u]);
         register_rest_route($ns, '/admin/models', [
             ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_models_get'], 'permission_callback' => $a],

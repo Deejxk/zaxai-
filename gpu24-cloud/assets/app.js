@@ -65,6 +65,8 @@
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+    minimize: '<path d="M5 12h14"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     bin: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-.9 13.1A2 2 0 0 1 16.1 21H7.9a2 2 0 0 1-2-1.9L5 6"/><path d="M10 11v6M14 11v6"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
     external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/>',
@@ -2996,7 +2998,7 @@
         '<div class="g24-row"><div class="grow g24-muted">Account ID</div><code>' + esc(u.id) + '</code></div>' +
         '<div class="g24-row"><div class="grow g24-muted">Role</div><span class="g24-pill accent">' + (u.is_admin ? 'Administrator' : 'Customer') + '</span></div>' +
       '</div></div>' +
-      '<div class="g24-card"><h3>Security</h3><p class="g24-muted" style="margin-bottom:14px">Change your password from the sign-in page.</p>' +
+      notifSettingsCard() + '<div class="g24-card"><h3>Security</h3><p class="g24-muted" style="margin-bottom:14px">Change your password from the sign-in page.</p>' +
         '<a class="g24-btn ghost" href="' + esc(C.resetUrl) + '">Reset password</a>' +
         (C.logoutUrl ? '<div style="margin-top:14px"><a class="g24-btn ghost" href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a></div>' : '') +
       '</div></div></div>';
@@ -3735,7 +3737,10 @@
         if (a.after_route) openRoute(a.after_route); else render();
       }).catch(fail);
     }
+    // Ask for device notifications as part of this tap, so the customer hears when it is live.
+    function askNotify() { if (notifState() === 'default') enableNotifications().then(refreshNotifUi); }
     if (a.kind === 'resume_pod') {
+      askNotify();
       busy('Resuming…');
       return api('pods/' + a.pod_id + '/resume', { method: 'POST' }).then(function () {
         done('Resumed.'); toast(a.name + ' is resuming');
@@ -3759,6 +3764,7 @@
       return api('admin/users/' + a.user_id + '/credit', { method: 'POST', body: { amount_naira: a.amount_naira, note: a.note } }).then(function () { done('Wallet updated.'); }).catch(fail);
     }
     if (a.kind === 'deploy_blank') {
+      askNotify();
       busy('Launching…');
       return api('pods', { method: 'POST', body: { gpu_id: a.gpu_id, gpu_count: a.gpu_count, cloud_type: a.cloud_type, image: a.image, name: a.name } }).then(function (pod) {
         a.done = 'Launched.'; if (!msg.actions) msg.actions = [a];
@@ -3780,6 +3786,7 @@
     if (!gpu) return chatError('The model was not started', new Error('No GPU that fits this model is available right now.'));
     var bal = state.me ? state.me.balance_kobo : 0, rate = deployRate(gpu, a);
     if (state.me && rate && bal < rate) return chatError('The model was not started', new Error('Your wallet needs at least ' + naira(rate) + ' (one hour of ' + gpu.name + ') to start, and it has ' + naira(bal) + '.'), { fund: true });
+    askNotify();
     busy('Starting…');
     api('pods', { method: 'POST', body: {
       gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
@@ -3815,12 +3822,14 @@
       ? '<div class="g24-launch-btns"><a class="g24-btn g24-btn-xl" href="' + esc(L.url) + '" target="_blank" rel="noopener">' + ico('external') + 'Open ' + esc(L.name) + '</a>' +
         '<div class="g24-launch-link"><code>' + esc(L.url) + '</code>' + copyBtn(L.url, 'Link copied') + '</div>' +
         '<a class="g24-btn ghost sm" href="#/pods/' + esc(L.pod) + '" data-action="ai-close">' + ico('server') + 'Manage server, pause or delete</a></div>'
-      : '<div class="g24-launch-btns"><a class="g24-btn ghost sm" href="#/pods/' + esc(L.pod) + '" data-action="ai-close">' + ico('server') + 'View the server page</a></div>';
+      : (L.state === 'failed' ? '' : notifLine()) + '<div class="g24-launch-btns">' + (L.state === 'failed' ? '' : '<button class="g24-btn sm" type="button" data-action="ai-min">' + ico('minimize') + 'Minimize and keep working</button>') +
+        '<a class="g24-btn ghost sm" href="#/pods/' + esc(L.pod) + '" data-action="ai-close">' + ico('server') + 'View the server page</a></div>';
     return '<div class="g24-launch' + (L.state ? ' ' + L.state : '') + '" data-pod="' + esc(L.pod) + '">' + head + (L.state === 'failed' ? '' : steps) + foot + '</div>';
   }
   function startLaunch(podId, name, title) {
     var L = { pod: podId, name: name, title: title, t0: Date.now(), step: 0, state: '' };
     chat.msgs.push({ role: 'assistant', content: launchText(L), launch: L });
+    api('push/watch', { method: 'POST', body: { pod_id: podId, name: name } }).catch(function () {});
     saveChat();
     paintChat(true);
     watchLaunches(true);
@@ -3868,6 +3877,14 @@
     }
     var el = document.querySelector('.g24-launch[data-pod="' + m.launch.pod + '"]');
     if (el) el.outerHTML = launchCard(m.launch);
+    if (m.launch.state && !m.launch.notified) {
+      m.launch.notified = true;
+      var LL = m.launch, ok = LL.state === 'ready';
+      if (document.visibilityState === 'visible' && aiIsOpen()) { LL.seen = true; api('push/unwatch', { method: 'POST', body: { pod_id: LL.pod } }).catch(function () {}); }
+      else localNotify(ok ? LL.name + ' is live' : LL.name + ' did not start', ok ? 'Your model is ready. Tap to open the chat and get the link.' : 'The server stopped before the model was ready. Open the chat to see what to do.', 'g24-launch-' + LL.pod);
+      saveChat();
+    }
+    launchPill();
     if (justReady) {
       refreshMe();
       toast(m.launch.name + ' is ready');
@@ -3878,6 +3895,7 @@
   setInterval(function () {
     // keep the elapsed time on open trackers moving
     chat.msgs.forEach(function (m) { if (m.launch && !m.launch.state) { var el = document.querySelector('.g24-launch[data-pod="' + m.launch.pod + '"]'); if (el) el.outerHTML = launchCard(m.launch); } });
+    launchPill();
   }, 1000);
   if (C.loggedIn) setTimeout(function () { watchLaunches(true); }, 1500);
 
@@ -3951,6 +3969,107 @@
   function openRoute(r) { if (currentRoute() === r) render(); else go(r); }
   function aiIsOpen() { return !!document.getElementById('g24-ai'); }
 
+  /* ---------- Device notifications (Android, Windows, Mac, and iPhone once GPU24 is on the Home Screen) ---------- */
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  // granted | denied | default | ios-install (iPhone/iPad: only from the Home Screen app) | unsupported
+  function notifState() {
+    if (!pushSupported()) return isIos() && !isStandalone() ? 'ios-install' : 'unsupported';
+    return Notification.permission;
+  }
+  function b64uBytes(b) {
+    var s = (b + '===='.slice((b.length % 4) || 4)).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function swReady() {
+    return navigator.serviceWorker.getRegistration(new URL(C.userUrl).pathname).then(function (reg) {
+      if (reg) return reg;
+      return navigator.serviceWorker.register(C.userUrl + '?g24_pwa=sw', { scope: new URL(C.userUrl).pathname }).then(function () { return navigator.serviceWorker.ready; });
+    });
+  }
+  // Must be called straight from a tap: the permission prompt is asked first, before anything waits.
+  function enableNotifications() {
+    if (!pushSupported()) return Promise.resolve(notifState());
+    var ask = Notification.permission === 'default' ? Notification.requestPermission() : Promise.resolve(Notification.permission);
+    return Promise.resolve(ask).then(function (perm) {
+      if (perm !== 'granted') return perm;
+      return swReady().then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (sub) {
+          if (sub) return sub;
+          return api('push/key').then(function (k) { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(k.key) }); });
+        });
+      }).then(function (sub) {
+        return api('push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+      }).then(function () { return 'granted'; });
+    }).catch(function () { return Notification.permission === 'granted' ? 'error' : Notification.permission; });
+  }
+  function disableNotifications() {
+    if (!pushSupported()) return Promise.resolve();
+    return swReady().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return;
+      return api('push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    }).catch(function () {});
+  }
+  // A notification shown by this page itself (when it is open in the background); the server's push uses the same tag, so only one shows.
+  function localNotify(title, body, tag) {
+    if (!pushSupported() || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
+    swReady().then(function (reg) {
+      var icon = C.assetsUrl + 'img/icon-192.png';
+      reg.showNotification(title, { body: body, icon: icon, badge: icon, tag: tag, renotify: true, requireInteraction: true, data: { url: C.userUrl + '#/assistant' } });
+    }).catch(function () {});
+  }
+  function notifLine() {
+    var st = notifState();
+    if (st === 'granted') return '<div class="g24-notif on">' + ico('bell') + '<span>This device gets a notification when it is live, even if you close GPU24. Minimize and keep working.</span></div>';
+    if (st === 'default' || st === 'error') return '<div class="g24-notif">' + ico('bell') + '<span>Get a device notification when it is live.</span><button class="g24-btn sm" type="button" data-action="notif-on">Turn on</button></div>';
+    if (st === 'denied') return '<div class="g24-notif off">' + ico('bell') + '<span>Notifications are blocked for GPU24 in this browser. Allow them in the site settings to get an alert when it is live.</span></div>';
+    if (st === 'ios-install') return '<div class="g24-notif">' + ico('bell') + '<span>On iPhone, add GPU24 to your Home Screen to get notifications.</span><button class="g24-btn sm ghost" type="button" data-action="install-app">How</button></div>';
+    return '<div class="g24-notif">' + ico('bell') + '<span>Minimize and keep working: the chat shows the link when it is live.</span></div>';
+  }
+  function notifSettingsCard() {
+    var st = notifState();
+    var label = { granted: '<span class="g24-pill ok">On</span>', denied: '<span class="g24-pill danger">Blocked</span>', 'default': '<span class="g24-pill">Off</span>', error: '<span class="g24-pill warn">Error</span>', 'ios-install': '<span class="g24-pill">Needs Home Screen app</span>', unsupported: '<span class="g24-pill">Not supported</span>' }[st] || '';
+    var btns = st === 'granted'
+      ? '<button class="g24-btn ghost" type="button" data-action="notif-test">' + ico('bell') + 'Send a test notification</button><button class="g24-btn ghost" type="button" data-action="notif-off">Turn off on this device</button>'
+      : st === 'ios-install' ? '<button class="g24-btn" type="button" data-action="install-app">Add to Home Screen</button>'
+      : st === 'denied' ? '<p class="g24-muted">Allow notifications for this site in your browser settings, then come back here.</p>'
+      : st === 'unsupported' ? '<p class="g24-muted">This browser cannot show notifications. Try Chrome, Edge, Firefox or Safari.</p>'
+      : '<button class="g24-btn" type="button" data-action="notif-on">' + ico('bell') + 'Turn on notifications</button>';
+    return '<div class="g24-card" id="g24-notif-card"><h3>Device notifications ' + label + '</h3>' +
+      '<p class="g24-muted" style="margin-bottom:14px">Get an alert on this phone or computer when a model you started is live, even when GPU24 is closed. Works on Android, Windows, Mac and iPhone (after adding GPU24 to the Home Screen).</p>' +
+      '<div class="g24-row" style="gap:10px;flex-wrap:wrap">' + btns + '</div></div>';
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.g24 === 'open-chat') openAI(); });
+  }
+
+  /* While a model starts, a small pill above the assistant button shows its progress; tap it to open the chat. */
+  function refreshNotifUi() {
+    var card = document.getElementById('g24-notif-card'); if (card) card.outerHTML = notifSettingsCard();
+    document.querySelectorAll('.g24-launch .g24-notif').forEach(function (el) { el.outerHTML = notifLine(); });
+  }
+  function launchPill() {
+    var pill = document.getElementById('g24-ai-run');
+    var running = chat.msgs.filter(function (m) { return m.launch && !m.launch.state; });
+    var fresh = chat.msgs.filter(function (m) { return m.launch && m.launch.state && !m.launch.seen; });
+    var show = C.loggedIn && !aiIsOpen() && (running.length || fresh.length);
+    if (!show) { if (pill) pill.remove(); return; }
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.id = 'g24-ai-run'; pill.type = 'button'; pill.className = 'g24-ai-run';
+      pill.setAttribute('data-action', 'ai-open');
+      document.body.appendChild(pill);
+    }
+    var L = (fresh[fresh.length - 1] || running[running.length - 1]).launch;
+    var secs = Math.max(0, Math.floor((Date.now() - L.t0) / 1000));
+    var clock = Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2);
+    pill.className = 'g24-ai-run' + (L.state === 'ready' ? ' ok' : L.state === 'failed' ? ' bad' : '');
+    pill.innerHTML = L.state === 'ready' ? ico('check') + '<span><b>' + esc(L.name) + ' is live</b><small>Tap to get the link</small></span>'
+      : L.state === 'failed' ? ico('alert') + '<span><b>' + esc(L.name) + ' did not start</b><small>Tap to see why</small></span>'
+      : '<i class="g24-ai-run-spin"></i><span><b>Starting ' + esc(L.name) + '</b><small>' + esc(LAUNCH_STEPS[L.step || 0]) + ' · ' + clock + (running.length > 1 ? ' · ' + running.length + ' starting' : '') + '</small></span>';
+  }
+
   function aiFab() {
     var fab = document.getElementById('g24-ai-fab');
     if (!C.loggedIn) { if (fab) fab.remove(); return; }
@@ -3990,6 +4109,7 @@
       box.innerHTML = '<header class="g24-ai-head">' +
           '<span class="g24-ai-logo">' + aiGpu('sm') + '</span>' +
           '<div class="g24-ai-title"><b>GPU24 Assistant</b><span id="g24-ai-where">' + esc('On ' + pageName(currentRoute() || defaultRoute(state.mode))) + '</span></div>' +
+          '<button class="g24-ai-btn" type="button" data-action="ai-min" aria-label="Minimize assistant" title="Minimize">' + ico('minimize') + '</button>' +
           '<button class="g24-ai-btn" type="button" data-action="ai-new" aria-label="Clear chat" title="Clear chat">' + ico('bin') + '</button>' +
           '<button class="g24-ai-btn" type="button" data-action="ai-close" aria-label="Close assistant" title="Close">✕</button>' +
         '</header><div class="g24-ai-body" id="g24-ai-body"><div class="g24-chat" id="g24-chat"><div class="g24-chat-scroll">' + typingHtml() + '</div></div></div>';
@@ -3998,12 +4118,16 @@
     }
     document.documentElement.classList.add('g24-lock', 'g24-ai-on');
     aiFab();
+    launchPill();
     try { await loadMe(); await ensureModels(); await ensureGpus(); } catch (e) {}
     if (!document.getElementById('g24-ai')) return;
     if (state.me && !state.me.assistant) {
       document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + aiGpu() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Model Market</a></div>';
       return;
     }
+    chat.msgs.forEach(function (m) { if (m.launch && m.launch.state) m.launch.seen = true; });
+    saveChat();
+    launchPill();
     paintChat(true);
     syncViewport();
     var ta = document.getElementById('g24-chat-input');
@@ -4016,7 +4140,7 @@
     if (recognizer && chat.listening) recognizer.stop();
     box.classList.remove('open');
     document.documentElement.classList.remove('g24-lock', 'g24-ai-on', 'g24-kb');
-    setTimeout(function () { if (box.parentNode) box.remove(); aiFab(); }, 220);
+    setTimeout(function () { if (box.parentNode) box.remove(); aiFab(); launchPill(); }, 220);
     aiFab();
     var fab = document.getElementById('g24-ai-fab'); if (fab) fab.hidden = false;
   }
@@ -4269,6 +4393,26 @@
     'assistant-do': function (el) { confirmAssistantAction(Number(el.dataset.index), Number(el.dataset.j || 0)); },
     'mic': function () { toggleMic(); },
     'ai-open': function () { openAI(); },
+    'ai-min': function () {
+      closeAI();
+      if (chat.msgs.some(function (m) { return m.launch && !m.launch.state; })) {
+        toast(notifState() === 'granted' ? 'Keep working. Your model keeps starting and this device will be notified when it is live.' : 'Keep working. Your model keeps starting; the button at the bottom shows its progress.');
+      }
+    },
+    'notif-on': function () {
+      enableNotifications().then(function (st) {
+        if (st === 'granted') { toast('Notifications are on for this device'); api('push/test', { method: 'POST' }).catch(function () {}); }
+        else if (st === 'denied') toast('Notifications are blocked. Allow them for this site in your browser settings.', 'err');
+        else if (st === 'ios-install') installApp();
+        else if (st !== 'default') toast('Could not turn on notifications on this device. Please try again.', 'err');
+        refreshNotifUi();
+      });
+    },
+    'notif-off': function () { disableNotifications().then(function () { toast('Notifications are off for this device'); refreshNotifUi(); }); },
+    'notif-test': function () {
+      api('push/test', { method: 'POST' }).then(function (r) { toast(r.sent ? 'Test notification sent. It should arrive in a few seconds.' : 'No device is registered yet. Turn notifications on first.', r.sent ? '' : 'err'); })
+        .catch(function (e) { toast(e.message, 'err'); });
+    },
     'ai-close': function (el) { closeAI(); if (el.getAttribute('href')) openRoute(el.getAttribute('href').replace(/^#\/?/, '')); },
     'ai-new': function () {
       if (chat.busy) return;

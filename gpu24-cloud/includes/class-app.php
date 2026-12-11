@@ -166,6 +166,31 @@ self.addEventListener('activate', function (e) {
     return Promise.all(keys.filter(function (k) { return k.indexOf('g24-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
+// Device notifications: a model is live (or did not start). Tapping opens the assistant chat with the link.
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
+  var icon = ASSETS + 'img/icon-192.png';
+  e.waitUntil(self.registration.showNotification(d.title || 'GPU24', {
+    body: d.body || 'Open the chat to see the update.',
+    icon: icon, badge: icon, tag: d.tag || 'gpu24', renotify: true, requireInteraction: true,
+    data: { url: d.url || self.registration.scope + '#/assistant' }
+  }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || self.registration.scope + '#/assistant';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c.url.indexOf(self.registration.scope) === 0 && 'focus' in c) {
+        c.postMessage({ g24: 'open-chat' });
+        return c.focus().then(function (w) { return w && w.navigate ? w.navigate(url).catch(function () {}) : null; });
+      }
+    }
+    return self.clients.openWindow(url);
+  }));
+});
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;

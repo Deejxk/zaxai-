@@ -3,7 +3,7 @@
  * Plugin Name:       GPU24 Cloud
  * Plugin URI:        https://gpu24.cloud
  * Description:       GPU cloud console powered by RunPod. Separate user and admin panels (outside wp-admin), NGN billing with manual bank and Flutterwave deposits, analytics, and a customer REST API.
- * Version:           2.30.1
+ * Version:           2.31.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            GPU24
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('GPU24_VERSION', '2.30.1');
+define('GPU24_VERSION', '2.31.0');
 define('GPU24_FILE', __FILE__);
 define('GPU24_DIR', plugin_dir_path(__FILE__));
 define('GPU24_URL', plugin_dir_url(__FILE__));
@@ -26,6 +26,7 @@ require_once GPU24_DIR . 'includes/class-deposits.php';
 require_once GPU24_DIR . 'includes/class-analytics.php';
 require_once GPU24_DIR . 'includes/class-models.php';
 require_once GPU24_DIR . 'includes/class-assistant.php';
+require_once GPU24_DIR . 'includes/class-push.php';
 require_once GPU24_DIR . 'includes/class-auth.php';
 require_once GPU24_DIR . 'includes/class-history.php';
 require_once GPU24_DIR . 'includes/class-endpoints.php';
@@ -49,6 +50,7 @@ final class GPU24_Cloud
         GPU24_Site::init();
         GPU24_REST::init();
         GPU24_Billing::init();
+        GPU24_Push::init();
         GPU24_Auth::init();
     }
 
@@ -75,6 +77,7 @@ final class GPU24_Cloud
         if (get_option('gpu24_db_version') !== GPU24_VERSION) {
             self::create_tables();
             GPU24_Models::merge_defaults();
+            GPU24_Push::schedule();
             // Rewrite rules for /gpu24/ and /gpu24/admin/ must exist on the live site after upgrade.
             GPU24_App::add_rewrite();
             flush_rewrite_rules(false);
