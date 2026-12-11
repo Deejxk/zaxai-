@@ -79,6 +79,9 @@ class GPU24_Models
                         $stored[$i][$k] = $d[$k];
                     }
                 }
+                if (is_array($m['env'] ?? null) && is_array($d['env'] ?? null)) {
+                    $stored[$i]['env'] = $m['env'] + $d['env'];
+                }
             }
         }
         foreach ($defaults as $id => $d) {
