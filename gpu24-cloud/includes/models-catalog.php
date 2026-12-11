@@ -777,7 +777,7 @@ return [
         'source' => 'https://github.com/Tencent-Hunyuan/HunyuanVideo',
         'image' => 'camenduru/hunyuan-video-temp:latest',
         'ports' => ['7860/http'],
-        'min_vram_gb' => 24,
+        'min_vram_gb' => 80,
         'consent_required' => false,
         'tags' => ['text-to-video', 'Hunyuan'],
         'featured' => false,
@@ -789,7 +789,7 @@ return [
         'about' => 'Tencent\'s Hunyuan Video text-to-video model in a ready workspace. It produces cinematic clips with good motion quality.',
         'uses' => ['Generate cinematic clips from text', 'Create b-roll and concept footage', 'Experiment with camera movement prompts'],
         'steps' => ['Open the workspace when the pod is Ready.', 'Enter your prompt in the loaded workflow.', 'Press Queue and wait for the render.', 'Download the video.'],
-        'tips' => ['Needs 24 GB of GPU memory or more.', 'No saved storage: download your results before terminating.'],
+        'tips' => ['Needs 80 GB of GPU memory.', 'No saved storage: download your results before terminating.'],
     ],
     [
         'id' => 'mmaudio',
