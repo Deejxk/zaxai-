@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""GPU24 model check for chat models: download, answer one question, check it fits on the GPU, remove.
+Runs inside the same chat app image customers get. Results are served on port 8000 as results.json."""
+import http.server, json, os, subprocess, threading, time, urllib.request
+
+OUT = "/qa"
+os.makedirs(OUT, exist_ok=True)
+TAGS = [t for t in os.environ.get("QA_TAGS", "").split(",") if t]
+API = "http://127.0.0.1:11434"
+R = {"started": time.time(), "done": False, "gpu": "", "webui": None, "ollama": "", "results": []}
+
+
+def save():
+    R["updated"] = time.time()
+    with open(OUT + "/results.tmp", "w") as f:
+        json.dump(R, f)
+    os.replace(OUT + "/results.tmp", OUT + "/results.json")
+
+
+def call(path, body=None, timeout=60):
+    req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=OUT, **k)
+
+    def log_message(self, *a):
+        pass
+
+
+threading.Thread(target=lambda: http.server.ThreadingHTTPServer(("0.0.0.0", 8000), H).serve_forever(), daemon=True).start()
+save()
+try:
+    R["gpu"] = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+except Exception as e:  # noqa: BLE001
+    R["gpu"] = "nvidia-smi failed: %s" % e
+for _ in range(180):
+    try:
+        R["ollama"] = call("/api/version").get("version", "")
+        break
+    except Exception:  # noqa: BLE001
+        time.sleep(2)
+save()
+
+for tag in TAGS:
+    row = {"tag": tag, "ok": False}
+    R["results"].append(row)
+    t0 = time.time()
+    p = subprocess.run(["ollama", "pull", tag], capture_output=True, text=True, timeout=5400)
+    row["pull_s"] = round(time.time() - t0)
+    if p.returncode != 0:
+        row["error"] = ("pull: " + (p.stderr or p.stdout)[-400:]).strip()
+        save()
+        continue
+    try:
+        t1 = time.time()
+        g = call("/api/generate", {"model": tag, "prompt": "Reply with one short sentence: what is 2 + 2?",
+                                   "stream": False, "options": {"num_predict": 200}}, timeout=1800)
+        row["gen_s"] = round(time.time() - t1, 1)
+        text = (g.get("response") or "").strip()
+        row["reply"] = text[:160]
+        row["thinking"] = bool((g.get("thinking") or "").strip())
+        if g.get("eval_count") and g.get("eval_duration"):
+            row["tok_s"] = round(g["eval_count"] / (g["eval_duration"] / 1e9), 1)
+        ps = call("/api/ps").get("models", [])
+        m = next((x for x in ps if x.get("name") == tag or x.get("model") == tag), ps[0] if ps else {})
+        if m.get("size"):
+            row["gpu_pct"] = round(100.0 * m.get("size_vram", 0) / m["size"])
+            row["mem_gb"] = round(m["size"] / 1e9, 1)
+        row["ok"] = bool(text or row["thinking"])
+        if not row["ok"]:
+            row["error"] = "empty reply"
+    except Exception as e:  # noqa: BLE001
+        body = ""
+        if hasattr(e, "read"):
+            try:
+                body = e.read().decode()[:300]
+            except Exception:  # noqa: BLE001
+                pass
+        row["error"] = ("generate: %s %s" % (e, body)).strip()[:400]
+    try:
+        call("/api/generate", {"model": tag, "keep_alive": 0}, timeout=120)
+    except Exception:  # noqa: BLE001
+        pass
+    subprocess.run(["ollama", "rm", tag], capture_output=True, timeout=600)
+    save()
+
+try:
+    with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=20) as r:
+        R["webui"] = r.status
+except Exception as e:  # noqa: BLE001
+    R["webui"] = str(e)[:120]
+R["done"] = True
+save()
