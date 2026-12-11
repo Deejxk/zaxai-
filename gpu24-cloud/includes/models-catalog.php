@@ -1335,7 +1335,7 @@ return [
         'image' => 'vllm/vllm-openai:gemma4',
         'ports' => ['8000/http'],
         'open_path' => ['8000' => '/docs'],
-        'min_vram_gb' => 48,
+        'min_vram_gb' => 80,
         'consent_required' => false,
         'tags' => ['API', 'OpenAI compatible', 'Gemma'],
         'featured' => false,
@@ -1347,7 +1347,7 @@ return [
         'about' => 'Google\'s Gemma 4 language model served with vLLM behind an OpenAI-compatible API. The API is protected by a private key created for your pod.',
         'uses' => ['Run a private chat and reasoning API', 'Connect apps that speak the OpenAI API', 'Handle many requests at once'],
         'steps' => ['Wait several minutes for the model to download and load.', 'Use the pod address plus /v1 as the API base URL.', 'Use the workspace password from your pod page as the API key.', 'Stop the pod when you finish so GPU billing stops.'],
-        'tips' => ['Needs a GPU with 48 GB or more.', 'This is an API only, with no chat screen.'],
+        'tips' => ['Needs a GPU with 80 GB or more.', 'This is an API only, with no chat screen.'],
     ],
     [
         'id' => 'ai-toolkit',
