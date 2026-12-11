@@ -1404,7 +1404,7 @@ wait $S
         'tags' => ['API', 'OpenAI compatible', 'Gemma'],
         'featured' => false,
         'disk' => 25,
-        'volume' => 50,
+        'volume' => 80,
         'volume_path' => '/workspace',
         'env' => ['HF_HOME' => '/workspace/.huggingface', 'VLLM_API_KEY' => '{{password}}'],
         'args' => ['google/gemma-4-26B-A4B-it', '--max-model-len', '40000', '--kv-cache-dtype', 'fp8', '--gpu-memory-utilization', '0.85', '--enable-auto-tool-choice', '--reasoning-parser', 'gemma4', '--default-chat-template-kwargs', '{"enable_thinking": true}', '--tool-call-parser', 'gemma4', '--async-scheduling', '--chat-template', 'examples/tool_chat_template_gemma4.jinja', '--language-model-only', '--host', '0.0.0.0', '--port', '8000'],
