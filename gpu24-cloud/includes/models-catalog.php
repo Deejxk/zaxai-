@@ -1566,7 +1566,7 @@ return [
         'summary' => 'The large open-weight GPT-OSS model from OpenAI, served through an OpenAI-compatible API with a private key.',
         'license' => 'Apache-2.0',
         'source' => 'https://huggingface.co/openai/gpt-oss-120b',
-        'image' => 'vllm/vllm-openai:gptoss',
+        'image' => 'vllm/vllm-openai:latest',
         'ports' => ['8000/http'],
         'open_path' => ['8000' => '/docs'],
         'min_vram_gb' => 80,
