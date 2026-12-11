@@ -1737,11 +1737,12 @@ wait $S
         'volume' => 40,
         'volume_path' => '/workspace',
         'env' => ['LLAMA_ARG_CACHE_TYPE_K' => 'q8_0', 'LLAMA_ARG_CACHE_TYPE_V' => 'q8_0', 'LLAMA_ARG_CTX_SIZE' => '196608', 'LLAMA_ARG_FLASH_ATTN' => 'on', 'LLAMA_ARG_HOST' => '0.0.0.0', 'LLAMA_ARG_MODEL' => '/workspace/models/Qwen3.8-27B-UD-Q4_K_XL.gguf', 'LLAMA_ARG_N_GPU_LAYERS' => '999', 'LLAMA_ARG_N_PARALLEL' => '1', 'LLAMA_ARG_PORT' => '8000', 'LLAMA_API_KEY' => '{{password}}'],
+        'entrypoint' => ['/bin/bash', '-c'],
         'args' => ['set -e
 DIR=/workspace/models
 F="$DIR/Qwen3.8-27B-UD-Q4_K_XL.gguf"
 URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-Q4_K_XL.gguf"
-TOTAL=17559178144
+TOTAL=17659407264
 LOG=/workspace/init.log
 log() { echo "[init] $*"; echo "[init] $*" >> "$LOG"; }
 mkdir -p "$DIR"
