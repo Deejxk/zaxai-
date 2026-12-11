@@ -1783,7 +1783,7 @@ exec /app/llama-server
         'source' => 'https://github.com/huggingface/text-embeddings-inference',
         'image' => 'ghcr.io/huggingface/text-embeddings-inference:cuda-1.9',
         'ports' => ['8080/http'],
-        'min_vram_gb' => 8,
+        'min_vram_gb' => 20,
         'gpu_note' => 'Runs on RTX 20-series, T4 and newer GPUs. It does not run on V100 cards.',
         'consent_required' => false,
         'tags' => ['API', 'embeddings', 'search', 'RAG'],
