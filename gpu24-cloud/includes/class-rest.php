@@ -161,6 +161,10 @@ class GPU24_REST
             ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_save'], 'permission_callback' => $a],
         ]);
         register_rest_route($ns, '/admin/templates', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_templates'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/provider', ['methods' => 'GET', 'callback' => function () {
+            $a = GPU24_Cloud::client()->account();
+            return is_wp_error($a) ? $a : rest_ensure_response($a);
+        }, 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/settings/test', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => $a]);
     }
 

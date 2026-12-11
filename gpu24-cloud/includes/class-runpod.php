@@ -72,6 +72,22 @@ class GPU24_RunPod
                 }
             }
             $status  = $code === 404 ? 404 : 502;
+            // Problems with GPU24's own provider account are not the customer's fault: say so plainly,
+            // and email the site admin (at most once an hour per kind of problem).
+            if (preg_match('/balance is too low|add funds to your account|insufficient (funds|balance)|concurrent GPUs/i', $message)) {
+                $kind = stripos($message, 'concurrent') !== false ? 'limit' : 'balance';
+                if (!get_transient('gpu24_provider_alert_' . $kind)) {
+                    set_transient('gpu24_provider_alert_' . $kind, 1, HOUR_IN_SECONDS);
+                    wp_mail(get_option('admin_email'), 'GPU24: customers cannot start GPUs',
+                        "The GPU provider refused a new pod: " . $message . "\n\n"
+                        . ($kind === 'balance' ? 'Top up the provider account balance now. Running pods are stopped when it reaches zero.'
+                                               : 'The provider account has reached its limit of GPUs running at once. Ask the provider to raise it.'));
+                }
+                $message = $kind === 'balance'
+                    ? 'GPU24 cannot start new GPUs right now because of a temporary problem on our side. Your wallet was not charged. Please try again in a little while.'
+                    : 'All GPU24 servers are busy right now. Your wallet was not charged. Please try again in a few minutes.';
+                return new WP_Error('gpu24_unavailable', $message, ['status' => 503]);
+            }
             // Customers see GPU24 only: provider names never appear in messages.
             $message = preg_replace('/\brunpod\b/i', 'GPU24', $message);
             return new WP_Error('gpu24_service', $message, ['status' => $status]);
@@ -112,6 +128,32 @@ class GPU24_RunPod
     /* ---------- GPU Pods ---------- */
 
     /** POST /v2/pods — body follows the v2 CreatePodRequest schema. */
+    /** The provider account: prepaid balance and current spend per hour, in US dollars. */
+    public function account()
+    {
+        if (!$this->has_key()) {
+            return new WP_Error('gpu24_no_key', 'GPU service is not configured yet.', ['status' => 503]);
+        }
+        $res = wp_remote_post('https://api.runpod.io/graphql?api_key=' . rawurlencode($this->key), [
+            'timeout' => 20,
+            'headers' => ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $this->key],
+            'body'    => wp_json_encode(['query' => '{ myself { clientBalance currentSpendPerHr spendLimit } }']),
+        ]);
+        if (is_wp_error($res)) {
+            return $res;
+        }
+        $j = json_decode((string) wp_remote_retrieve_body($res), true);
+        $me = $j['data']['myself'] ?? null;
+        if (!is_array($me)) {
+            return new WP_Error('gpu24_upstream', 'Could not read the GPU account.', ['status' => 502, 'body' => substr((string) wp_remote_retrieve_body($res), 0, 300)]);
+        }
+        return [
+            'balance_usd'      => (float) ($me['clientBalance'] ?? 0),
+            'spend_per_hr_usd' => (float) ($me['currentSpendPerHr'] ?? 0),
+            'spend_limit'      => $me['spendLimit'] ?? null,
+        ];
+    }
+
     public function create_pod(array $body)
     {
         return $this->request('POST', '/pods', null, $body);
