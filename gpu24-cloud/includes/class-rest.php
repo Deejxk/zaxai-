@@ -101,6 +101,8 @@ class GPU24_REST
                 $next = wp_next_scheduled(GPU24_Push::HOOK);
                 $out['check_in_s'] = $next ? $next - time() : null;
                 $out['watching'] = count((array) get_option(GPU24_Push::OPT_WATCH, []));
+                $seen = (int) get_option('gpu24_server_cron_at', 0);
+                $out['server_cron_ago_s'] = $seen ? time() - $seen : null;
             }
             return rest_ensure_response($out);
         }, 'permission_callback' => $u]);

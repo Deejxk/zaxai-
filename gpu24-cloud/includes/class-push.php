@@ -301,6 +301,10 @@ class GPU24_Push
     /** Cron: checks each watched launch and notifies when the model answers or the server stops. */
     public static function tick()
     {
+        // Remember when the server's own cron job (PHP on the command line) last ran the checks.
+        if (PHP_SAPI === 'cli') {
+            update_option('gpu24_server_cron_at', time(), false);
+        }
         $w = get_option(self::OPT_WATCH, []);
         if (!is_array($w) || !$w) {
             return;
