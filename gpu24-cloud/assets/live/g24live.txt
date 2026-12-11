@@ -396,6 +396,41 @@ SEG_FILE = Path(os.environ.get("G24_SEG_FILE", "/workspace/g24seg.onnx"))
 SEG_URL = "https://gpu24.cloud/wp-content/plugins/gpu24-cloud/assets/live/g24seg.bin"
 
 
+def body_window(h, w, p):
+    """Where a seated person's head, hair, shoulders and arms can be, around the face points p (0 to 1).
+
+    The cut-out model counts a chair or sofa right behind a person as part of the person. Carried with the
+    person, the chair from the picture moved whenever the head moved. Anything wider than the shoulders or
+    higher than the hair is left to the background.
+    """
+    import cv2
+    d = max(4.0, float(np.hypot(*(p[1] - p[0]))))  # eye distance
+    cx = float(p[:2, 0].mean())
+    eyes_y = float(p[:2, 1].mean())
+    chin_y = float(p[3:5, 1].mean()) + 0.9 * d
+    win = np.zeros((h, w), np.float32)
+    top = int(max(0, eyes_y - 2.3 * d))
+    # head and hair
+    x0, x1 = int(max(0, cx - 2.3 * d)), int(min(w, cx + 2.3 * d))
+    win[top:int(min(h, chin_y)), x0:x1] = 1.0
+    # shoulders, arms and body below the chin
+    x0, x1 = int(max(0, cx - 3.6 * d)), int(min(w, cx + 3.6 * d))
+    win[int(min(h, chin_y)):, x0:x1] = 1.0
+    return cv2.GaussianBlur(win, (0, 0), max(2.0, d * 0.45))
+
+
+def body_mask(bgr):
+    """person_mask kept to the person's own body (see body_window); the plain mask when no face is found."""
+    pm = person_mask(bgr)
+    if pm is None:
+        return None
+    det = face_detector()
+    p = find_face(det, bgr) if det is not None else None
+    if p is None:
+        return pm
+    return pm * body_window(bgr.shape[0], bgr.shape[1], p)
+
+
 def person_mask(bgr):
     """How much each pixel belongs to a person, 0 to 1, or None when the cut-out model is missing."""
     if not SEG["tried"]:
@@ -825,7 +860,7 @@ def fit_person(ref_rgb, cam_rgb):
     rp, cp = find_face(det, ref), find_face(det, cam)
     if rp is None or cp is None:
         return None
-    rm, cm = person_mask(ref), person_mask(cam)
+    rm, cm = body_mask(ref), person_mask(cam)
     if rm is None or cm is None:
         return None
     h, w = cam.shape[:2]
@@ -892,7 +927,7 @@ def empty_room(rgb):
     import cv2
     h, w = rgb.shape[:2]
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-    pm = person_mask(bgr)
+    pm = body_mask(bgr)
     if pm is None:
         return None
     sw = 320
@@ -977,7 +1012,7 @@ def hair_layer(image):
     import cv2
     bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
     p = find_face(det, bgr)
-    pm = person_mask(bgr)
+    pm = body_mask(bgr)
     if p is None or pm is None:
         return None
     h, w = image.shape[:2]
@@ -1178,7 +1213,10 @@ def draft_view(rgb):
         return rgb
     import cv2
     g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    g = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(g)
+    # a webcam in a dim room is grainy; evening out the light (CLAHE) made the grain stronger and the model
+    # drew it as speckles over the room and the face. The grain is smoothed first and the lift is gentler.
+    g = cv2.GaussianBlur(g, (0, 0), float(os.environ.get("G24_DENOISE", "0.9")))
+    g = cv2.createCLAHE(clipLimit=1.6, tileGridSize=(8, 8)).apply(g)
     if mode == "soft":
         g = cv2.GaussianBlur(g, (0, 0), 1.2)
     return cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
@@ -1263,7 +1301,8 @@ def frame_picture(ref, cam, whole=True):
     framed = cv2.warpAffine(ref, M, (cw_, ch_), flags=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC,
                             borderMode=cv2.BORDER_REPLICATE)
     rpo = rp * k - np.float32([k * x0, k * y0])  # the picture's face on the screen
-    z = float(np.clip(fr * k / fc, 0.5, 2.5) if whole else np.clip(fr * k / fc, 1.0, 2.2))  # camera zoom
+    # camera zoom, kept moderate: a strong zoom enlarges the webcam's noise and every movement
+    z = float(np.clip(fr * k / fc, 0.6, 1.6) if whole else np.clip(fr * k / fc, 1.0, 1.6))
     t = rpo.mean(0) - z * cc
     if not whole:
         # keep the zoomed camera room covering the whole screen
@@ -1280,7 +1319,11 @@ def view_frame(sess, rgb):
     import cv2
     h, w = rgb.shape[:2]
     # edges repeat outwards: a body cut by the camera's edge stays a body (a mirror would add limbs)
-    return cv2.warpAffine(rgb, V, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = cv2.warpAffine(rgb, V, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    z = float(V[0, 0])
+    if z > 1.1:  # an enlarged webcam picture enlarges its grain too: smooth it in proportion
+        out = cv2.GaussianBlur(out, (0, 0), 0.7 * (z - 1.0) + 0.3)
+    return out
 
 
 def make_anchor(sess, refresh=False):
@@ -1310,11 +1353,13 @@ def make_anchor(sess, refresh=False):
         traceback.print_exc()
     if cam_frame is None:
         cam_frame = decode_frame(sess.frames[-1][1])
-    if fit in ("person", "whole") and os.environ.get("G24_FRAME_PICTURE", "1") != "0":
+    # only with the picture's background: zooming the camera into the real room (camera background)
+    # made the room blurred and grainy and doubled every movement
+    if fit == "whole" and os.environ.get("G24_FRAME_PICTURE", "1") != "0":
         if not refresh:
             sess.view, sess.framed_ref = None, None
             try:
-                got = frame_picture(ref, cam_frame, fit == "whole")
+                got = frame_picture(ref, cam_frame, True)
                 if got is not None:
                     sess.framed_ref, sess.view = got
             except Exception:  # noqa: BLE001
@@ -1537,7 +1582,7 @@ def sharpen(f, amount):
     return cv2.addWeighted(f, 1.0 + amount, cv2.GaussianBlur(f, (0, 0), 1.2), -amount, 0)
 
 
-SHARPEN = float(os.environ.get("G24_SHARPEN", "0.45"))
+SHARPEN = float(os.environ.get("G24_SHARPEN", "0.2"))
 
 
 class Session:
