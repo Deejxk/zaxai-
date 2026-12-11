@@ -1553,7 +1553,7 @@ return [
         'volume' => 50,
         'volume_path' => '/root/.cache/huggingface',
         'env' => ['HF_HUB_ENABLE_HF_TRANSFER' => '1', 'VLLM_API_KEY' => '{{password}}'],
-        'args' => ['--model', 'Qwen/Qwen3-30B-A3B-FP8', '--enable-reasoning', '--reasoning-parser', 'deepseek_r1', '--max-model-len', '32768', '--host', '0.0.0.0', '--port', '8000', '--enable-auto-tool-choice', '--tool-call-parser', 'hermes'],
+        'args' => ['--model', 'Qwen/Qwen3-30B-A3B-FP8', '--reasoning-parser', 'qwen3', '--max-model-len', '32768', '--host', '0.0.0.0', '--port', '8000', '--enable-auto-tool-choice', '--tool-call-parser', 'hermes'],
         'about' => 'Qwen3 30B-A3B is a fast open model from Alibaba. It only switches on a small part of itself for each word, so it answers quickly while keeping the quality of a larger model. It supports tool calling for agents.',
         'uses' => ['Run fast chat for many users', 'Build agents that call your tools and functions', 'Summarise and translate text', 'Replace a paid AI API with your own server'],
         'steps' => ['Wait about 10 minutes on first start while the model downloads and loads.', 'Use the pod address plus /v1 as the API base URL in your app.', 'Use the workspace password from your pod page as the API key.', 'Send chat requests the same way you would to OpenAI.', 'Pause the pod when you finish so GPU billing stops. The model stays saved.'],
