@@ -123,3 +123,6 @@ except Exception as e:  # noqa: BLE001
     R["webui"] = str(e)[:120]
 R["done"] = True
 save()
+# Keep the results page up after the run so the final results can be read.
+while True:
+    time.sleep(3600)
