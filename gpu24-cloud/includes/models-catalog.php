@@ -85,21 +85,52 @@ return [
         'summary' => 'The newer Flux.2 Dev image model in ComfyUI: sharper detail, better text and multi-image references.',
         'license' => 'FLUX non-commercial licence',
         'source' => 'https://github.com/black-forest-labs/flux2',
-        'image' => 'thelocallab/flux2-dev-comfyui:latest',
-        'ports' => ['8188/http', '8888/http'],
-        'min_vram_gb' => 24,
+        'image' => 'runpod/comfyui:1.3.3-comfyuiv0.30.0-cuda12.8',
+        'ports' => ['8188/http', '8080/http', '8888/http'],
+        'min_vram_gb' => 48,
         'consent_required' => false,
         'tags' => ['Flux.2', 'text-to-image', 'image editing'],
         'featured' => true,
-        'disk' => 120,
+        'disk' => 130,
         'volume' => 0,
         'volume_path' => '/workspace',
         'env' => [],
-        'args' => [],
+        'entrypoint' => ['/bin/bash', '-c'],
+        'args' => ['set -u
+D=/workspace/flux2-models
+B=https://huggingface.co/Comfy-Org/Flux-2-Dev/resolve/main/split_files
+LOG=/workspace/init.log
+log() { echo "[gpu24] $*"; echo "[gpu24] $*" >> "$LOG"; }
+mkdir -p "$D"
+get() {
+  if [ -f "$D/$2" ]; then log "$2 already downloaded"; return 0; fi
+  log "downloading $2 ($3 GB, one time)"
+  for i in 1 2 3 4 5 6; do
+    curl -fSL -C - --retry 10 --retry-delay 5 --retry-all-errors -s -o "$D/$2.part" "$B/$1/$2" && mv "$D/$2.part" "$D/$2" && { log "$2 ready"; return 0; }
+    log "$2 download interrupted, resuming"; sleep 5
+  done
+  log "could not download $2"; return 1
+}
+get diffusion_models flux2_dev_fp8mixed.safetensors 36 &
+get text_encoders mistral_3_small_flux2_fp8.safetensors 18 &
+get vae flux2-vae.safetensors 0.3 &
+wait
+/start.sh &
+S=$!
+M=/workspace/runpod-slim/ComfyUI/models
+for i in $(seq 1 600); do [ -d "$M" ] && break; sleep 1; done
+mkdir -p "$M/diffusion_models" "$M/text_encoders" "$M/vae"
+ln -sf "$D/flux2_dev_fp8mixed.safetensors" "$M/diffusion_models/flux2_dev_fp8mixed.safetensors"
+ln -sf "$D/mistral_3_small_flux2_fp8.safetensors" "$M/text_encoders/mistral_3_small_flux2_fp8.safetensors"
+ln -sf "$D/mistral_3_small_flux2_fp8.safetensors" "$M/text_encoders/mistral_3_small_flux2_bf16.safetensors"
+ln -sf "$D/flux2-vae.safetensors" "$M/vae/flux2-vae.safetensors"
+log "Flux.2 Dev files are in ComfyUI"
+wait $S
+'],
         'about' => 'Flux.2 Dev is the newer generation of the Flux image model, set up in ComfyUI. It improves detail, text rendering and prompt accuracy, and can use several reference images to keep characters and products consistent.',
         'uses' => ['Generate high-detail images from text', 'Edit an image with a text instruction', 'Combine several reference images', 'Create graphics with accurate text'],
-        'steps' => ['Open the workspace when the pod is Ready.', 'Load the Flux.2 workflow.', 'Write your prompt, add reference images if you want, and press Queue.', 'Download the image.'],
-        'tips' => ['Released under a non-commercial licence; check it before commercial use.', 'No saved storage: download your results before terminating.', 'Needs 24 GB of GPU memory or more.'],
+        'steps' => ['Wait about 10-20 minutes on first start while the 54 GB of Flux.2 files download.', 'Open the workspace, then Workflow > Browse Templates > Flux.2 Dev.', 'Write your prompt, add reference images if you want, and press Queue.', 'Download the image.'],
+        'tips' => ['Released under a non-commercial licence; check it before commercial use.', 'No saved storage: download your results before terminating.', 'Needs 48 GB of GPU memory or more.'],
     ],
     [
         'id' => 'flux2-klein',
@@ -126,26 +157,59 @@ return [
     ],
     [
         'id' => 'flux-kontext',
-        'name' => 'Flux Kontext + PuLID',
+        'name' => 'Flux Kontext',
         'category' => 'image',
-        'summary' => 'Edit images with text instructions using Flux Kontext, and keep a face consistent across images with PuLID.',
+        'summary' => 'Edit images with plain-text instructions using Flux Kontext in ComfyUI: change clothes, backgrounds, styles or text while keeping the rest.',
         'license' => 'FLUX non-commercial licence',
         'source' => 'https://github.com/black-forest-labs/flux',
-        'image' => 'hearmeman/comfyui-flux-template:v4',
-        'ports' => ['8188/http', '8888/http', '8080/http'],
+        'image' => 'runpod/comfyui:1.3.3-comfyuiv0.30.0-cuda12.8',
+        'ports' => ['8188/http', '8080/http', '8888/http'],
         'min_vram_gb' => 24,
         'consent_required' => true,
         'tags' => ['image editing', 'consistent character', 'Flux Kontext'],
         'featured' => false,
-        'disk' => 150,
+        'disk' => 80,
         'volume' => 0,
         'volume_path' => '/workspace',
-        'env' => ['FB_PASSWORD' => '{{password}}', 'FB_USERNAME' => 'username', 'FLUX_MODEL_IDS_TO_DOWNLOAD' => 'replace_with_ids', 'HUGGINGFACE_TOKEN' => 'token_here', 'LORAS_IDS_TO_DOWNLOAD' => 'replace_with_ids', 'civitai_token' => 'token_here', 'download_flux2' => 'true', 'download_flux_controlnet' => 'true', 'download_flux_kontext' => 'true', 'download_flux_krea' => 'true', 'download_pulid' => 'true'],
-        'args' => [],
+        'env' => [],
+        'entrypoint' => ['/bin/bash', '-c'],
+        'args' => ['set -u
+D=/workspace/models-dl
+LOG=/workspace/init.log
+log() { echo "[gpu24] $*"; echo "[gpu24] $*" >> "$LOG"; }
+mkdir -p "$D"
+get() {
+  if [ -f "$D/$2" ]; then log "$2 already downloaded"; return 0; fi
+  log "downloading $2 ($3 GB, one time)"
+  for i in 1 2 3 4 5 6; do
+    curl -fSL -C - --retry 10 --retry-delay 5 --retry-all-errors -s -o "$D/$2.part" "$1" && mv "$D/$2.part" "$D/$2" && { log "$2 ready"; return 0; }
+    log "$2 download interrupted, resuming"; sleep 5
+  done
+  log "could not download $2"; return 1
+}
+get "https://huggingface.co/Comfy-Org/Flux-1-Kontext-Dev/resolve/main/split_files/diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors" flux1-dev-kontext_fp8_scaled.safetensors 12 &
+get "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/clip_l.safetensors" clip_l.safetensors 0.2 &
+get "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/main/t5xxl_fp8_e4m3fn_scaled.safetensors" t5xxl_fp8_e4m3fn_scaled.safetensors 5 &
+get "https://huggingface.co/Comfy-Org/Lumina-Image-2/resolve/main/split_files/vae/ae.safetensors" ae.safetensors 0.3 &
+wait
+/start.sh &
+S=$!
+M=/workspace/runpod-slim/ComfyUI/models
+for i in $(seq 1 600); do [ -d "$M" ] && break; sleep 1; done
+mkdir -p "$M/diffusion_models"
+mkdir -p "$M/text_encoders"
+mkdir -p "$M/vae"
+ln -sf "$D/flux1-dev-kontext_fp8_scaled.safetensors" "$M/diffusion_models/flux1-dev-kontext_fp8_scaled.safetensors"
+ln -sf "$D/clip_l.safetensors" "$M/text_encoders/clip_l.safetensors"
+ln -sf "$D/t5xxl_fp8_e4m3fn_scaled.safetensors" "$M/text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors"
+ln -sf "$D/ae.safetensors" "$M/vae/ae.safetensors"
+log "Flux Kontext files are in ComfyUI"
+wait $S
+'],
         'about' => 'Flux Kontext edits an existing image from a text instruction while keeping everything else the same. This workspace adds PuLID, which keeps a person\'s face consistent across new images.',
-        'uses' => ['Change clothes, background or objects by describing the edit', 'Keep the same character across many images', 'Restyle a photo', 'Fix or replace text in an image'],
-        'steps' => ['Wait for the first-start downloads, then open the workspace.', 'Load the Kontext or PuLID workflow.', 'Upload your image and type the edit you want.', 'Press Queue and download the result.'],
-        'tips' => ['Released under a non-commercial licence; check it before commercial use.', 'The file browser on this pod uses the workspace password shown on your pod page.', 'Only use faces of people who have given permission.'],
+        'uses' => ['Change clothes, background or objects by describing the edit', 'Keep the same character across several edits', 'Restyle a photo', 'Fix or replace text in an image'],
+        'steps' => ['Wait about 5-10 minutes on first start while the 18 GB of model files download.', 'Open the workspace, then Workflow > Browse Templates > Flux Kontext.', 'Upload your image and type the edit you want.', 'Press Run and download the result.'],
+        'tips' => ['Released under a non-commercial licence; check it before commercial use.', 'Only edit photos of people who have given permission.', 'Needs 24 GB of GPU memory or more.'],
     ],
     [
         'id' => 'z-image-turbo',
@@ -1639,6 +1703,7 @@ return [
         'license' => 'Apache-2.0',
         'source' => 'https://huggingface.co/mistralai/Mistral-Nemo-Instruct-2407',
         'image' => 'ghcr.io/ggml-org/llama.cpp:server-cuda',
+        'min_cuda' => '13.0',
         'ports' => ['8080/http'],
         'min_vram_gb' => 16,
         'consent_required' => false,
@@ -1662,6 +1727,7 @@ return [
         'license' => 'Apache-2.0',
         'source' => 'https://github.com/ggml-org/llama.cpp',
         'image' => 'ghcr.io/ggml-org/llama.cpp:server-cuda',
+        'min_cuda' => '13.0',
         'ports' => ['8000/http'],
         'min_vram_gb' => 24,
         'consent_required' => false,

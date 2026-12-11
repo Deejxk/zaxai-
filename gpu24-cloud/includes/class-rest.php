@@ -569,6 +569,10 @@ class GPU24_REST
             'ports' => $ports,
             'env'   => $env ?: new stdClass(),
         ];
+        if ($from_market && $model['entrypoint']) {
+            // The image's own ENTRYPOINT would ignore our command (e.g. ComfyUI's /start.sh), so replace it.
+            $create['entrypoint'] = $model['entrypoint'];
+        }
         if ($from_market && $model['args']) {
             $create['cmd'] = $model['args'];
         } elseif ($cmd !== '') {
