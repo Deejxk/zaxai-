@@ -64,6 +64,7 @@
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+    alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
     bin: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-.9 13.1A2 2 0 0 1 16.1 21H7.9a2 2 0 0 1-2-1.9L5 6"/><path d="M10 11v6M14 11v6"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
     external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/>',
@@ -236,6 +237,7 @@
         if (!res.ok) {
           var err = new Error(data.message || 'Request failed (' + res.status + ')');
           err.status = res.status;
+          err.code = data.code || '';
           throw err;
         }
         return data;
@@ -3521,6 +3523,7 @@
   }
 
   function bubbleHtml(m, i) {
+    if (m.error) return '<div class="g24-bubble bot"><span class="avatar">' + aiGpu('av') + '</span><div class="g24-bubble-body">' + errorCard(m.error) + '</div></div>';
     if (m.launch) return '<div class="g24-bubble bot"><span class="avatar">' + aiGpu('av') + '</span><div class="g24-bubble-body">' + launchCard(m.launch) + '</div></div>';
     var who = m.role === 'user' ? 'me' : 'bot';
     var body = '<p>' + chatText(m.content) + '</p>';
@@ -3653,7 +3656,7 @@
         chat.msgs.push({ role: 'assistant', content: reply, action: res.action || null, actions: acts.length ? acts : null, opened: nav || undefined });
       })
       .catch(function (e) {
-        chat.msgs.push({ role: 'assistant', content: e.message || 'Something went wrong. Please try again.' });
+        chat.msgs.push({ role: 'assistant', content: 'The assistant could not answer. Error: ' + (e.message || 'Something went wrong.'), error: { title: 'The assistant could not answer', msg: e.message || 'Something went wrong.', hint: errHelp(e.message, e.status).hint.replace('Tap the button to try again.', 'Send your message again.'), t: Date.now() } });
       })
       .then(function () {
         chat.busy = false;
@@ -3669,6 +3672,36 @@
       });
   }
 
+  /* Errors in the assistant: shown as a message in the chat (not only a passing toast), with the
+     exact error, what it means in plain words and what to do next. The assistant sees it on the next turn. */
+  function errHelp(msg, status) {
+    var t = String(msg || '');
+    if (/no longer any instances|not available|no capacity|sold out|out of stock|no gpu that fits/i.test(t)) return { hint: 'That GPU was just taken by someone else. Pick another GPU in the list on the card and tap the button again, or ask me to choose one that is in stock now.' };
+    if (/wallet|balance|insufficient|add funds|not enough/i.test(t)) return { hint: 'Your wallet does not have enough for one hour on this GPU. Add funds, then tap the button again, or ask me for a cheaper GPU.', fund: true };
+    if (/consent|acceptable-use/i.test(t)) return { hint: 'Tick the consent box on the card to confirm you have permission from the people in the photos, voices or videos, then tap the button again.' };
+    if (status === 401 || status === 403 || /cookie|nonce|log in|sign in/i.test(t)) return { hint: 'Your sign-in has expired. Refresh the page, sign in again and try once more.' };
+    if (status === 429 || /limit/i.test(t)) return { hint: 'Too many requests in a short time. Wait a minute and try again.' };
+    if (/failed to fetch|network|load failed|timeout/i.test(t)) return { hint: 'The connection dropped. Check your internet and tap the button again.' };
+    return { hint: 'Tap the button to try again. If it keeps failing, ask me "why did it fail?" or contact support with this message.' };
+  }
+  function chatError(title, e, extra) {
+    var msg = (e && e.message) || String(e || 'Something went wrong.');
+    var h = errHelp(msg, e && e.status);
+    var E = { title: title, msg: msg, hint: (extra && extra.hint) || h.hint, fund: (extra && extra.fund) || h.fund, t: Date.now() };
+    chat.msgs.push({ role: 'assistant', content: title + '. Error: ' + msg + ' What to do: ' + E.hint, error: E });
+    saveChat();
+    paintChat(true);
+    if (!aiIsOpen()) aiPeek(title + '. Tap to see the error.');
+  }
+  function errorCard(E) {
+    return '<div class="g24-chat-err" role="alert"><div class="g24-chat-err-head">' + ico('alert') + '<b>' + esc(E.title) + '</b></div>' +
+      '<div class="g24-chat-err-msg"><span>Error</span>' + esc(E.msg) + '</div>' +
+      '<p class="g24-chat-err-hint"><b>What to do:</b> ' + esc(E.hint) + '</p>' +
+      '<div class="g24-chat-err-btns">' + (E.fund ? '<a class="g24-btn sm" href="#/billing" data-action="ai-close">' + ico('wallet') + 'Add funds</a>' : '') +
+      '<button class="g24-btn ghost sm" type="button" data-action="suggest" data-text="' + esc('Why did this fail and what should I do? ' + E.title + ': ' + E.msg) + '">' + ico('spark') + 'Ask why it failed</button>' +
+      copyBtn(E.title + ': ' + E.msg, 'Error copied') + '</div></div>';
+  }
+
   function confirmAssistantAction(i, j) {
     var msg = chat.msgs[i];
     var a = msg && msgActions(msg)[j || 0];
@@ -3677,7 +3710,13 @@
     var btn = box && box.querySelector('button');
     var label = btn ? btn.innerHTML : '';
     function busy(t) { if (btn) { btn.disabled = true; btn.innerHTML = t; } }
-    function fail(e) { toast(e.message, 'err'); if (btn) { btn.disabled = false; btn.innerHTML = label; } }
+    var what = { api: a.title || 'The action', resume_pod: 'Resuming ' + (a.name || 'the server'), delete_pod: 'Deleting ' + (a.name || 'the server'), settings: 'Saving settings',
+      deposit: 'Updating the deposit', credit: 'Updating the wallet', deploy_blank: 'Starting the GPU server' }[a.kind] || 'Starting the model';
+    function fail(e) {
+      toast(e.message, 'err');
+      if (btn) { btn.disabled = false; btn.innerHTML = label; }
+      chatError(what + ' failed', e);
+    }
     function done(text) {
       a.done = text;
       if (!msg.actions) msg.actions = [a];
@@ -3732,15 +3771,15 @@
     if (!m) return;
     var consent = document.getElementById('ac-consent-' + i + '-' + (j || 0));
     if (m.consent_required && !(consent && consent.checked)) {
-      return toast('Please confirm the consent and acceptable-use terms first.', 'err');
+      return chatError('The model was not started', new Error('Please confirm the consent and acceptable-use terms first.'));
     }
     var gpus = state.gpus || [];
     var picked = document.getElementById('ac-gpu-' + i + '-' + (j || 0));
     if (picked && picked.value) a.gpu_id = picked.value;
     var gpu = gpus.find(function (g) { return g.id === a.gpu_id; }) || cheapestFit(gpus, m);
-    if (!gpu) return toast('No GPU fits this model right now.', 'err');
+    if (!gpu) return chatError('The model was not started', new Error('No GPU that fits this model is available right now.'));
     var bal = state.me ? state.me.balance_kobo : 0, rate = deployRate(gpu, a);
-    if (state.me && rate && bal < rate) return toast('Your wallet needs at least ' + naira(rate) + ' (one hour of ' + gpu.name + ') to start. Please add funds first.', 'err');
+    if (state.me && rate && bal < rate) return chatError('The model was not started', new Error('Your wallet needs at least ' + naira(rate) + ' (one hour of ' + gpu.name + ') to start, and it has ' + naira(bal) + '.'), { fund: true });
     busy('Starting…');
     api('pods', { method: 'POST', body: {
       gpu_id: gpu.id, gpu_count: a.gpu_count, cloud_type: a.cloud_type,
@@ -3801,7 +3840,7 @@
     if (Date.now() - L.t0 > 90 * 60 * 1000) { L.state = 'failed'; L.note = 'It took longer than 90 minutes. Check the server page or ask me to test it.'; return Promise.resolve(updateLaunch(m)); }
     return api('pods/' + encodeURIComponent(L.pod)).then(function (p) {
       var st = String(p.status).toUpperCase();
-      if (st === 'TERMINATED' || st === 'EXITED') { L.state = 'failed'; L.note = 'The server is ' + st.toLowerCase() + '.'; return updateLaunch(m); }
+      if (st === 'TERMINATED' || st === 'EXITED') { L.state = 'failed'; L.note = st === 'EXITED' ? 'The server stopped by itself before the model was ready (status: exited). The app inside it may have crashed or run out of memory.' : 'The server was shut down before the model was ready (status: terminated).'; return updateLaunch(m); }
       if (st !== 'RUNNING') { L.step = 0; return updateLaunch(m); }
       var web = (p.connect || []).filter(function (c) { return c.url; });
       var main = web.find(function (c) { return c.port !== 8888; }) || web[0];
@@ -3811,10 +3850,22 @@
         if (r && r.ready) { L.state = 'ready'; L.t1 = Date.now(); L.url = main.url; updateLaunch(m, true); }
         else { if (Date.now() - L.t0 > 4 * 60 * 1000) L.step = 2; updateLaunch(m); }
       });
-    }).catch(function () { updateLaunch(m); });
+    }).catch(function (e) {
+      if (e && e.status === 404) { L.state = 'failed'; L.note = 'The server no longer exists. It may have been deleted.'; }
+      updateLaunch(m);
+    });
   }
   function updateLaunch(m, justReady) {
+    var wasFailed = m.launch.reported;
     m.content = launchText(m.launch);
+    if (m.launch.state === 'failed' && !wasFailed) {
+      m.launch.reported = true;
+      var L = m.launch;
+      setTimeout(function () {
+        chatError(L.name + ' did not start', new Error(L.note || 'The server stopped before the model was ready.'), {
+          hint: 'Open the server page to see what happened, and delete the server there so it stops charging. Then try again on a different GPU, or ask me to test it and suggest a fix.' });
+      }, 0);
+    }
     var el = document.querySelector('.g24-launch[data-pod="' + m.launch.pod + '"]');
     if (el) el.outerHTML = launchCard(m.launch);
     if (justReady) {
