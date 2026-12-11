@@ -51,10 +51,31 @@ for tag in TAGS:
     row = {"tag": tag, "ok": False}
     R["results"].append(row)
     t0 = time.time()
-    p = subprocess.run(["ollama", "pull", tag], capture_output=True, text=True, timeout=5400)
-    row["pull_s"] = round(time.time() - t0)
-    if p.returncode != 0:
-        row["error"] = ("pull: " + (p.stderr or p.stdout)[-400:]).strip()
+    try:
+        # Pull through the API so progress can be reported while big models download.
+        req = urllib.request.Request(API + "/api/pull", data=json.dumps({"model": tag}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        err, last = "", 0
+        with urllib.request.urlopen(req, timeout=7200) as r:
+            for line in r:
+                try:
+                    ev = json.loads(line)
+                except Exception:  # noqa: BLE001
+                    continue
+                if ev.get("error"):
+                    err = ev["error"]
+                if ev.get("total") and time.time() - last > 20:
+                    row["pull_pct"] = round(100.0 * ev.get("completed", 0) / ev["total"])
+                    last = time.time()
+                    save()
+        row["pull_s"] = round(time.time() - t0)
+        if err:
+            row["error"] = "pull: " + str(err)[:400]
+            save()
+            continue
+    except Exception as e:  # noqa: BLE001
+        row["pull_s"] = round(time.time() - t0)
+        row["error"] = "pull: %s" % str(e)[:400]
         save()
         continue
     try:
@@ -87,7 +108,12 @@ for tag in TAGS:
         call("/api/generate", {"model": tag, "keep_alive": 0}, timeout=120)
     except Exception:  # noqa: BLE001
         pass
-    subprocess.run(["ollama", "rm", tag], capture_output=True, timeout=600)
+    try:
+        urllib.request.urlopen(urllib.request.Request(
+            API + "/api/delete", data=json.dumps({"model": tag}).encode(), method="DELETE",
+            headers={"Content-Type": "application/json"}), timeout=600).read()
+    except Exception:  # noqa: BLE001
+        pass
     save()
 
 try:
