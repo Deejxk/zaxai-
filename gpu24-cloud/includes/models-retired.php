@@ -16,5 +16,8 @@ return [
     'chat-notux-8x7b'          => 'Old Mixtral file format the chat app can no longer load.',
     'chat-rnj-1-8b'            => 'Crashes the chat app on load (GGML_ASSERT is_swa_any).',
     'chat-d3-27b'              => 'A scoring model, not a chat model: the chat app cannot talk to it.',
+    'chat-d1-3b'               => 'A scoring model, not a chat model: the chat app cannot talk to it.',
+    'chat-d1-omni-600m'        => 'A scoring model, not a chat model: the chat app cannot talk to it.',
+    'chat-molmo3-4b'           => 'Only runs on Apple MLX; it cannot run on NVIDIA GPUs.',
     'flux2-dev'                => 'Image stalls during its own first-start install and never opens (over 1 hour on an RTX 4090).',
 ];
