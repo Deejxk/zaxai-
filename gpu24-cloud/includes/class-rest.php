@@ -790,11 +790,16 @@ class GPU24_REST
         ];
     }
 
-    public static function transactions()
+    public static function transactions(WP_REST_Request $request)
     {
         global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 1000", get_current_user_id()));
+        // ?before=<id> pages back through older entries, 1000 at a time.
+        $before = (int) $request->get_param('before');
+        $rows = $before > 0
+            ? $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d AND id < %d ORDER BY id DESC LIMIT 1000", get_current_user_id(), $before))
+            : $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM {$wpdb->prefix}gpu24_transactions WHERE user_id = %d ORDER BY created_at DESC LIMIT 1000", get_current_user_id()));
         return rest_ensure_response(['transactions' => array_map([__CLASS__, 'format_tx'], $rows)]);
     }
 
