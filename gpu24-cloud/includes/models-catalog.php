@@ -1625,7 +1625,7 @@ return [
         'volume' => 75,
         'volume_path' => '/root/.cache/huggingface',
         'env' => ['HF_HUB_ENABLE_HF_TRANSFER' => '1'],
-        'args' => ['python3', '-m', 'sglang.launch_server', '--model-path', 'Qwen/Qwen2.5-Coder-32B-Instruct', '--context-length', '16000', '--host', '0.0.0.0', '--port', '8000', '--quantization', 'fp8'],
+        'args' => ['python3', '-m', 'sglang.launch_server', '--model-path', 'Qwen/Qwen2.5-Coder-32B-Instruct-AWQ', '--context-length', '16000', '--host', '0.0.0.0', '--port', '8000'],
         'about' => 'Qwen2.5 Coder 32B is an open model trained for programming. It writes, fixes and explains code in most popular languages and is widely used as a private coding assistant.',
         'uses' => ['Use as the engine for a coding assistant in your editor', 'Generate and review code', 'Explain errors and suggest fixes', 'Convert code between languages'],
         'steps' => ['Wait about 12 minutes on first start while the model downloads and loads.', 'Use the pod address plus /v1 as the API base URL in your app.', 'No API key is set on this server, so keep the pod address private.', 'Send chat requests the same way you would to OpenAI.', 'Pause the pod when you finish so GPU billing stops. The model stays saved.'],
