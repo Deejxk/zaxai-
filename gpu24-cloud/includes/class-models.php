@@ -74,7 +74,7 @@ class GPU24_Models
             }
             $d = $defaults[$id];
             if (trim((string) ($m['image'] ?? '')) === '' || $m['image'] === $d['image']) {
-                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args', 'about', 'uses', 'steps', 'tips', 'open_path'] as $k) {
+                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args', 'about', 'uses', 'steps', 'tips', 'open_path', 'min_cuda'] as $k) {
                     if (empty($m[$k])) {
                         $stored[$i][$k] = $d[$k];
                     }
@@ -132,6 +132,7 @@ class GPU24_Models
             'photo'            => sanitize_key((string) ($m['photo'] ?? '')),
             'args'             => array_slice(array_values(array_map('strval', array_filter((array) ($m['args'] ?? []), 'is_scalar'))), 0, 40),
             'open_path'        => self::clean_paths($m['open_path'] ?? []),
+            'min_cuda'         => preg_match('/^\d{1,2}\.\d{1,2}$/', (string) ($m['min_cuda'] ?? '')) ? (string) $m['min_cuda'] : '',
         ];
     }
 

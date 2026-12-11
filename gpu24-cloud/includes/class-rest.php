@@ -563,7 +563,7 @@ class GPU24_REST
         $create = [
             'name'  => $name,
             'image' => $image,
-            'gpu'   => ['id' => $gpu_id, 'count' => $count],
+            'gpu'   => ['id' => $gpu_id, 'count' => $count] + ($from_market && $model['min_cuda'] !== '' ? ['minCudaVersion' => $model['min_cuda']] : []),
             'cloud' => $cloud,
             'disk'  => $disk,
             'ports' => $ports,

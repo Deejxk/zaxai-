@@ -1357,6 +1357,7 @@ return [
         'license' => 'MIT',
         'source' => 'https://github.com/ostris/ai-toolkit',
         'image' => 'ostris/aitoolkit:latest',
+        'min_cuda' => '13.0',
         'ports' => ['8675/http'],
         'min_vram_gb' => 24,
         'consent_required' => false,
