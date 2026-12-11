@@ -749,6 +749,18 @@ class GPU24_Assistant
                 return ['reply' => 'Sorry, I can\'t help with that request. Is there something else on GPU24 I can do for you?', 'action' => null, 'actions' => []];
             }
             if ($stop !== 'tool_use' || !$uses) {
+                // A deploy card needs the full explanation (model, GPU, price, wallet, start-up time).
+                // If the answer is only a line about the card, ask once for the complete answer.
+                $has_deploy = false;
+                foreach (self::$actions as $a) {
+                    $has_deploy = $has_deploy || $a['kind'] === 'deploy';
+                }
+                if ($has_deploy && empty($nudged) && strlen(trim($text)) < 320 && microtime(true) - $start < self::TIME_BUDGET - 20) {
+                    $nudged = true;
+                    $body['messages'][] = ['role' => 'assistant', 'content' => $data['content']];
+                    $body['messages'][] = ['role' => 'user', 'content' => '(Automatic note from the GPU24 console, not the customer.) Your reply is too short. Rewrite it as your complete answer to the customer, in plain words: what the model will do for them, which GPU and why, the price per hour, their wallet balance and roughly how many hours it covers, how long the first start takes, that pausing or deleting stops the charges, then ask them to tap Confirm on the card below. Do not call any tools.'];
+                    continue;
+                }
                 break;
             }
             $results = [];
