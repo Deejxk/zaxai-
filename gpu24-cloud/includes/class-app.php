@@ -104,7 +104,7 @@ h1{font-size:20px;margin:6px 0 4px;letter-spacing:-.01em}p{margin:0 auto;color:#
 <?php if ($target !== '') : ?>
 <script>
 (function(){
-var T=<?php echo wp_json_encode($target . '/' . ($token === '' ? '' : ((int) $port === 8888 ? 'lab?token=' : '?key=') . rawurlencode($token))); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
+var T=<?php echo wp_json_encode($target . GPU24_REST::pod_path($pod, $port) . ($token === '' ? '' : ((int) $port === 8888 ? 'lab?token=' : '?key=') . rawurlencode($token))); ?>,C=<?php echo wp_json_encode($check); ?>,n=0,t0=Date.now(),done=false;
 var MV=<?php echo wp_json_encode(esc_url_raw(rest_url('gpu24/v1/pods/' . preg_replace('/[^A-Za-z0-9]/', '', $pod) . '/move'))); ?>,NC=<?php echo wp_json_encode(is_user_logged_in() ? wp_create_nonce('wp_rest') : ''); ?>,moving=false;
 window.addEventListener('message',function(e){
   var f=document.querySelector('#stage iframe');if(!f||e.source!==f.contentWindow||!e.data||e.data.g24!=='move-gpu'||moving)return;

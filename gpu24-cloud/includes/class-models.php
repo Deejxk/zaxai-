@@ -74,7 +74,7 @@ class GPU24_Models
             }
             $d = $defaults[$id];
             if (trim((string) ($m['image'] ?? '')) === '' || $m['image'] === $d['image']) {
-                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args', 'about', 'uses', 'steps', 'tips'] as $k) {
+                foreach (['image', 'ports', 'disk', 'volume', 'volume_path', 'env', 'args', 'about', 'uses', 'steps', 'tips', 'open_path'] as $k) {
                     if (empty($m[$k])) {
                         $stored[$i][$k] = $d[$k];
                     }
@@ -131,7 +131,20 @@ class GPU24_Models
             'env'              => self::clean_env($m['env'] ?? []),
             'photo'            => sanitize_key((string) ($m['photo'] ?? '')),
             'args'             => array_slice(array_values(array_map('strval', array_filter((array) ($m['args'] ?? []), 'is_scalar'))), 0, 40),
+            'open_path'        => self::clean_paths($m['open_path'] ?? []),
         ];
+    }
+
+    /** Port => page to open on it, for apps whose root page is empty (API servers with a /docs or /web page). */
+    private static function clean_paths($paths)
+    {
+        $out = [];
+        foreach ((array) $paths as $port => $path) {
+            if (preg_match('#^\d{2,5}$#', (string) $port) && preg_match('#^/[A-Za-z0-9/_.-]{0,120}$#', (string) $path)) {
+                $out[(string) $port] = (string) $path;
+            }
+        }
+        return $out;
     }
 
     private static function clean_env($env)

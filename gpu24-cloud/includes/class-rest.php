@@ -392,6 +392,17 @@ class GPU24_REST
         return 'https://' . $pod_id . '-' . $port . '.proxy.runpod.net';
     }
 
+    /** The page a Market app opens on for this port, e.g. "/web/" for an API server whose root is empty. */
+    public static function pod_path($pod_id, $port)
+    {
+        global $wpdb;
+        $pod_id = preg_replace('/[^A-Za-z0-9]/', '', (string) $pod_id);
+        $image = (string) $wpdb->get_var($wpdb->prepare("SELECT image FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id));
+        $model = $image !== '' ? GPU24_Models::find_by_image($image) : null;
+        $path = is_array($model['open_path'] ?? null) ? (string) ($model['open_path'][(string) (int) $port] ?? '') : '';
+        return preg_match('#^/[A-Za-z0-9/_.-]*$#', $path) ? $path : '/';
+    }
+
     /**
      * GET /open/{pod}/{port} — is this web port answering yet, and may it be shown inside a GPU24 page?
      * The GPU24 open page waits on this, so customers never see the machine's own waiting or error pages.
@@ -402,7 +413,7 @@ class GPU24_REST
         if ($target === '') {
             return self::error('gpu24_not_found', 'This pod or port does not exist.', 404);
         }
-        $res = wp_remote_get($target . '/', ['timeout' => 8, 'redirection' => 3, 'headers' => ['Accept' => 'text/html']]);
+        $res = wp_remote_get($target . self::pod_path($request['id'], $request['port']), ['timeout' => 8, 'redirection' => 3, 'headers' => ['Accept' => 'text/html']]);
         if (is_wp_error($res)) {
             return rest_ensure_response(['ready' => false, 'embed' => true]);
         }
