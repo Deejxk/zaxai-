@@ -30,7 +30,20 @@ class GPU24_Models
 
     public static function defaults()
     {
-        return require GPU24_DIR . 'includes/models-catalog.php';
+        $retired = self::retired();
+        return array_values(array_filter(require GPU24_DIR . 'includes/models-catalog.php', function ($m) use ($retired) {
+            return !isset($retired[$m['id'] ?? '']);
+        }));
+    }
+
+    /** Models taken off the Market after failing the deploy test: id => reason. */
+    public static function retired()
+    {
+        static $r = null;
+        if ($r === null) {
+            $r = (array) require GPU24_DIR . 'includes/models-retired.php';
+        }
+        return $r;
     }
 
     /**
@@ -48,8 +61,13 @@ class GPU24_Models
             $defaults[$d['id']] = $d;
         }
         $seen = [];
+        $retired = self::retired();
         foreach ($stored as $i => $m) {
             $id = (string) ($m['id'] ?? '');
+            if (isset($retired[$id])) {
+                unset($stored[$i]);
+                continue;
+            }
             $seen[$id] = true;
             if (!isset($defaults[$id])) {
                 continue;
@@ -68,14 +86,18 @@ class GPU24_Models
                 $stored[] = $d;
             }
         }
-        update_option(self::OPTION, array_map([__CLASS__, 'normalise'], $stored), false);
+        update_option(self::OPTION, array_values(array_map([__CLASS__, 'normalise'], $stored)), false);
     }
 
     public static function all()
     {
         $stored = get_option(self::OPTION);
         $items = is_array($stored) && $stored ? $stored : self::defaults();
-        return array_map([__CLASS__, 'normalise'], $items);
+        $retired = self::retired();
+        $items = array_filter($items, function ($m) use ($retired) {
+            return !isset($retired[(string) ($m['id'] ?? '')]);
+        });
+        return array_values(array_map([__CLASS__, 'normalise'], $items));
     }
 
     public static function normalise($m)
