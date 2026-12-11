@@ -25,6 +25,10 @@ class GPU24_Push
 
     public static function init()
     {
+        // Remember when the server's own cron job (wp-cron.php run by PHP on the command line) last ran.
+        if (PHP_SAPI === 'cli' && defined('DOING_CRON')) {
+            add_action('init', function () { update_option('gpu24_server_cron_at', time(), false); });
+        }
         add_filter('cron_schedules', [__CLASS__, 'schedules']);
         add_action(self::HOOK, [__CLASS__, 'tick']);
     }
@@ -301,10 +305,6 @@ class GPU24_Push
     /** Cron: checks each watched launch and notifies when the model answers or the server stops. */
     public static function tick()
     {
-        // Remember when the server's own cron job (PHP on the command line) last ran the checks.
-        if (PHP_SAPI === 'cli') {
-            update_option('gpu24_server_cron_at', time(), false);
-        }
         $w = get_option(self::OPT_WATCH, []);
         if (!is_array($w) || !$w) {
             return;
