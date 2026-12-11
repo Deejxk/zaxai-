@@ -64,6 +64,7 @@
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+    bin: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-.9 13.1A2 2 0 0 1 16.1 21H7.9a2 2 0 0 1-2-1.9L5 6"/><path d="M10 11v6M14 11v6"/>',
     logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
     external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
@@ -3938,7 +3939,7 @@
       box.innerHTML = '<header class="g24-ai-head">' +
           '<span class="g24-ai-logo">' + aiGpu('sm') + '</span>' +
           '<div class="g24-ai-title"><b>GPU24 Assistant</b><span id="g24-ai-where">' + esc('On ' + pageName(currentRoute() || defaultRoute(state.mode))) + '</span></div>' +
-          '<button class="g24-ai-btn" type="button" data-action="ai-new" aria-label="New chat" title="New chat">' + ico('plus') + '</button>' +
+          '<button class="g24-ai-btn" type="button" data-action="ai-new" aria-label="Clear chat" title="Clear chat">' + ico('bin') + '</button>' +
           '<button class="g24-ai-btn" type="button" data-action="ai-close" aria-label="Close assistant" title="Close">✕</button>' +
         '</header><div class="g24-ai-body" id="g24-ai-body"><div class="g24-chat" id="g24-chat"><div class="g24-chat-scroll">' + typingHtml() + '</div></div></div>';
       document.body.appendChild(box);
@@ -4220,6 +4221,7 @@
     'ai-close': function (el) { closeAI(); if (el.getAttribute('href')) openRoute(el.getAttribute('href').replace(/^#\/?/, '')); },
     'ai-new': function () {
       if (chat.busy) return;
+      if (chat.msgs.length && !window.confirm('Clear this chat? The messages will be deleted.')) return;
       chat.msgs = []; saveChat(); paintChat(true);
     },
     'suggest': function (el) { sendChat(el.dataset.text); },

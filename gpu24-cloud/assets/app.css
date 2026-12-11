@@ -2114,3 +2114,4 @@ html[data-theme="light"] .g24-fcard.g24-gpic { background: radial-gradient(120% 
 }
 @media (prefers-reduced-motion: reduce) { .g24-gpic .gp-fan { animation: none !important; } }
 .g24-mcard-photo[style*="--hue"] .g24-mcard-bg, .g24-model-banner img[style*="--hue"] { filter: hue-rotate(var(--hue)) saturate(1.1); }
+.g24-ai-btn[data-action="ai-new"]:hover { color: #ff6b6b; border-color: rgba(255,107,107,.45); }
