@@ -14,5 +14,7 @@ return [
     'chat-llava-phi3-3-8b'     => 'Gave empty replies in the deploy test.',
     'chat-nous-hermes2-mixtral-8x7b' => 'Old Mixtral file format the chat app can no longer load.',
     'chat-notux-8x7b'          => 'Old Mixtral file format the chat app can no longer load.',
+    'chat-rnj-1-8b'            => 'Crashes the chat app on load (GGML_ASSERT is_swa_any).',
+    'chat-d3-27b'              => 'A scoring model, not a chat model: the chat app cannot talk to it.',
     'flux2-dev'                => 'Image stalls during its own first-start install and never opens (over 1 hour on an RTX 4090).',
 ];
