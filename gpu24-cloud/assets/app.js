@@ -3320,7 +3320,7 @@
   }
 
   function welcomeHtml() {
-    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + gpuArt() + '</div><h2>How can I help?</h2>' +
+    return '<div class="g24-welcome"><div class="g24-welcome-ico">' + aiGpu() + '</div><h2>How can I help?</h2>' +
       '<p class="g24-muted">Type or speak. I can open any page, set up and test servers, manage your wallet, API keys and serverless endpoints' + (C.isAdmin ? ', run the admin panel' : '') + ' and answer anything about GPU24. Anything that costs money or deletes something waits for your confirm.</p>' +
       '<div class="g24-suggest">' + SUGGESTIONS.map(function (s) {
         return '<button type="button" class="g24-suggest-btn" data-action="suggest" data-text="' + esc(s) + '">' + esc(s) + '</button>';
@@ -3328,7 +3328,7 @@
   }
 
   function typingHtml() {
-    return '<div class="g24-bubble bot typing"><span class="avatar">' + gpuArt('av') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
+    return '<div class="g24-bubble bot typing"><span class="avatar">' + aiGpu('av') + '</span><span class="dots"><i></i><i></i><i></i></span></div>';
   }
 
   function chatText(t) {
@@ -3346,7 +3346,7 @@
     if (who === 'me') return '<div class="g24-bubble me"><div>' + body + '</div></div>';
     var cards = msgActions(m).map(function (a, j) { return actionCard(a, i, j); }).join('') +
       (m.opened ? '<a class="g24-ai-opened" href="#/' + esc(m.opened) + '" data-action="ai-close">' + ico('check') + 'Opened ' + esc(pageName(m.opened)) + '</a>' : '');
-    return '<div class="g24-bubble bot"><span class="avatar">' + gpuArt('av') + '</span><div class="g24-bubble-body">' + body + cards + '</div></div>';
+    return '<div class="g24-bubble bot"><span class="avatar">' + aiGpu('av') + '</span><div class="g24-bubble-body">' + body + cards + '</div></div>';
   }
 
   var SETTING_LABEL = {
@@ -3585,17 +3585,25 @@
 
   /* ---------- Assistant widget: animated GPU button, full-screen panel ---------- */
 
-  function gpuArt(cls) {
-    var blades = function (cx) {
-      return [0, 72, 144, 216, 288].map(function (r) { return '<path transform="rotate(' + r + ' ' + cx + ' 23)" d="M' + cx + ' 23c-.6-2.6.4-5 2.9-6.1-.3 2.4-1.2 4.4-2.9 6.1z"/>'; }).join('');
+  var aiGpuSeq = 0;
+  function aiGpu(cls) {
+    var fan = function (cx, b) {
+      var bl = '';
+      for (var r = 0; r < 360; r += 45) bl += '<path transform="rotate(' + r + ' ' + cx + ' 31)" d="M' + cx + ' 31c-1-3.6.4-6.9 3.9-8.3-.4 3.3-1.6 6-3.9 8.3z"/>';
+      return '<g class="g24-gpu-fan' + (b ? ' b' : '') + '"><circle class="rim" cx="' + cx + '" cy="31" r="9.2"/>' + bl + '<circle class="hub" cx="' + cx + '" cy="31" r="2.1"/></g>';
     };
-    return '<svg class="g24-gpu' + (cls ? ' ' + cls : '') + '" viewBox="0 0 48 48" aria-hidden="true">' +
-      '<rect class="g24-gpu-bracket" x="3" y="10" width="3.2" height="29" rx="1.2"/>' +
-      '<rect class="g24-gpu-body" x="6" y="12" width="39" height="22" rx="4.5"/>' +
-      '<rect class="g24-gpu-led" x="11" y="14.2" width="29" height="1.6" rx=".8"/>' +
-      '<rect class="g24-gpu-pins" x="12" y="34" width="20" height="3.6" rx="1"/>' +
-      '<g class="g24-gpu-fan"><circle cx="17.5" cy="23" r="6.6"/>' + blades(17.5) + '<circle class="hub" cx="17.5" cy="23" r="1.5"/></g>' +
-      '<g class="g24-gpu-fan b"><circle cx="33.5" cy="23" r="6.6"/>' + blades(33.5) + '<circle class="hub" cx="33.5" cy="23" r="1.5"/></g>' +
+    var pins = '';
+    for (var x = 17; x < 41; x += 3) pins += '<rect x="' + x + '" y="45" width="2" height="4.5" rx=".5"/>';
+    var u = 'g24g' + (++aiGpuSeq);
+    return '<svg class="g24-gpu' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true">' +
+      '<defs><linearGradient id="' + u + 'e" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient>' +
+      '<linearGradient id="' + u + 'b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#312e81" stop-opacity=".55"/><stop offset="1" stop-color="#0f172a" stop-opacity=".7"/></linearGradient></defs>' +
+      '<g class="g24-gpu-heat"><path d="M22 14c-1.5-2 1.5-3 0-5"/><path d="M32 13c-1.5-2 1.5-3 0-5"/><path d="M42 14c-1.5-2 1.5-3 0-5"/></g>' +
+      '<rect class="g24-gpu-bracket" x="3" y="17" width="3.5" height="31" rx="1.3"/>' +
+      '<rect class="g24-gpu-body" x="6.5" y="18" width="52" height="27" rx="6" fill="url(#' + u + 'b)" stroke="url(#' + u + 'e)"/>' +
+      '<line class="g24-gpu-led" x1="12" y1="21.6" x2="53" y2="21.6" stroke="url(#' + u + 'e)"/>' +
+      fan(22, false) + fan(42.5, true) +
+      '<g class="g24-gpu-pins">' + pins + '</g>' +
       '</svg>';
   }
 
@@ -3621,7 +3629,7 @@
       fab.id = 'g24-ai-fab'; fab.type = 'button'; fab.className = 'g24-ai-fab';
       fab.setAttribute('data-action', 'ai-open');
       fab.setAttribute('aria-label', 'Open the GPU24 AI assistant');
-      fab.innerHTML = '<span class="g24-ai-fab-ring" aria-hidden="true"></span>' + gpuArt();
+      fab.innerHTML = aiGpu();
       document.body.appendChild(fab);
     }
     fab.classList.toggle('busy', chat.busy);
@@ -3650,7 +3658,7 @@
       box.id = 'g24-ai'; box.className = 'g24-ai';
       box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'GPU24 AI assistant');
       box.innerHTML = '<header class="g24-ai-head">' +
-          '<span class="g24-ai-logo">' + gpuArt('sm') + '</span>' +
+          '<span class="g24-ai-logo">' + aiGpu('sm') + '</span>' +
           '<div class="g24-ai-title"><b>GPU24 Assistant</b><span id="g24-ai-where">' + esc('On ' + pageName(currentRoute() || defaultRoute(state.mode))) + '</span></div>' +
           '<button class="g24-ai-btn" type="button" data-action="ai-new" aria-label="New chat" title="New chat">' + ico('plus') + '</button>' +
           '<button class="g24-ai-btn" type="button" data-action="ai-close" aria-label="Close assistant" title="Close">✕</button>' +
@@ -3663,7 +3671,7 @@
     try { await loadMe(); await ensureModels(); await ensureGpus(); } catch (e) {}
     if (!document.getElementById('g24-ai')) return;
     if (state.me && !state.me.assistant) {
-      document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + gpuArt() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Model Market</a></div>';
+      document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + aiGpu() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Model Market</a></div>';
       return;
     }
     paintChat(true);
