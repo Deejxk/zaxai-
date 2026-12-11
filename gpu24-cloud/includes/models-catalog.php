@@ -8212,7 +8212,7 @@ exec /app/llama-server
         'source' => 'https://huggingface.co/spaces/facebook/MusicGen',
         'image' => 'registry.hf.space/facebook-musicgen:latest',
         'ports' => ['7860/http'],
-        'min_vram_gb' => 24,
+        'min_vram_gb' => 48,
         'consent_required' => false,
         'tags' => ['music', 'text-to-music', 'melody', 'new'],
         'featured' => false,
