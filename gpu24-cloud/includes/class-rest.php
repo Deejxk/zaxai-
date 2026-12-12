@@ -183,6 +183,7 @@ class GPU24_REST
         }
         header('Content-Type: text/plain');
         header('X-Accel-Buffering: no');
+        echo ($_SERVER['SERVER_ADDR'] ?? '') . ' ' . ($_SERVER['SERVER_SOFTWARE'] ?? '') . ' ' . PHP_SAPI . "\n";
         $t0 = time();
         $max = min(900, (int) $request->get_param('s') ?: 300);
         while (time() - $t0 < $max) {
