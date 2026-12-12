@@ -379,6 +379,20 @@ class GPU24_REST
             if ($ok && $api && $api['port'] === $n && $api['engine'] === 'ollama' && $api['model'] !== '') {
                 $ok = strpos((string) wp_remote_retrieve_body($res), '"' . $api['model'] . '"') !== false
                     || strpos((string) wp_remote_retrieve_body($res), '"' . preg_replace('/:latest$/', '', $api['model']) . ':latest"') !== false;
+                // ...and loaded into GPU memory, so the first question does not wait for it.
+                if ($ok) {
+                    $ps = wp_remote_get($target . '/api/ps', ['timeout' => 8, 'headers' => $auth]);
+                    $psb = (string) wp_remote_retrieve_body($ps);
+                    $loaded = strpos($psb, '"' . $api['model'] . '"') !== false || (strpos($api['model'], ':') === false && strpos($psb, '"' . $api['model'] . ':latest"') !== false);
+                    $age = time() - (int) strtotime($row->created_at . ' UTC');
+                    if (!$loaded) {
+                        wp_remote_post($target . '/api/generate', ['timeout' => 2, 'blocking' => false, 'headers' => $auth + ['Content-Type' => 'application/json'],
+                                                                    'body' => wp_json_encode(['model' => $api['model'], 'keep_alive' => -1])]);
+                        $out['loading'] = true;
+                    }
+                    // Older pods have no warm-up step: do not hold them back for long.
+                    $ok = $loaded || $age > 1800;
+                }
             }
             $out['ports'][] = ['port' => $n, 'ready' => $ok];
             if ($api && $api['port'] === $n) {
@@ -388,7 +402,7 @@ class GPU24_REST
         if (!$api) {
             $out['ready'] = (bool) array_filter($out['ports'], function ($p) { return $p['ready']; });
         }
-        $out['message'] = $out['ready'] ? 'Ready.' : 'Still starting. The first start downloads the model, which can take a few minutes. Check again in 15 seconds.';
+        $out['message'] = $out['ready'] ? 'Ready.' : (!empty($out['loading']) ? 'The model has downloaded and is loading into GPU memory. Check again in 15 seconds.' : 'Still starting. The first start downloads the model, which can take a few minutes. Check again in 15 seconds.');
         return rest_ensure_response($out);
     }
 
@@ -450,60 +464,235 @@ class GPU24_REST
         }
         $headers[] = 'Expect:';
 
-        // Stream the answer as it arrives.
+        $body = $request->get_body();
+        $method = $request->get_method();
+        $json = $body !== '' ? json_decode($body, true) : null;
+        $wants_stream = is_array($json) && !empty($json['stream']);
+        // A plain (not streamed) OpenAI request is sent to the model as a stream and joined back
+        // into one answer here, so long answers are not cut off by the 100-second limit in front of pods.
+        $convert = $method === 'POST' && is_array($json) && !$wants_stream && preg_match('#/v1/(chat/)?completions$#', $path);
+        if ($convert) {
+            $json['stream'] = true;
+            $json['stream_options'] = ['include_usage' => true];
+            $body = wp_json_encode($json);
+        }
+
         @set_time_limit(0);
+        @ignore_user_abort(false);
         while (ob_get_level() > 0) {
             @ob_end_clean();
         }
-        $origin = (string) $request->get_header('origin');
-        $sent = false;
-        $status = 502;
+        $st = (object) [
+            'status' => 502, 'hdrs' => [], 'sent' => false, 'early' => false, 'origin' => (string) $request->get_header('origin'),
+            'convert' => $convert, 'mode' => '', 'buf' => '', 'agg' => ['choices' => []], 'chat' => (bool) preg_match('#/chat/completions$#', $path),
+            'raw' => '', 'beat' => $wants_stream ? ": keep-alive\n\n" : ' ',
+        ];
+        $open = function ($code, $ctype = '') use ($st) {
+            if ($st->sent) {
+                return;
+            }
+            $st->sent = true;
+            http_response_code($code);
+            foreach ($st->hdrs as $h) {
+                if ($ctype === '' || stripos($h, 'content-type:') !== 0) {
+                    header($h, false);
+                }
+            }
+            if ($ctype !== '') {
+                header('Content-Type: ' . $ctype);
+            }
+            header('X-Accel-Buffering: no');
+            header('Cache-Control: no-store', false);
+            header('Access-Control-Allow-Origin: ' . ($st->origin !== '' ? $st->origin : '*'));
+            header('Vary: Origin', false);
+        };
         $ch = curl_init($url);
         curl_setopt_array($ch, [
-            CURLOPT_CUSTOMREQUEST  => $request->get_method(),
+            CURLOPT_CUSTOMREQUEST  => $method,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 15,
-            CURLOPT_TIMEOUT        => 600,
-            CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$status, &$sent, $origin) {
+            CURLOPT_TIMEOUT        => 1800,
+            CURLOPT_HEADERFUNCTION => function ($ch, $line) use ($st) {
                 $t = trim($line);
                 if (preg_match('#^HTTP/\S+\s+(\d{3})#', $t, $x)) {
-                    $status = (int) $x[1];
-                } elseif ($t !== '' && !$sent && preg_match('/^(content-type|cache-control|content-disposition|x-request-id):/i', $t)) {
-                    header($t, false);
+                    $st->status = (int) $x[1];
+                    $st->hdrs = [];
+                } elseif ($t !== '' && preg_match('/^(content-type|content-disposition|x-request-id):/i', $t)) {
+                    $st->hdrs[] = $t;
                 }
                 return strlen($line);
             },
-            CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$status, &$sent, $origin) {
-                if (!$sent) {
-                    $sent = true;
-                    http_response_code($status);
-                    header('X-Accel-Buffering: no');
-                    header('Cache-Control: no-store', false);
-                    header('Access-Control-Allow-Origin: ' . ($origin !== '' ? $origin : '*'));
-                    header('Vary: Origin', false);
+            CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use ($st, $open) {
+                if ($st->mode === '') {
+                    $sse = false;
+                    foreach ($st->hdrs as $h) {
+                        $sse = $sse || stripos($h, 'text/event-stream') !== false;
+                    }
+                    $st->mode = ($st->convert && $st->status === 200 && $sse) ? 'join' : 'pass';
                 }
+                if ($st->mode === 'join') {
+                    $st->buf .= $chunk;
+                    while (($n = strpos($st->buf, "\n")) !== false) {
+                        $line = trim(substr($st->buf, 0, $n));
+                        $st->buf = substr($st->buf, $n + 1);
+                        if (strpos($line, 'data:') === 0) {
+                            self::proxy_join($st, trim(substr($line, 5)));
+                        }
+                    }
+                    return strlen($chunk);
+                }
+                $open($st->status);
                 echo $chunk;
                 @flush();
                 return strlen($chunk);
             },
         ]);
-        $body = $request->get_body();
-        if ($body !== '' && !in_array($request->get_method(), ['GET', 'HEAD'], true)) {
+        if ($body !== '' && !in_array($method, ['GET', 'HEAD'], true)) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
-        $ok = curl_exec($ch);
-        $err = curl_error($ch);
+        // Run the transfer by hand, so that while the model is loading or thinking we can send a
+        // harmless byte every 15 seconds: the CDN in front of the site drops a request after about
+        // 55 silent seconds. JSON readers skip leading spaces; streams get an SSE comment.
+        $mh = curl_multi_init();
+        curl_multi_add_handle($mh, $ch);
+        $t0 = microtime(true);
+        $beat = $t0;
+        do {
+            $mrc = curl_multi_exec($mh, $running);
+            if ($running) {
+                curl_multi_select($mh, 1.0);
+            }
+            $now = microtime(true);
+            $quiet = !$st->sent || $st->early && ($st->mode === 'join' || $st->mode === '');
+            if ($running && $quiet && $now - $t0 > 20 && $now - $beat > 15) {
+                if (!$st->sent) {
+                    $st->early = true;
+                    $open(200, $wants_stream ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8');
+                }
+                echo $st->beat;
+                @flush();
+                $beat = $now;
+                if (connection_aborted()) {
+                    break;
+                }
+            }
+        } while ($running && $mrc === CURLM_OK);
+        $done = curl_multi_info_read($mh);
+        $ok = $done && $done['result'] === CURLE_OK;
+        curl_multi_remove_handle($mh, $ch);
+        curl_multi_close($mh);
         curl_close($ch);
-        if (!$sent) {
+
+        if ($st->mode === 'join') {
+            if ($st->buf !== '' && strpos(trim($st->buf), 'data:') === 0) {
+                self::proxy_join($st, trim(substr(trim($st->buf), 5)));
+            }
+            $a = $st->agg;
+            if (isset($a['error'])) {
+                $open(502, 'application/json; charset=utf-8');
+                echo wp_json_encode(['error' => $a['error']]);
+                exit;
+            }
+            $choices = [];
+            ksort($a['choices']);
+            foreach ($a['choices'] as $i => $c) {
+                if ($st->chat) {
+                    $msg = ['role' => $c['role'] ?? 'assistant', 'content' => ($c['content'] ?? '') === '' && !empty($c['tool_calls']) ? null : ($c['content'] ?? '')];
+                    if (($c['reasoning'] ?? '') !== '') {
+                        $msg[$c['reasoning_key']] = $c['reasoning'];
+                    }
+                    if (!empty($c['tool_calls'])) {
+                        ksort($c['tool_calls']);
+                        $msg['tool_calls'] = array_values($c['tool_calls']);
+                    }
+                    $choices[] = ['index' => $i, 'message' => $msg, 'logprobs' => null, 'finish_reason' => $c['finish_reason'] ?? ($ok ? 'stop' : 'length')];
+                } else {
+                    $choices[] = ['index' => $i, 'text' => $c['text'] ?? '', 'logprobs' => null, 'finish_reason' => $c['finish_reason'] ?? ($ok ? 'stop' : 'length')];
+                }
+            }
+            $out = ['id' => $a['id'] ?? ('chatcmpl-' . wp_generate_password(24, false)), 'object' => $st->chat ? 'chat.completion' : 'text_completion',
+                    'created' => $a['created'] ?? time(), 'model' => $a['model'] ?? ($json['model'] ?? '')];
+            if (isset($a['system_fingerprint'])) {
+                $out['system_fingerprint'] = $a['system_fingerprint'];
+            }
+            $out['choices'] = $choices;
+            if (isset($a['usage'])) {
+                $out['usage'] = $a['usage'];
+            }
+            $open(200, 'application/json; charset=utf-8');
+            echo wp_json_encode($out);
+            exit;
+        }
+        if (!$st->sent || ($st->early && $st->mode === '')) {
             // Nothing came back: say why in GPU24's own error format.
-            http_response_code($ok ? $status : 502);
-            header('Content-Type: application/json; charset=utf-8');
-            header('Access-Control-Allow-Origin: ' . ($origin !== '' ? $origin : '*'));
-            echo wp_json_encode($ok ? ['code' => 'gpu24_empty', 'message' => 'The app answered with an empty response.', 'data' => ['status' => $status]]
-                : ['code' => 'gpu24_upstream', 'message' => 'Could not reach the app on this pod. It may still be starting: check GET /pods/' . $row->pod_id . '/ready.', 'data' => ['status' => 502]]);
+            $code = $ok ? $st->status : 502;
+            $open($code, 'application/json; charset=utf-8');
+            echo wp_json_encode($ok ? ['code' => 'gpu24_empty', 'message' => 'The app answered with an empty response.', 'data' => ['status' => $code]]
+                : ['code' => 'gpu24_upstream', 'message' => 'Could not reach the app on this pod, or it took too long. It may still be starting: check GET /pods/' . $row->pod_id . '/ready.', 'data' => ['status' => 502]]);
         }
         exit;
+    }
+
+    /** Add one streamed OpenAI chunk to the answer being joined in pods_proxy. */
+    private static function proxy_join($st, $data)
+    {
+        if ($data === '' || $data === '[DONE]') {
+            return;
+        }
+        $c = json_decode($data, true);
+        if (!is_array($c)) {
+            return;
+        }
+        if (isset($c['error'])) {
+            $st->agg['error'] = $c['error'];
+            return;
+        }
+        foreach (['id', 'created', 'model', 'system_fingerprint'] as $k) {
+            if (isset($c[$k]) && !isset($st->agg[$k])) {
+                $st->agg[$k] = $c[$k];
+            }
+        }
+        if (!empty($c['usage'])) {
+            $st->agg['usage'] = $c['usage'];
+        }
+        foreach ((array) ($c['choices'] ?? []) as $ch) {
+            $i = (int) ($ch['index'] ?? 0);
+            $cur = $st->agg['choices'][$i] ?? ['content' => '', 'reasoning' => '', 'reasoning_key' => 'reasoning_content', 'text' => '', 'tool_calls' => []];
+            if (isset($ch['text'])) {
+                $cur['text'] .= (string) $ch['text'];
+            }
+            $d = (array) ($ch['delta'] ?? []);
+            if (isset($d['role'])) {
+                $cur['role'] = $d['role'];
+            }
+            if (isset($d['content'])) {
+                $cur['content'] .= (string) $d['content'];
+            }
+            foreach (['reasoning_content', 'reasoning'] as $rk) {
+                if (isset($d[$rk]) && $d[$rk] !== '') {
+                    $cur['reasoning'] .= (string) $d[$rk];
+                    $cur['reasoning_key'] = $rk;
+                }
+            }
+            foreach ((array) ($d['tool_calls'] ?? []) as $tc) {
+                $k = (int) ($tc['index'] ?? 0);
+                $t = $cur['tool_calls'][$k] ?? ['id' => '', 'type' => 'function', 'function' => ['name' => '', 'arguments' => '']];
+                if (!empty($tc['id'])) {
+                    $t['id'] = $tc['id'];
+                }
+                if (!empty($tc['type'])) {
+                    $t['type'] = $tc['type'];
+                }
+                $t['function']['name'] .= (string) ($tc['function']['name'] ?? '');
+                $t['function']['arguments'] .= (string) ($tc['function']['arguments'] ?? '');
+                $cur['tool_calls'][$k] = $t;
+            }
+            if (!empty($ch['finish_reason'])) {
+                $cur['finish_reason'] = $ch['finish_reason'];
+            }
+            $st->agg['choices'][$i] = $cur;
+        }
     }
 
     public static function pods_index(WP_REST_Request $request)
