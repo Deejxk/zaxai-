@@ -702,6 +702,7 @@ wait $S
         'license' => 'See repository',
         'source' => 'https://github.com/comfyanonymous/ComfyUI',
         'image' => 'hearmeman/comfyui-minimax-template:v14',
+        'min_cuda' => '12.8',
         'ports' => ['8188/http', '8888/http', '8190/http'],
         'min_vram_gb' => 32,
         'consent_required' => false,
