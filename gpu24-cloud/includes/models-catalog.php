@@ -1407,7 +1407,7 @@ wait $S
         'volume' => 80,
         'volume_path' => '/workspace',
         'env' => ['HF_HOME' => '/workspace/.huggingface', 'VLLM_API_KEY' => '{{password}}'],
-        'args' => ['google/gemma-4-26B-A4B-it', '--max-model-len', '40000', '--kv-cache-dtype', 'fp8', '--gpu-memory-utilization', '0.85', '--enable-auto-tool-choice', '--reasoning-parser', 'gemma4', '--default-chat-template-kwargs', '{"enable_thinking": true}', '--tool-call-parser', 'gemma4', '--async-scheduling', '--chat-template', 'examples/tool_chat_template_gemma4.jinja', '--language-model-only', '--host', '0.0.0.0', '--port', '8000'],
+        'args' => ['google/gemma-4-26B-A4B-it', '--max-model-len', '40000', '--gpu-memory-utilization', '0.85', '--enable-auto-tool-choice', '--reasoning-parser', 'gemma4', '--default-chat-template-kwargs', '{"enable_thinking": true}', '--tool-call-parser', 'gemma4', '--async-scheduling', '--chat-template', 'examples/tool_chat_template_gemma4.jinja', '--language-model-only', '--host', '0.0.0.0', '--port', '8000'],
         'about' => 'Google\'s Gemma 4 language model served with vLLM behind an OpenAI-compatible API. The API is protected by a private key created for your pod.',
         'uses' => ['Run a private chat and reasoning API', 'Connect apps that speak the OpenAI API', 'Handle many requests at once'],
         'steps' => ['Wait several minutes for the model to download and load.', 'Use the pod address plus /v1 as the API base URL.', 'Use the workspace password from your pod page as the API key.', 'Stop the pod when you finish so GPU billing stops.'],
