@@ -726,6 +726,7 @@ wait $S
         'license' => 'Apache-2.0',
         'source' => 'https://github.com/Wan-Video/Wan2.2',
         'image' => 'itwestnet/comfy-wan22-14b-animate:v2',
+        'min_cuda' => '12.8',
         'ports' => ['8188/http'],
         'min_vram_gb' => 24,
         'consent_required' => true,
