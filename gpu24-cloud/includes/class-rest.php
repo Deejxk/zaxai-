@@ -171,6 +171,27 @@ class GPU24_REST
         register_rest_route($ns, '/admin/templates', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_templates'], 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/provider', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_provider'], 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/settings/test', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/holdtest', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_holdtest'], 'permission_callback' => $a]);
+    }
+
+    /** Temporary: measures how long the host keeps a slow streamed response open. */
+    public static function admin_holdtest(WP_REST_Request $request)
+    {
+        @set_time_limit(0);
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        header('Content-Type: text/plain');
+        header('X-Accel-Buffering: no');
+        $t0 = time();
+        $max = min(900, (int) $request->get_param('s') ?: 300);
+        while (time() - $t0 < $max) {
+            echo (time() - $t0) . "\n";
+            @flush();
+            sleep(15);
+        }
+        echo "done\n";
+        exit;
     }
 
     /* ---------- Account ---------- */
