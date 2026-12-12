@@ -1712,7 +1712,7 @@ wait $S
         'disk' => 10,
         'volume' => 10,
         'volume_path' => '/workspace',
-        'env' => ['LLAMA_ARG_HF_REPO' => 'second-state/Mistral-Nemo-Instruct-2407-GGUF', 'LLAMA_ARG_HF_FILE' => 'Mistral-Nemo-Instruct-2407-Q4_K_M.gguf', 'LLAMA_CACHE' => '/workspace/models', 'LLAMA_ARG_HOST' => '0.0.0.0', 'LLAMA_ARG_PORT' => '8080', 'LLAMA_ARG_N_GPU_LAYERS' => '999', 'LLAMA_ARG_CTX_SIZE' => '16384', 'LLAMA_ARG_N_PARALLEL' => '4'],
+        'env' => ['LLAMA_ARG_ALIAS' => 'mistral-nemo', 'LLAMA_ARG_HF_REPO' => 'second-state/Mistral-Nemo-Instruct-2407-GGUF', 'LLAMA_ARG_HF_FILE' => 'Mistral-Nemo-Instruct-2407-Q4_K_M.gguf', 'LLAMA_CACHE' => '/workspace/models', 'LLAMA_ARG_HOST' => '0.0.0.0', 'LLAMA_ARG_PORT' => '8080', 'LLAMA_ARG_N_GPU_LAYERS' => '999', 'LLAMA_ARG_CTX_SIZE' => '16384', 'LLAMA_ARG_N_PARALLEL' => '4'],
         'args' => [],
         'about' => 'Mistral Nemo is a compact 12B chat model made by Mistral AI with NVIDIA, released under Apache 2.0. This pod runs it on llama.cpp, a light server that needs little GPU memory.',
         'uses' => ['Run a low-cost chat API', 'Handle customer questions and simple assistants', 'Summarise and rewrite text', 'Learn how self-hosted models work'],
@@ -1736,7 +1736,7 @@ wait $S
         'disk' => 20,
         'volume' => 40,
         'volume_path' => '/workspace',
-        'env' => ['LLAMA_ARG_CACHE_TYPE_K' => 'q8_0', 'LLAMA_ARG_CACHE_TYPE_V' => 'q8_0', 'LLAMA_ARG_CTX_SIZE' => '196608', 'LLAMA_ARG_FLASH_ATTN' => 'on', 'LLAMA_ARG_HOST' => '0.0.0.0', 'LLAMA_ARG_MODEL' => '/workspace/models/Qwen3.8-27B-UD-Q4_K_XL.gguf', 'LLAMA_ARG_N_GPU_LAYERS' => '999', 'LLAMA_ARG_N_PARALLEL' => '1', 'LLAMA_ARG_PORT' => '8000', 'LLAMA_API_KEY' => '{{password}}'],
+        'env' => ['LLAMA_ARG_ALIAS' => 'qwen3.8-27b', 'LLAMA_ARG_CACHE_TYPE_K' => 'q8_0', 'LLAMA_ARG_CACHE_TYPE_V' => 'q8_0', 'LLAMA_ARG_CTX_SIZE' => '196608', 'LLAMA_ARG_FLASH_ATTN' => 'on', 'LLAMA_ARG_HOST' => '0.0.0.0', 'LLAMA_ARG_MODEL' => '/workspace/models/Qwen3.8-27B-UD-Q4_K_XL.gguf', 'LLAMA_ARG_N_GPU_LAYERS' => '999', 'LLAMA_ARG_N_PARALLEL' => '1', 'LLAMA_ARG_PORT' => '8000', 'LLAMA_API_KEY' => '{{password}}'],
         'entrypoint' => ['/bin/bash', '-c'],
         'args' => ['set -e
 DIR=/workspace/models

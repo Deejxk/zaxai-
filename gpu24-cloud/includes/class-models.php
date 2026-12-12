@@ -192,6 +192,10 @@ class GPU24_Models
             } elseif (strpos($img, 'vllm') !== false && isset($args[0]) && strpos((string) $args[0], '/') !== false && strpos((string) $args[0], ' ') === false) {
                 $name = (string) $args[0];
             }
+            $env = (array) ($m['env'] ?? []);
+            if ($name === '' && !empty($env['LLAMA_ARG_ALIAS'])) {
+                $name = (string) $env['LLAMA_ARG_ALIAS'];
+            }
             return ['kind' => 'openai', 'engine' => strpos($img, 'llama.cpp') !== false ? 'llama.cpp' : (strpos($img, 'sglang') !== false ? 'sglang' : 'vllm'),
                     'port' => $port, 'base_path' => '/v1', 'model' => $name,
                     'docs' => 'OpenAI-compatible: POST /v1/chat/completions and /v1/completions. GET /v1/models lists the model name.'];
