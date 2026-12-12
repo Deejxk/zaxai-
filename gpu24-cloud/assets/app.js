@@ -3113,7 +3113,7 @@
       ['openai', 'Chat and text models', 'OpenAI-compatible. Use any OpenAI SDK: POST /chat/completions, /completions, GET /models. Streaming works.'],
       ['embeddings', 'Embedding models', 'OpenAI-compatible: POST /embeddings with {"input": ["text"]}.'],
       ['comfyui', 'Image and video (ComfyUI)', 'POST /prompt with a workflow in API format, then GET /history/{prompt_id} and /view?filename=… for the file.'],
-      ['gradio', 'Apps (Gradio)', 'GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}.'],
+      ['gradio', 'Apps (Gradio)', 'GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}. Older apps use /info and /call/{name}. Easiest: the official gradio_client library with api.url as the address.'],
     ];
     var rows = [
       ['GET', '/me', 'Your profile and wallet balance'],

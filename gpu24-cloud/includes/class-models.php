@@ -210,7 +210,7 @@ class GPU24_Models
         }
         if (strpos($img, 'registry.hf.space/') === 0 && $has(7860)) {
             return ['kind' => 'gradio', 'engine' => 'gradio', 'port' => 7860, 'base_path' => '', 'model' => '',
-                    'docs' => 'Gradio API: GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}, then GET /gradio_api/call/{name}/{event_id} for the result.'];
+                    'docs' => 'Gradio API: GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}, then GET /gradio_api/call/{name}/{event_id} for the result. Apps on older Gradio use /info and /call/{name} instead. The gradio_client library (Python or JavaScript) handles both: Client(api.url, headers={"Authorization": "Bearer YOUR_KEY"}).'];
         }
         return null;
     }
