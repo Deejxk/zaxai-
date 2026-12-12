@@ -4,7 +4,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Model Market: curated, free, open-source models that deploy onto a GPU pod
+ * Models Lab: curated, free, open-source models that deploy onto a GPU pod
  * in one click. Catalogue lives in the 'gpu24_models' option and is editable
  * by admins. Entries without a Docker image are shown as "Setup needed" and
  * cannot be deployed until an image is added.

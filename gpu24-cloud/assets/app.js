@@ -299,7 +299,7 @@
 
   var USER_NAV = [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', group: 'Workspace' },
-    { id: 'market', label: 'Model Market', icon: 'store' },
+    { id: 'market', label: 'Models Lab', icon: 'store' },
     { id: 'assistant', label: 'AI Assistant', icon: 'spark' },
     { id: 'catalog', label: 'Rent GPU', icon: 'cpu' },
     { id: 'deploy', label: 'Deploy GPU', icon: 'rocket' },
@@ -316,7 +316,7 @@
   ];
   var USER_TABS = [
     { id: 'dashboard', label: 'Home', icon: 'grid' },
-    { id: 'market', label: 'Market', icon: 'store' },
+    { id: 'market', label: 'Lab', icon: 'store' },
     { id: 'assistant', label: 'Assistant', icon: 'spark' },
     { id: 'pods', label: 'Pods', icon: 'server' },
     { id: 'more', label: 'More', icon: 'menu' },
@@ -329,7 +329,7 @@
     { id: 'admin/pods', label: 'All pods', icon: 'server' },
     { id: 'admin/transactions', label: 'Transactions', icon: 'list' },
     { id: 'admin/provider', label: 'RunPod account', icon: 'bank' },
-    { id: 'admin/models', label: 'Model Market', icon: 'store', group: 'Configure' },
+    { id: 'admin/models', label: 'Models Lab', icon: 'store', group: 'Configure' },
     { id: 'admin/pricing', label: 'Pricing', icon: 'tag' },
     { id: 'admin/settings', label: 'Settings', icon: 'gear' },
   ];
@@ -352,7 +352,7 @@
 
   var TITLES = {
     dashboard: ['Dashboard', 'Your GPU usage and spending at a glance'],
-    market: ['Model Market', 'Free, open-source AI models ready to deploy'],
+    market: ['Models Lab', 'Free, open-source AI models ready to deploy'],
     assistant: ['AI Assistant', 'Describe what you need, by text or voice'],
     catalog: ['Rent GPU', 'Every GPU you can rent, with live availability and naira pricing'],
     deploy: ['Deploy GPU', 'Launch a pod in under a minute'],
@@ -374,7 +374,7 @@
     'admin/pods': ['All pods', 'Every pod on the platform'],
     'admin/transactions': ['Transactions', 'Ledger of every credit and charge'],
     'admin/provider': ['RunPod account', 'Balance, spending and every pod on the GPU account'],
-    'admin/models': ['Model Market', 'Manage the free models customers can deploy'],
+    'admin/models': ['Models Lab', 'Manage the free models customers can deploy'],
     'admin/pricing': ['Pricing', 'RunPod cost versus the naira price customers pay'],
     'admin/settings': ['Platform settings', 'Payments, RunPod, bank accounts and limits'],
   };
@@ -618,7 +618,7 @@
     if (!root.hasAttribute('data-booted')) setTimeout(function () { root.setAttribute('data-booted', '1'); }, 900);
 
     var nav = document.getElementById('g24-nav');
-    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Model Market', icon: 'store' }, { id: 'catalog', label: 'Rent GPU', icon: 'cpu' }]);
+    var items = state.mode === 'admin' ? ADMIN_NAV : (C.loggedIn ? USER_NAV : [{ id: 'market', label: 'Models Lab', icon: 'store' }, { id: 'catalog', label: 'Rent GPU', icon: 'cpu' }]);
     var prevCur = nav.querySelector('a[aria-current="page"]');
     var prevTop = prevCur ? prevCur.offsetTop : null;
     nav.innerHTML = '<i class="g24-nav-glide" aria-hidden="true"></i>' + items.map(function (it) {
@@ -646,7 +646,7 @@
       if (cr.top < nr.top || cr.bottom > nr.bottom) nav.scrollTop += cr.top - nr.top - nr.height / 2;
     }
 
-    var tabs = state.mode === 'admin' ? ADMIN_TABS : (C.loggedIn ? USER_TABS : [{ id: 'market', label: 'Market', icon: 'store' }, { id: 'catalog', label: 'GPUs', icon: 'cpu' }]);
+    var tabs = state.mode === 'admin' ? ADMIN_TABS : (C.loggedIn ? USER_TABS : [{ id: 'market', label: 'Lab', icon: 'store' }, { id: 'catalog', label: 'GPUs', icon: 'cpu' }]);
     var inTabs = tabs.some(function (t) { return t.id !== 'more' && (route === t.id || (t.id === 'pods' && route.indexOf('pods/') === 0) || (t.id === 'market' && route.indexOf('market/') === 0)); });
     document.getElementById('g24-tabbar').innerHTML = tabs.map(function (t) {
       var badge = t.badge && state.pending ? '<span class="g24-badge">' + state.pending + '</span>' : '';
@@ -924,11 +924,11 @@
       '<div class="g24-grid two" style="margin-top:14px">' +
         '<div class="g24-card"><h3>Recent pods <a href="#/pods" class="g24-muted" style="font-weight:500">View all</a></h3>' +
           (pods.length ? '<div class="g24-list">' + pods.slice(0, 5).map(podRow).join('') + '</div>' :
-            emptyState('No pods yet', 'Deploy a model from the market in one click.', '<a class="g24-btn" href="#/market">Open Model Market</a>')) + '</div>' +
+            emptyState('No pods yet', 'Deploy a model from the Models Lab in one click.', '<a class="g24-btn" href="#/market">Open Models Lab</a>')) + '</div>' +
         '<div class="g24-card lift"><h3>Free models, ready to run</h3>' +
           '<p class="g24-muted" style="margin-bottom:14px">Voice changers, live face swap, image generation, speech-to-text and more. No licence fees: you only pay for GPU time.</p>' +
           '<div class="g24-chips">' + ['Voice changer', 'Live face swap', 'ComfyUI', 'Whisper', 'Ollama'].map(function (c) { return '<span class="g24-chip">' + esc(c) + '</span>'; }).join('') + '</div>' +
-          '<a class="g24-btn" style="margin-top:16px" href="#/market">Explore the market</a></div>' +
+          '<a class="g24-btn" style="margin-top:16px" href="#/market">Explore the Models Lab</a></div>' +
       '</div></div>';
   }
 
@@ -995,7 +995,7 @@
     return state.models;
   }
 
-  /* Model Market */
+  /* Models Lab */
   var modelFilter = { cat: 'all', q: '', vram: '0', consent: 'all', sort: 'featured' };
   var mfOpen = false; // the filter panel starts collapsed so the models get the space
   function mfActive() { return (modelFilter.cat !== 'all' ? 1 : 0) + (modelFilter.vram !== '0' ? 1 : 0) + (modelFilter.consent !== 'all' ? 1 : 0); }
@@ -1119,7 +1119,7 @@
     return '<div class="g24-enter g24-market">' +
       adSlider(true) +
       '<section class="g24-mhero g24-mhero-slim">' +
-        '<div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('spark') + ' Model Market · Open source</span>' +
+        '<div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('spark') + ' Models Lab · Open source</span>' +
         '<h2>Deploy open-source AI models in one click</h2></div></div>' + (C.loggedIn ? marketKindSeg() : '') +
         '<div class="g24-msearch">' + ico('search') + '<input type="search" id="g24-model-search" placeholder="Search ' + models.length + ' models, for example video, voice clone or Flux" aria-label="Search models" value="' + esc(modelFilter.q) + '"></div>' +
         '<div class="g24-mstats"><span><b data-count="' + models.length + '" data-fmt="int">' + models.length + '</b> models</span><span><b>' + catList.length + '</b> categories</span><span><b>₦0</b> licence fees</span><span><b>1-click</b> deploy</span></div>' +
@@ -1715,8 +1715,8 @@
         }).join('') + '</div><div class="g24-search">' + ico('search') + '<input class="g24-input" type="search" id="pods-q" placeholder="Search by name, ID or GPU" aria-label="Search pods" value="' + esc(podsView.q) + '"></div></div>' +
         '<div id="g24-pods-list">' + podsTable(podsShown(pods)) + '</div>'
       : '<div class="g24-card g24-pods-empty">' + gpuArt('idle') + '<h3>No pods yet</h3><p class="g24-muted">Launch a ready-made model or rent a GPU. It shows up here with its status, price and controls.</p>' +
-        '<div class="g24-actions" style="justify-content:center;margin-top:14px"><a class="g24-btn" href="#/market">' + ico('store') + 'Open Model Market</a><a class="g24-btn ghost" href="#/deploy">' + ico('rocket') + 'Deploy a GPU</a></div></div>';
-    return '<div class="g24-enter g24-pods">' + pageHead('My Pods', 'Your GPUs and models in one place. Pause to stop GPU billing, resume when you need them.', '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Model Market</a><a class="g24-btn" href="#/deploy">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
+        '<div class="g24-actions" style="justify-content:center;margin-top:14px"><a class="g24-btn" href="#/market">' + ico('store') + 'Open Models Lab</a><a class="g24-btn ghost" href="#/deploy">' + ico('rocket') + 'Deploy a GPU</a></div></div>';
+    return '<div class="g24-enter g24-pods">' + pageHead('My Pods', 'Your GPUs and models in one place. Pause to stop GPU billing, resume when you need them.', '<a class="g24-btn ghost" href="#/market">' + ico('store') + 'Models Lab</a><a class="g24-btn" href="#/deploy">' + ico('plus') + 'New pod</a>') + lowBalanceBanner() + body + '</div>';
   }
 
   async function viewPod(id) {
@@ -2111,11 +2111,11 @@
       '<div id="sv-hf">' + svHfList() + '</div></div>';
   }
 
-  /* Serverless inside the Model Market */
+  /* Serverless inside the Models Lab */
   async function viewMarketServerless() {
     await svHub();
     return '<div class="g24-enter g24-market">' +
-      '<section class="g24-mhero g24-mhero-slim"><div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('waves') + ' Model Market · Serverless</span>' +
+      '<section class="g24-mhero g24-mhero-slim"><div class="g24-mhero-row"><div><span class="g24-eyebrow">' + ico('waves') + ' Models Lab · Serverless</span>' +
       '<h2>Run models as an endpoint and pay only while they work</h2></div></div>' + marketKindSeg() +
       '<div class="g24-mstats"><span><b data-count="' + sv.hub.length + '" data-fmt="int">' + sv.hub.length + '</b> ready workers</span><span><b>Any</b> Hugging Face model</span><span><b>₦0</b> when idle</span><span><b>1-click</b> deploy</span></div></section>' +
       svChooser(svCatTabs()) + '</div>';
@@ -2771,17 +2771,17 @@
         '<td class="g24-muted">' + (m.image ? '<code>' + esc(m.image) + '</code>' : '<span class="g24-pill warn">Image missing</span>') + '</td>' +
         '<td>' + (m.consent_required ? 'Yes' : 'No') + '</td></tr>';
     }).join('');
-    return '<div class="g24-enter">' + pageHead('Model Market', 'Set the Docker image and settings for each free model. Models without an image show "Setup needed".') +
-      '<div class="g24-grid stats" style="margin-bottom:14px">' + statCard('Models', models.length, 'int', 'In the market', 'store') + statCard('Ready to deploy', ready, 'int', 'Have an image', 'check') + statCard('Setup needed', models.length - ready, 'int', 'Missing an image', 'spark') + '</div>' +
+    return '<div class="g24-enter">' + pageHead('Models Lab', 'Set the Docker image and settings for each free model. Models without an image show "Setup needed".') +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' + statCard('Models', models.length, 'int', 'In the Models Lab', 'store') + statCard('Ready to deploy', ready, 'int', 'Have an image', 'check') + statCard('Setup needed', models.length - ready, 'int', 'Missing an image', 'spark') + '</div>' +
       '<div class="g24-card" style="margin-bottom:14px"><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Model</th><th>Category</th><th>Docker image</th><th>Consent</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
       '<div class="g24-card" style="margin-bottom:14px"><h3>Find a Docker image on RunPod</h3><p class="g24-muted" style="margin-bottom:10px">Search RunPod\'s template catalogue, copy an image, then paste it into the "image" field of a model below. Community images are published by third parties.</p>' +
         '<div class="g24-form-grid"><div class="g24-field"><label for="tpl-q">Search</label><input class="g24-input" id="tpl-q" placeholder="e.g. comfyui, whisper, face"></div>' +
         '<div class="g24-field"><label for="tpl-src">List</label><select class="g24-select" id="tpl-src"><option value="official">RunPod official</option><option value="community" selected>Community</option><option value="verified">Verified</option></select></div>' +
-        '<div class="g24-field"><label for="tpl-kind">Type</label><select class="g24-select" id="tpl-kind"><option value="pod">Pod images (Model Market)</option><option value="serverless">Serverless worker images</option></select></div></div>' +
+        '<div class="g24-field"><label for="tpl-kind">Type</label><select class="g24-select" id="tpl-kind"><option value="pod">Pod images (Models Lab)</option><option value="serverless">Serverless worker images</option></select></div></div>' +
         '<button class="g24-btn ghost" type="button" data-action="tpl-search">' + ico('search') + 'Search templates</button><div id="tpl-results" style="margin-top:12px"></div></div>' +
       '<div class="g24-card"><h3>Catalogue editor (JSON)</h3><p class="g24-muted" style="margin-bottom:10px">Fields: id, name, category (voice, live, image, speech, llm, dev), summary, license, source, image, ports (e.g. "7860/http"), min_vram_gb, consent_required, tags, featured.</p>' +
         '<form id="g24-models-form" novalidate><textarea class="g24-textarea code" id="mk-json" name="json" rows="18" spellcheck="false">' + esc(d.json) + '</textarea>' +
-        '<div class="g24-actions" style="margin-top:12px"><button class="g24-btn" type="submit">Save market</button><button class="g24-btn ghost" type="button" data-action="models-reset">Reset to defaults</button></div>' +
+        '<div class="g24-actions" style="margin-top:12px"><button class="g24-btn" type="submit">Save Models Lab</button><button class="g24-btn ghost" type="button" data-action="models-reset">Reset to defaults</button></div>' +
         '<div class="g24-modal-err" id="mk-err" role="alert"></div></form></div></div>';
   }
 
@@ -2963,7 +2963,7 @@
     var rows = [
       ['GET', '/me', 'Profile and wallet balance (₦)'],
       ['GET', '/gpus', 'GPU types with hourly prices (₦)'],
-      ['GET', '/models', 'Model Market catalogue'],
+      ['GET', '/models', 'Models Lab catalogue'],
       ['GET', '/pods', 'List your pods'],
       ['POST', '/pods', 'Deploy a pod (image, gpu_id, gpu_count, cloud_type, ports, consent)'],
       ['GET', '/pods/{id}', 'Pod status and connection details'],
@@ -3102,7 +3102,7 @@
     if (!list.length) {
       return emptyState(histFilter === 'job' ? 'No generations yet' : histFilter === 'pod' ? 'No deployments yet' : 'Nothing here yet',
         histFilter === 'pod' ? 'Models and GPUs you deploy appear here.' : 'Results from jobs you run are saved here automatically.',
-        '<a class="g24-btn" href="#/market">Open Model Market</a>');
+        '<a class="g24-btn" href="#/market">Open Models Lab</a>');
     }
     return '<div class="g24-hgrid">' + list.map(histCard).join('') + '</div>';
   }
@@ -3253,7 +3253,7 @@
     await ensureModels();
     var gpus = await ensureGpus();
     var m = modelById(id);
-    if (!m) return emptyState('Model not found', 'It may have been removed from the market.', '<a class="g24-btn" href="#/market">Back to market</a>');
+    if (!m) return emptyState('Model not found', 'It may have been removed from the Models Lab.', '<a class="g24-btn" href="#/market">Back to Models Lab</a>');
     var cats = state.models.categories || {};
     var rec = cheapestFit(gpus, m);
     var steps = m.steps && m.steps.length ? m.steps : DEFAULT_STEPS;
@@ -3270,7 +3270,7 @@
     }).join('');
 
     return '<div class="g24-enter">' +
-      '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Model Market</a>' +
+      '<a class="g24-back" href="#/market">' + ico('chevron', 'flip') + 'Models Lab</a>' +
       '<figure class="g24-model-banner"><img src="' + esc(C.assetsUrl + 'img/models/' + (m.photo || m.id) + '.jpg?v=3') + '"' + photoHue(m) + ' alt="Example of what you can create with ' + esc(m.name) + '" width="1280" height="534" decoding="async" onerror="this.parentNode.remove()">' +
         '<figcaption><b>What you can create with ' + esc(m.name) + '</b><span>AI-generated example</span></figcaption></figure>' +
       '<section class="g24-model-hero"><div class="g24-model-hero-ico">' + ico(CAT_ICON[m.category] || 'code') + '</div>' +
@@ -3552,8 +3552,8 @@
     await ensureGpus();
     if (!state.me.assistant) {
       return '<div class="g24-edge-pad g24-enter">' + pageHead('AI Assistant', 'Tell it what you need. It finds the models and sets them up.') +
-        '<div class="g24-card g24-login">' + emptyArt() + '<h3>Assistant not connected yet</h3><p class="g24-muted" style="margin:8px 0 16px">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p>' +
-        '<a class="g24-btn" href="#/market">Open Model Market</a></div></div>';
+        '<div class="g24-card g24-login">' + emptyArt() + '<h3>Assistant not connected yet</h3><p class="g24-muted" style="margin:8px 0 16px">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Models Lab.</p>' +
+        '<a class="g24-btn" href="#/market">Open Models Lab</a></div></div>';
     }
     return assistantHtml();
   }
@@ -4022,7 +4022,7 @@
       '</svg>';
   }
 
-  var PAGE_NAMES = { dashboard: 'Dashboard', market: 'Model Market', catalog: 'Rent GPU', deploy: 'Deploy GPU', pods: 'My Pods', endpoints: 'Serverless',
+  var PAGE_NAMES = { dashboard: 'Dashboard', market: 'Models Lab', catalog: 'Rent GPU', deploy: 'Deploy GPU', pods: 'My Pods', endpoints: 'Serverless',
     history: 'History', transactions: 'Transactions', analytics: 'Analytics', billing: 'Wallet', 'api-keys': 'API Keys', docs: 'API Docs',
     support: 'Support', settings: 'Settings', more: 'More', admin: 'Admin overview' };
   function pageName(r) {
@@ -4189,7 +4189,7 @@
     try { await loadMe(); await ensureModels(); await ensureGpus(); } catch (e) {}
     if (!document.getElementById('g24-ai')) return;
     if (state.me && !state.me.assistant) {
-      document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + aiGpu() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Model Market.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Model Market</a></div>';
+      document.getElementById('g24-ai-body').innerHTML = '<div class="g24-ai-off">' + aiGpu() + '<h3>Assistant not connected yet</h3><p class="g24-muted">An administrator needs to add the AI key in Settings. You can still browse and launch models from the Models Lab.</p><a class="g24-btn" href="#/market" data-action="ai-close">Open Models Lab</a></div>';
       return;
     }
     chat.msgs.forEach(function (m) { if (m.launch && m.launch.state) m.launch.seen = true; });
@@ -4396,7 +4396,7 @@
         try { parsed = JSON.parse(f.json.value); } catch (ex) { err.textContent = 'Invalid JSON: ' + ex.message; return; }
         if (!Array.isArray(parsed)) { err.textContent = 'The catalogue must be a JSON array.'; return; }
         api('admin/models', { method: 'POST', body: { models: parsed } })
-          .then(function () { state.models = null; dropCache(); toast('Model Market saved'); render(); })
+          .then(function () { state.models = null; dropCache(); toast('Models Lab saved'); render(); })
           .catch(function (ex) { err.textContent = ex.message; });
       });
     }
@@ -4742,7 +4742,7 @@
       });
     },
     'models-reset': function () {
-      if (!confirm('Reset the Model Market to the default catalogue?')) return;
+      if (!confirm('Reset the Models Lab to the default catalogue?')) return;
       api('admin/models', { method: 'POST', body: { models: [] } }).then(function () { state.models = null; dropCache(); toast('Reset'); render(); }).catch(function (e) { toast(e.message, 'err'); });
     },
     'provider-refresh': function () {

@@ -171,7 +171,7 @@ $today = 'December 2026';
         <div class="s-cat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="<?php echo esc_attr($c[3]); ?>"/></svg><div><b><?php echo esc_html($c[1]); ?></b><span><?php echo esc_html($c[2]); ?></span></div><i><?php echo (int) $counts[$c[0]]; ?></i></div>
         <?php endforeach; ?>
       </div>
-      <p class="s-center"><a class="s-btn" href="<?php echo esc_url($logged ? $urls['app'] . '#/market' : $urls['register']); ?>">Browse the Model Market</a></p>
+      <p class="s-center"><a class="s-btn" href="<?php echo esc_url($logged ? $urls['app'] . '#/market' : $urls['register']); ?>">Browse the Models Lab</a></p>
     </div>
   </section>
 
@@ -180,7 +180,7 @@ $today = 'December 2026';
       <div class="s-head"><span class="s-eyebrow">How it works</span><h2>From idea to running model in minutes</h2></div>
       <ol class="s-steps">
         <li><span>1</span><h3>Create your account</h3><p>Sign up free and add funds to your wallet by bank transfer or card. You only spend what you use.</p></li>
-        <li><span>2</span><h3>Pick a model</h3><p>Choose from the Model Market, or just tell the AI assistant what you want to make. It picks the right model and GPU for you.</p></li>
+        <li><span>2</span><h3>Pick a model</h3><p>Choose from the Models Lab, or just tell the AI assistant what you want to make. It picks the right model and GPU for you.</p></li>
         <li><span>3</span><h3>Launch in one click</h3><p>We install everything on a fast GPU server. When it is ready, your workspace opens right in your browser.</p></li>
         <li><span>4</span><h3>Pause when done</h3><p>Pause to stop GPU billing. Your model and files stay saved, so you continue later without waiting again.</p></li>
       </ol>
@@ -209,7 +209,7 @@ $today = 'December 2026';
         <p><?php echo esc_html($company); ?> Cloud was built to make serious AI hardware easy to reach. The best open-source models need expensive graphics cards that most creators, students, start-ups and studios cannot buy. We rent that power by the hour, in local currency, and remove the technical setup completely.</p>
         <p>Whether you are making content, building a product, training a model or just learning, you get the same tools the big labs use, and you pay only for the time you need.</p>
         <p><?php echo esc_html($company); ?> is built and developed by <b>ZaxCommerce Group</b>.</p>
-        <ul class="s-ticks col"><li>Simple, honest hourly pricing</li><li>Models tested before they reach the market</li><li>Real people on support by email, WhatsApp and Telegram</li></ul>
+        <ul class="s-ticks col"><li>Simple, honest hourly pricing</li><li>Models tested before they reach the Models Lab</li><li>Real people on support by email, WhatsApp and Telegram</li></ul>
       </div>
       <figure><img src="<?php echo $img('gpt-oss-120b'); ?>" alt="GPU servers in a data centre" width="1280" height="534" loading="lazy"></figure>
     </div>
@@ -363,7 +363,7 @@ $today = 'December 2026';
   </ul>
   <p>We may suspend or close accounts that break these rules, and remove servers involved, without refund of amounts already used.</p>
   <h2>6. Your content and third-party models</h2>
-  <p>You keep ownership of what you upload and create. You are responsible for it and for having the rights to use it. Models in the Model Market are made by third parties under their own licences; you must follow those licences. We do not guarantee the accuracy, quality or suitability of any model output.</p>
+  <p>You keep ownership of what you upload and create. You are responsible for it and for having the rights to use it. Models in the Models Lab are made by third parties under their own licences; you must follow those licences. We do not guarantee the accuracy, quality or suitability of any model output.</p>
   <h2>7. Availability and data</h2>
   <p>We work to keep the service running but do not promise it will be uninterrupted or error-free. GPU stock varies. Community cloud servers can be less reliable than secure cloud servers. Keep your own backups: deleting a server permanently deletes its storage, and hardware faults can cause data loss.</p>
   <h2>8. Liability</h2>

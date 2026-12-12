@@ -456,7 +456,7 @@ class GPU24_REST
         $image = trim((string) ($p['image'] ?? ''));
         $from_market = false;
         if (!empty($p['model_id'])) {
-            // Model Market deploy: image, ports, disk, storage and settings come from the model.
+            // Models Lab deploy: image, ports, disk, storage and settings come from the model.
             $model = GPU24_Models::find(sanitize_key((string) $p['model_id']));
             if (!$model || $model['image'] === '') {
                 return self::error('gpu24_invalid', 'That model is not available.', 404);
@@ -628,7 +628,7 @@ class GPU24_REST
     }
 
     /**
-     * Move a Model Market pod off a faulty machine: start the same model on a fresh pod of the same GPU
+     * Move a Models Lab pod off a faulty machine: start the same model on a fresh pod of the same GPU
      * (the other cloud if that GPU is gone), then delete the old pod. The new pod is made while the old
      * one still holds its GPU, so it cannot land on the same broken card.
      */
@@ -643,7 +643,7 @@ class GPU24_REST
             $model = GPU24_Models::find_by_image((string) $row->image);
         }
         if (!$model || empty($model['id'])) {
-            return self::error('gpu24_invalid', 'Only models from the Model Market can be moved. Delete this pod and start a new one.', 400);
+            return self::error('gpu24_invalid', 'Only models from the Models Lab can be moved. Delete this pod and start a new one.', 400);
         }
         $clouds = array_values(array_unique([strtoupper((string) $row->cloud_type), 'SECURE', 'COMMUNITY']));
         $made = null;
@@ -1209,7 +1209,7 @@ class GPU24_REST
         return rest_ensure_response(['ok' => true, 'gpu_types' => count($catalog)]);
     }
 
-    /* ---------- Model Market ---------- */
+    /* ---------- Models Lab ---------- */
 
     public static function models_index()
     {
