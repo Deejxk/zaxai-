@@ -11,8 +11,6 @@ return [
     'chat-llama3-2-vision-11b' => 'The chat app cannot load this architecture (mllama).',
     'chat-llama3-2-vision-90b' => 'The chat app cannot load this architecture (mllama).',
     'chat-solar-pro-22b'       => 'The chat app cannot load this architecture (solar).',
-    'chat-llava-phi3-3-8b'     => 'Gave empty replies in the deploy test.',
-    'chat-nous-hermes2-mixtral-8x7b' => 'Old Mixtral file format the chat app can no longer load.',
     'chat-notux-8x7b'          => 'Old Mixtral file format the chat app can no longer load.',
     'chat-rnj-1-8b'            => 'Crashes the chat app on load (GGML_ASSERT is_swa_any).',
     'chat-d3-27b'              => 'A scoring model, not a chat model: the chat app cannot talk to it.',
