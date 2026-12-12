@@ -2959,34 +2959,225 @@
   }
 
   async function viewDocs() {
-    var base = C.restUrl;
+    var base = C.restUrl.replace(/\/$/, '');
+    var podUrl = base + '/pods/POD_ID/proxy/11434/v1';
+    function code(lang, text, label) {
+      return '<div class="g24-doc-code"><div class="g24-doc-code-head"><span>' + esc(label || lang) + '</span>' + copyBtn(text, 'Code copied', 'Copy') + '</div><pre class="g24-pre"><code>' + esc(text) + '</code></pre></div>';
+    }
+    function tabs(id, items) {
+      return '<div class="g24-doc-tabs" role="tablist">' + items.map(function (t, k) {
+          return '<button type="button" role="tab" aria-selected="' + (k === 0) + '" data-action="doc-tab" data-group="' + id + '" data-tab="' + k + '">' + esc(t[0]) + '</button>';
+        }).join('') + '</div>' +
+        items.map(function (t, k) { return '<div class="g24-doc-panel" data-group="' + id + '" data-panel="' + k + '"' + (k ? ' hidden' : '') + '>' + code(t[0], t[1], t[2]) + '</div>'; }).join('');
+    }
+    function step(n, title, body) {
+      return '<section class="g24-doc-step" id="doc-step-' + n + '"><div class="g24-doc-num">' + n + '</div><div class="g24-doc-stepbody"><h3>' + esc(title) + '</h3>' + body + '</div></section>';
+    }
+    var deployJs = [
+      'const GPU24 = "' + base + '";',
+      'const H = { Authorization: "Bearer " + process.env.GPU24_KEY, "Content-Type": "application/json" };',
+      '',
+      '// Deploy a model. GPU24 picks the cheapest GPU that fits it.',
+      'const pod = await (await fetch(GPU24 + "/pods", {',
+      '  method: "POST", headers: H,',
+      '  body: JSON.stringify({ model_id: "chat-llama3-2-3b", name: "my-website-bot" })',
+      '})).json();',
+      '',
+      'console.log(pod.id, pod.api.url, pod.api.model);  // save these'
+    ].join('\n');
+    var deployPy = [
+      'import os, requests',
+      'GPU24 = "' + base + '"',
+      'H = {"Authorization": "Bearer " + os.environ["GPU24_KEY"]}',
+      '',
+      '# Deploy a model. GPU24 picks the cheapest GPU that fits it.',
+      'pod = requests.post(GPU24 + "/pods", headers=H,',
+      '                    json={"model_id": "chat-llama3-2-3b", "name": "my-website-bot"}).json()',
+      'print(pod["id"], pod["api"]["url"], pod["api"]["model"])  # save these'
+    ].join('\n');
+    var deployCurl = [
+      'curl -X POST ' + base + '/pods \\',
+      '  -H "Authorization: Bearer $GPU24_KEY" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model_id": "chat-llama3-2-3b", "name": "my-website-bot"}\''
+    ].join('\n');
+    var waitJs = [
+      '// Wait until the model has downloaded and is answering (usually 2 to 10 minutes).',
+      'let r;',
+      'do {',
+      '  await new Promise(ok => setTimeout(ok, 15000));',
+      '  r = await (await fetch(GPU24 + "/pods/" + pod.id + "/ready", { headers: H })).json();',
+      '} while (!r.ready);'
+    ].join('\n');
+    var waitPy = [
+      'import time',
+      'while not requests.get(f"{GPU24}/pods/{pod[\'id\']}/ready", headers=H).json()["ready"]:',
+      '    time.sleep(15)   # usually 2 to 10 minutes on the first start'
+    ].join('\n');
+    var waitCurl = 'curl ' + base + '/pods/POD_ID/ready -H "Authorization: Bearer $GPU24_KEY"\n# {"id":"POD_ID","status":"RUNNING","ready":true,"message":"Ready."}';
+    var chatJs = [
+      'import OpenAI from "openai";',
+      '',
+      'const ai = new OpenAI({',
+      '  baseURL: pod.api.url,              // ' + podUrl,
+      '  apiKey: process.env.GPU24_KEY,     // your GPU24 API key',
+      '});',
+      '',
+      'const res = await ai.chat.completions.create({',
+      '  model: pod.api.model,              // e.g. "llama3.2:3b"',
+      '  messages: [{ role: "user", content: "Hello!" }],',
+      '});',
+      'console.log(res.choices[0].message.content);'
+    ].join('\n');
+    var chatPy = [
+      'from openai import OpenAI',
+      '',
+      'ai = OpenAI(base_url=pod["api"]["url"],          # ' + podUrl,
+      '            api_key=os.environ["GPU24_KEY"])     # your GPU24 API key',
+      '',
+      'res = ai.chat.completions.create(',
+      '    model=pod["api"]["model"],                    # e.g. "llama3.2:3b"',
+      '    messages=[{"role": "user", "content": "Hello!"}])',
+      'print(res.choices[0].message.content)'
+    ].join('\n');
+    var chatCurl = [
+      'curl ' + podUrl + '/chat/completions \\',
+      '  -H "Authorization: Bearer $GPU24_KEY" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model": "llama3.2:3b", "messages": [{"role": "user", "content": "Hello!"}]}\''
+    ].join('\n');
+    var streamJs = [
+      'const stream = await ai.chat.completions.create({',
+      '  model: pod.api.model, stream: true,',
+      '  messages: [{ role: "user", content: "Write a short poem" }],',
+      '});',
+      'for await (const part of stream) process.stdout.write(part.choices[0]?.delta?.content || "");'
+    ].join('\n');
+    var streamPy = [
+      'for part in ai.chat.completions.create(model=pod["api"]["model"], stream=True,',
+      '                                      messages=[{"role": "user", "content": "Write a short poem"}]):',
+      '    print(part.choices[0].delta.content or "", end="", flush=True)'
+    ].join('\n');
+    var serverJs = [
+      '// server.js (Node 18+, Express). Your API key stays on your server.',
+      'import express from "express";',
+      'import OpenAI from "openai";',
+      '',
+      'const ai = new OpenAI({ baseURL: process.env.GPU24_MODEL_URL, apiKey: process.env.GPU24_KEY });',
+      'const app = express();',
+      'app.use(express.json());',
+      '',
+      'app.post("/api/chat", async (req, res) => {',
+      '  const out = await ai.chat.completions.create({',
+      '    model: process.env.GPU24_MODEL, messages: req.body.messages,',
+      '  });',
+      '  res.json({ reply: out.choices[0].message.content });',
+      '});',
+      'app.listen(3000);'
+    ].join('\n');
+    var phpWp = [
+      '<?php // In your theme or plugin. Your API key stays on your server.',
+      '$res = wp_remote_post(GPU24_MODEL_URL . "/chat/completions", [',
+      '    "timeout" => 120,',
+      '    "headers" => ["Authorization" => "Bearer " . GPU24_KEY, "Content-Type" => "application/json"],',
+      '    "body"    => wp_json_encode(["model" => GPU24_MODEL,',
+      '                 "messages" => [["role" => "user", "content" => $question]]]),',
+      ']);',
+      '$reply = json_decode(wp_remote_retrieve_body($res), true)["choices"][0]["message"]["content"];'
+    ].join('\n');
+    var browserJs = [
+      '<!-- Straight from a web page, no server. Use the pod key, not your API key. -->',
+      '<script>',
+      'const MODEL_URL = "' + podUrl + '";',
+      'const POD_KEY  = "pk_...";   // pod.api_key: it only works for this one pod',
+      '',
+      'async function ask(text) {',
+      '  const r = await fetch(MODEL_URL + "/chat/completions", {',
+      '    method: "POST",',
+      '    headers: { Authorization: "Bearer " + POD_KEY, "Content-Type": "application/json" },',
+      '    body: JSON.stringify({ model: "llama3.2:3b", messages: [{ role: "user", content: text }] }),',
+      '  });',
+      '  return (await r.json()).choices[0].message.content;',
+      '}',
+      '</script>'
+    ].join('\n');
+    var stopCurl = [
+      '# Pause: GPU billing stops, the model stays downloaded. Resume in about a minute.',
+      'curl -X POST ' + base + '/pods/POD_ID/pause  -H "Authorization: Bearer $GPU24_KEY"',
+      'curl -X POST ' + base + '/pods/POD_ID/resume -H "Authorization: Bearer $GPU24_KEY"',
+      '',
+      '# Delete: removes the pod and its files forever.',
+      'curl -X DELETE ' + base + '/pods/POD_ID -H "Authorization: Bearer $GPU24_KEY"'
+    ].join('\n');
+    var kinds = [
+      ['openai', 'Chat and text models', 'OpenAI-compatible. Use any OpenAI SDK: POST /chat/completions, /completions, GET /models. Streaming works.'],
+      ['embeddings', 'Embedding models', 'OpenAI-compatible: POST /embeddings with {"input": ["text"]}.'],
+      ['comfyui', 'Image and video (ComfyUI)', 'POST /prompt with a workflow in API format, then GET /history/{prompt_id} and /view?filename=… for the file.'],
+      ['gradio', 'Apps (Gradio)', 'GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}.'],
+    ];
     var rows = [
-      ['GET', '/me', 'Profile and wallet balance (₦)'],
+      ['GET', '/me', 'Your profile and wallet balance'],
+      ['GET', '/models', 'Models Lab catalogue. A model with an "api" field can be called from code'],
       ['GET', '/gpus', 'GPU types with hourly prices (₦)'],
-      ['GET', '/models', 'Models Lab catalogue'],
+      ['POST', '/pods', 'Deploy. Send model_id; gpu_id, gpu_count, cloud_type, max_price_kobo and name are optional'],
       ['GET', '/pods', 'List your pods'],
-      ['POST', '/pods', 'Deploy a pod (image, gpu_id, gpu_count, cloud_type, ports, consent)'],
-      ['GET', '/pods/{id}', 'Pod status and connection details'],
-      ['GET', '/pods/{id}/live', 'Live camera pods: stream address, pod key and whether the model is ready'],
-      ['POST', '/pods/{id}/start', 'Start a stopped pod'],
-      ['POST', '/pods/{id}/pause', 'Pause a pod. The model and files stay saved'],
+      ['GET', '/pods/{id}', 'Status, GPU, cost, and api (url, model, kind) plus api_key'],
+      ['GET', '/pods/{id}/ready', 'Is the model answering yet? Returns {"ready": true} when it is'],
+      ['ANY', '/pods/{id}/proxy/{port}/…', 'Your model\'s own API, over HTTPS, with streaming and CORS'],
+      ['POST', '/pods/{id}/pause', 'Pause. GPU billing stops; files and model stay saved'],
       ['POST', '/pods/{id}/resume', 'Resume a paused pod'],
       ['DELETE', '/pods/{id}', 'Delete a pod and its files forever'],
-      ['GET', '/analytics?range=30', 'Spend and usage series'],
-      ['GET', '/endpoints', 'List your serverless endpoints'],
-      ['POST', '/endpoints', 'Create a serverless endpoint'],
+      ['GET', '/endpoints', 'Your serverless endpoints'],
       ['POST', '/endpoints/{id}/run', 'Queue a job: send {"input": {...}}, returns a job id'],
       ['GET', '/endpoints/{id}/jobs/{job}', 'Job status and output'],
-      ['DELETE', '/endpoints/{id}', 'Delete an endpoint'],
-      ['GET', '/transactions', 'Wallet ledger: every deposit, charge and credit, newest first'],
+      ['GET', '/analytics?range=30', 'Spend and usage series'],
+      ['GET', '/transactions', 'Wallet ledger, newest first'],
     ];
-    return '<div class="g24-enter">' + pageHead('API Docs', 'Authenticate with a Bearer API key from the API Keys page.') +
-      '<div class="g24-grid two"><div class="g24-card"><h3>Base URL</h3><div class="g24-code">' + esc(base) + '</div>' +
-        '<h3 style="margin-top:18px">Authentication</h3><div class="g24-code">Authorization: Bearer g24_live_…</div></div>' +
-        '<div class="g24-card"><h3>Example</h3><div class="g24-code">curl ' + esc(base) + '/models \\\n  -H "Authorization: Bearer $GPU24_KEY"</div></div></div>' +
-      '<div class="g24-card" style="margin-top:14px"><h3>Endpoints</h3><div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead><tbody>' +
-        rows.map(function (r) { return '<tr><td><span class="g24-chip">' + r[0] + '</span></td><td><code>' + esc(r[1]) + '</code></td><td class="g24-muted">' + esc(r[2]) + '</td></tr>'; }).join('') +
-      '</tbody></table></div></div>' + liveDocs(base) + '</div>';
+    var errors = [
+      ['401', 'Missing or wrong key. Send Authorization: Bearer g24_live_…'],
+      ['402', 'Wallet balance too low to start a GPU. Add funds and retry'],
+      ['404', 'No pod with that id on your account'],
+      ['409', 'No GPU free right now. Retry, or leave out gpu_id so GPU24 tries others'],
+      ['502', 'The pod did not answer. It is still starting, paused or stopped: check /ready'],
+    ];
+    return '<div class="g24-enter g24-docs">' +
+      '<div class="g24-doc-hero"><div><span class="g24-pill accent">Developers</span><h2>Put an AI model on your website in minutes</h2>' +
+        '<p>Deploy any model from the Models Lab on a GPU24 GPU, then call it from your own code with the OpenAI SDK you already know. You get a private HTTPS address with streaming and CORS. No servers, no Docker, no setup.</p>' +
+        '<div class="g24-doc-hero-cta"><a class="g24-btn" href="#/api-keys">' + ico('key') + 'Get an API key</a><a class="g24-btn ghost" href="#/market">' + ico('grid') + 'Browse models</a></div></div>' +
+        '<div class="g24-doc-facts"><div><b>Base URL</b>' + code('url', base, 'REST') + '</div><div><b>Auth header</b>' + code('auth', 'Authorization: Bearer g24_live_…', 'Header') + '</div></div></div>' +
+      '<div class="g24-doc-layout"><nav class="g24-doc-toc" aria-label="On this page"><b>Quick start</b>' +
+        ['API key', 'Pick a model', 'Deploy', 'Wait until ready', 'Call your model', 'Use it on your website', 'Pause or delete'].map(function (t, k) { return '<a href="#doc-step-' + (k + 1) + '" data-action="set-jump" data-target="doc-step-' + (k + 1) + '"><span>' + (k + 1) + '</span>' + t + '</a>'; }).join('') +
+        '<b>Reference</b><a href="#doc-ref" data-action="set-jump" data-target="doc-ref">Endpoints</a><a href="#doc-errors" data-action="set-jump" data-target="doc-errors">Errors</a><a href="#doc-live" data-action="set-jump" data-target="doc-live">Live camera API</a></nav>' +
+      '<div class="g24-doc-main">' +
+        step(1, 'Create an API key', '<p>Open <a href="#/api-keys">API Keys</a> and create a key. It starts with <code>g24_live_</code> and acts for your account, so keep it on your server, never in a web page. Every request sends it as a Bearer token. GPU time is paid from your naira wallet.</p>' +
+          code('bash', 'export GPU24_KEY="g24_live_..."', 'Terminal')) +
+        step(2, 'Pick a model', '<p>Every model in the Models Lab has an id, such as <code>chat-llama3-2-3b</code>. Models you can call from code carry an <code>api</code> field that says how to talk to them.</p>' +
+          code('bash', 'curl ' + base + '/models -H "Authorization: Bearer $GPU24_KEY"\n# [{"id":"chat-llama3-2-3b","name":"Llama 3.2 3B", ...,\n#   "api":{"kind":"openai","model":"llama3.2:3b","base_path":"/v1"}}, ...]', 'curl') +
+          '<div class="g24-doc-kinds">' + kinds.map(function (k) { return '<div><code>' + k[0] + '</code><b>' + esc(k[1]) + '</b><span>' + esc(k[2]) + '</span></div>'; }).join('') + '</div>') +
+        step(3, 'Deploy it', '<p>Send the model id. You do not need to choose a GPU: GPU24 picks the cheapest one with enough memory and tries others if one is busy. To choose yourself, add <code>gpu_id</code> (from <code>/gpus</code>), <code>cloud_type</code> (<code>SECURE</code> or <code>COMMUNITY</code>) or a price cap in kobo per hour, <code>max_price_kobo</code>.</p>' +
+          tabs('deploy', [['JavaScript', deployJs, 'Node.js'], ['Python', deployPy, 'Python'], ['curl', deployCurl, 'curl']]) +
+          '<p class="g24-hint">The answer includes <code>api.url</code> (your model\'s address), <code>api.model</code> (the model name to send) and <code>api_key</code> (a pod key for web pages, see step 6).</p>') +
+        step(4, 'Wait until it is ready', '<p>The first start downloads the model, which takes 2 to 10 minutes depending on its size. Poll <code>/ready</code> until it says <code>true</code>. After a pause, a resume takes about a minute.</p>' +
+          tabs('wait', [['JavaScript', waitJs, 'Node.js'], ['Python', waitPy, 'Python'], ['curl', waitCurl, 'curl']])) +
+        step(5, 'Call your model', '<p>Chat models speak the OpenAI API. Point any OpenAI SDK at <code>api.url</code> and use your GPU24 key. Nothing else changes.</p>' +
+          tabs('chat', [['JavaScript', chatJs, 'Node.js: npm install openai'], ['Python', chatPy, 'Python: pip install openai'], ['curl', chatCurl, 'curl']]) +
+          '<h4>Streaming</h4><p>Add <code>stream: true</code> to show the answer word by word, like ChatGPT.</p>' +
+          tabs('stream', [['JavaScript', streamJs, 'Node.js'], ['Python', streamPy, 'Python']])) +
+        step(6, 'Use it on your website', '<p><b>Recommended:</b> call the model from your own server, so your API key stays secret. Your web page talks to your server; your server talks to GPU24.</p>' +
+          tabs('site', [['Node.js', serverJs, 'server.js'], ['WordPress / PHP', phpWp, 'PHP']]) +
+          '<p><b>No server?</b> Every pod also has its own <code>api_key</code> (it starts with <code>pk_</code>). It only opens that one pod and cannot touch your wallet or deploy anything, so it is safe for a web page. Cross-origin requests are allowed.</p>' +
+          code('html', browserJs, 'HTML') +
+          '<p class="g24-hint">Anyone who reads your page can use a pod key while the pod runs. Use the server route for public sites with a lot of traffic.</p>') +
+        step(7, 'Pause or delete', '<p>A running pod is billed by the hour, whether it is answering questions or not. Pause it when you do not need it: the model stays downloaded and GPU billing stops. Delete it when you are done.</p>' +
+          code('bash', stopCurl, 'curl')) +
+        '<section class="g24-doc-ref" id="doc-ref"><h3>Endpoints</h3><p class="g24-muted">All paths are relative to <code>' + esc(base) + '</code> and take <code>Authorization: Bearer g24_live_…</code> (or <code>X-API-Key</code>). Prices are in naira.</p>' +
+          '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Method</th><th>Path</th><th>What it does</th></tr></thead><tbody>' +
+          rows.map(function (r) { return '<tr><td><span class="g24-doc-verb ' + r[0].toLowerCase() + '">' + r[0] + '</span></td><td><code>' + esc(r[1]) + '</code></td><td class="g24-muted">' + esc(r[2]) + '</td></tr>'; }).join('') +
+          '</tbody></table></div></section>' +
+        '<section class="g24-doc-ref" id="doc-errors"><h3>Errors</h3><p class="g24-muted">Errors come back as JSON: <code>{"code": "…", "message": "…"}</code>. The message is written to show to a person.</p>' +
+          '<div class="g24-table-wrap"><table class="g24-table"><tbody>' + errors.map(function (r) { return '<tr><td><span class="g24-chip">' + r[0] + '</span></td><td class="g24-muted">' + esc(r[1]) + '</td></tr>'; }).join('') + '</tbody></table></div></section>' +
+        '<div id="doc-live">' + liveDocs(base) + '</div>' +
+      '</div></div></div>';
   }
 
   /* Live camera API: lets developers run EdenLive on a GPU24 pod from their own app. */
@@ -3056,18 +3247,57 @@
   }
 
   async function viewSettings() {
-    var u = state.me;
-    return '<div class="g24-enter">' + pageHead('Settings', 'Your account details.') +
-      '<div class="g24-grid two"><div class="g24-card"><h3>Profile</h3><div class="g24-list">' +
-        '<div class="g24-row"><div class="grow g24-muted">Name</div><b>' + esc(u.name) + '</b></div>' +
-        '<div class="g24-row"><div class="grow g24-muted">Email</div><b>' + esc(u.email) + '</b></div>' +
-        '<div class="g24-row"><div class="grow g24-muted">Account ID</div><code>' + esc(u.id) + '</code></div>' +
-        '<div class="g24-row"><div class="grow g24-muted">Role</div><span class="g24-pill accent">' + (u.is_admin ? 'Administrator' : 'Customer') + '</span></div>' +
-      '</div></div>' +
-      notifSettingsCard() + '<div class="g24-card"><h3>Security</h3><p class="g24-muted" style="margin-bottom:14px">Change your password from the sign-in page.</p>' +
-        '<a class="g24-btn ghost" href="' + esc(C.resetUrl) + '">Reset password</a>' +
-        (C.logoutUrl ? '<div style="margin-top:14px"><a class="g24-btn ghost" href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a></div>' : '') +
-      '</div></div></div>';
+    var u = state.me || await api('me');
+    state.me = u;
+    var parts = String(u.name || '').trim().split(/\s+/);
+    var initials = ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+    var since = u.member_since ? new Date(String(u.member_since).replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
+    var theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    var sections = [['profile', 'Profile', 'users'], ['security', 'Security', 'shield'], ['notifications', 'Notifications', 'bell'], ['appearance', 'Appearance', 'eye'], ['developer', 'Developer', 'code'], ['billing', 'Billing', 'wallet']];
+    function sec(id, title, sub, body) {
+      return '<section class="g24-set-sec" id="set-' + id + '"><header><h3>' + esc(title) + '</h3><p>' + esc(sub) + '</p></header><div class="g24-set-body">' + body + '</div></section>';
+    }
+    function row(label, value, aside) {
+      return '<div class="g24-set-row"><span>' + esc(label) + '</span><div>' + value + '</div>' + (aside ? '<div class="g24-set-aside">' + aside + '</div>' : '') + '</div>';
+    }
+    var profile = '<form id="g24-profile" class="g24-set-form" autocomplete="on">' +
+      '<div class="g24-set-grid"><div class="g24-field"><label for="pf-first">First name</label><input class="g24-input" id="pf-first" name="first_name" autocomplete="given-name" value="' + esc(u.first_name || parts[0] || '') + '"></div>' +
+      '<div class="g24-field"><label for="pf-last">Last name</label><input class="g24-input" id="pf-last" name="last_name" autocomplete="family-name" value="' + esc(u.last_name || (parts.length > 1 ? parts.slice(1).join(' ') : '')) + '"></div></div>' +
+      '<div class="g24-field"><label for="pf-name">Display name</label><input class="g24-input" id="pf-name" name="name" required maxlength="120" value="' + esc(u.name || '') + '"><span class="g24-hint">Shown across your console and on receipts.</span></div>' +
+      '<div class="g24-field"><label for="pf-email">Email address</label><input class="g24-input" id="pf-email" type="email" value="' + esc(u.email || '') + '" readonly><span class="g24-hint">To change your sign-in email, contact <a href="mailto:' + esc(C.supportEmail) + '">support</a>.</span></div>' +
+      '<div class="g24-set-actions"><button class="g24-btn" type="submit">Save changes</button></div></form>';
+    var security = '<form id="g24-password" class="g24-set-form" autocomplete="off">' +
+      '<div class="g24-field"><label for="pw-cur">Current password</label><input class="g24-input" id="pw-cur" name="current_password" type="password" autocomplete="current-password" required></div>' +
+      '<div class="g24-set-grid"><div class="g24-field"><label for="pw-new">New password</label><input class="g24-input" id="pw-new" name="new_password" type="password" autocomplete="new-password" minlength="8" required><span class="g24-hint">At least 8 characters, with letters and numbers.</span></div>' +
+      '<div class="g24-field"><label for="pw-rep">Confirm new password</label><input class="g24-input" id="pw-rep" name="repeat" type="password" autocomplete="new-password" minlength="8" required></div></div>' +
+      '<div class="g24-set-actions"><button class="g24-btn" type="submit">Update password</button><a class="g24-btn ghost" href="' + esc(C.resetUrl) + '">Forgot password?</a></div></form>' +
+      '<div class="g24-set-divider"></div>' +
+      row('Sessions', '<b>Signed in on this device</b><small>Sign out here when you use a shared computer.</small>', C.logoutUrl ? '<a class="g24-btn ghost sm" href="' + esc(C.logoutUrl) + '">' + ico('logout') + 'Sign out</a>' : '');
+    var appearance = '<div class="g24-set-themes" role="radiogroup" aria-label="Theme">' +
+      [['dark', 'Dark', 'Easy on the eyes at night'], ['light', 'Light', 'Bright and crisp in daylight']].map(function (t) {
+        return '<button type="button" class="g24-set-theme ' + t[0] + '" role="radio" aria-checked="' + (theme === t[0]) + '" data-action="set-theme" data-theme="' + t[0] + '"><i></i><b>' + t[1] + '</b><small>' + t[2] + '</small></button>';
+      }).join('') + '</div>';
+    var developer = row('Account ID', '<code>' + esc(u.id) + '</code>', copyBtn(String(u.id), 'Account ID copied')) +
+      row('API keys', '<b>' + (u.api_key_count || 0) + ' active key' + ((u.api_key_count || 0) === 1 ? '' : 's') + '</b><small>Use a key to deploy models and call them from your own code.</small>', '<a class="g24-btn ghost sm" href="#/api-keys">' + ico('key') + 'Manage keys</a>') +
+      row('API reference', '<b>REST API and quick start</b><small>Deploy a model and connect it to your website in a few lines.</small>', '<a class="g24-btn ghost sm" href="#/docs">' + ico('book') + 'Open docs</a>');
+    var billing = row('Wallet balance', '<b class="g24-set-money">' + naira(u.balance_kobo) + '</b><small>Prepaid in naira. GPU time is charged every 5 minutes while a pod runs.</small>', '<a class="g24-btn sm" href="#/billing">' + ico('plus') + 'Add funds</a>') +
+      row('Statements', '<b>Transactions</b><small>Every deposit, charge and refund, with a CSV download.</small>', '<a class="g24-btn ghost sm" href="#/transactions">' + ico('list') + 'View</a>');
+    return '<div class="g24-enter g24-settings">' +
+      '<div class="g24-set-hero"><div class="g24-set-avatar" aria-hidden="true">' + esc(initials) + '</div>' +
+        '<div class="g24-set-who"><h2>' + esc(u.name || 'Your account') + '</h2><p>' + esc(u.email || '') + '</p>' +
+        '<div class="g24-set-tags"><span class="g24-pill accent">' + (u.is_admin ? 'Administrator' : 'Customer') + '</span>' + (since ? '<span class="g24-pill">Member since ' + esc(since) + '</span>' : '') + '<span class="g24-pill">ID ' + esc(u.id) + '</span></div></div>' +
+        '<div class="g24-set-bal"><span>Wallet</span><b>' + naira(u.balance_kobo) + '</b></div></div>' +
+      '<div class="g24-set-layout"><nav class="g24-set-nav" aria-label="Settings sections">' + sections.map(function (x, k) {
+          return '<a href="#set-' + x[0] + '" data-action="set-jump" data-target="set-' + x[0] + '"' + (k === 0 ? ' aria-current="true"' : '') + '>' + ico(x[2]) + '<span>' + x[1] + '</span></a>';
+        }).join('') + '</nav>' +
+        '<div class="g24-set-main">' +
+          sec('profile', 'Profile', 'Your name and the email you sign in with.', profile) +
+          sec('security', 'Security', 'Keep your account and wallet safe.', security) +
+          '<section class="g24-set-sec" id="set-notifications"><header><h3>Notifications</h3><p>Alerts on this device when your models are ready.</p></header><div class="g24-set-body">' + notifSettingsCard().replace('class="g24-card"', 'class="g24-set-plain"') + '</div></section>' +
+          sec('appearance', 'Appearance', 'Choose how GPU24 looks on this device.', appearance) +
+          sec('developer', 'Developer', 'Build on GPU24 with your own code.', developer) +
+          sec('billing', 'Billing', 'Your wallet and statements.', billing) +
+        '</div></div></div>';
   }
 
   /* History: generations and deployments */
@@ -3466,7 +3696,7 @@
       : '';
     return '<div class="g24-enter">' + header + progress +
       '<div class="g24-workspace-grid">' +
-        '<div class="g24-stack">' + connectCard(p) + workspaceCard(p) + '</div>' +
+        '<div class="g24-stack">' + connectCard(p) + apiCard(p) + workspaceCard(p) + '</div>' +
         '<aside class="g24-stack">' +
           '<div class="g24-card"><h3>Status</h3><div class="g24-list">' +
             '<div class="g24-row"><div class="grow g24-muted">Status</div>' + statusPill(p.status) + '</div>' +
@@ -3483,6 +3713,32 @@
           '<div class="g24-card"><h3>Charges</h3>' + podCharges(p) + '</div>' +
         '</aside>' +
       '</div></div>';
+  }
+
+  /* "Use from your code": the model's HTTPS address, model name and pod key, ready to paste. */
+  function apiCard(p) {
+    var a = p.api;
+    if (!a || !a.url) return '';
+    var ex;
+    if (a.kind === 'openai') {
+      ex = 'curl ' + a.url + '/chat/completions \\\n  -H "Authorization: Bearer ' + (p.api_key || 'YOUR_KEY') + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "' + (a.model || 'MODEL') + '", "messages": [{"role": "user", "content": "Hello!"}]}\'';
+    } else if (a.kind === 'embeddings') {
+      ex = 'curl ' + a.url + '/embeddings \\\n  -H "Authorization: Bearer ' + (p.api_key || 'YOUR_KEY') + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"input": ["Hello world"]}\'';
+    } else {
+      ex = a.docs || '';
+    }
+    var py = a.kind === 'openai' ? 'from openai import OpenAI\nai = OpenAI(base_url="' + a.url + '", api_key="' + (p.api_key || 'YOUR_KEY') + '")\nprint(ai.chat.completions.create(model="' + (a.model || 'MODEL') + '",\n      messages=[{"role": "user", "content": "Hello!"}]).choices[0].message.content)' : '';
+    function line(label, val, msg) {
+      return '<div class="g24-row"><div class="g24-muted" style="width:120px;flex:none">' + label + '</div><code class="grow" style="overflow-wrap:anywhere">' + esc(val) + '</code>' + copyBtn(val, msg) + '</div>';
+    }
+    return '<div class="g24-card g24-apicard"><div class="g24-row" style="margin-bottom:6px"><h3 class="grow" style="margin:0">Use from your code</h3><a class="g24-btn ghost sm" href="#/docs">' + ico('book') + 'API docs</a></div>' +
+      '<p class="g24-muted" style="margin:0 0 12px">' + (a.kind === 'openai' ? 'This model speaks the OpenAI API. Use any OpenAI SDK with the address and key below, from your server or your website.' : esc(a.docs || '')) + '</p>' +
+      '<div class="g24-list">' + line('API address', a.url, 'Address copied') + (a.model ? line('Model name', a.model, 'Model name copied') : '') +
+        (p.api_key ? line('Pod key', p.api_key, 'Pod key copied') : '') + '</div>' +
+      '<p class="g24-hint" style="margin:10px 0 12px">The pod key only opens this pod, so it is safe in a web page. Your GPU24 API key works here too; keep that one on your server.</p>' +
+      (ex ? '<div class="g24-doc-code"><div class="g24-doc-code-head"><span>curl</span>' + copyBtn(ex, 'Code copied') + '</div><pre class="g24-pre"><code>' + esc(ex) + '</code></pre></div>' : '') +
+      (py ? '<div class="g24-doc-code"><div class="g24-doc-code-head"><span>Python</span>' + copyBtn(py, 'Code copied') + '</div><pre class="g24-pre"><code>' + esc(py) + '</code></pre></div>' : '') +
+      '</div>';
   }
 
   function tsOf(d) { return d ? new Date(String(d).replace(' ', 'T') + 'Z').getTime() : 0; }
@@ -4415,6 +4671,21 @@
 
   var actions = {
     'toggle-theme': function () { toggleTheme(); },
+    'set-theme': function (el) {
+      setTheme(el.dataset.theme);
+      document.querySelectorAll('.g24-set-theme').forEach(function (b) { b.setAttribute('aria-checked', String(b.dataset.theme === el.dataset.theme)); });
+    },
+    'doc-tab': function (el) {
+      var g = el.dataset.group;
+      document.querySelectorAll('[data-action="doc-tab"][data-group="' + g + '"]').forEach(function (b) { b.setAttribute('aria-selected', String(b === el)); });
+      document.querySelectorAll('.g24-doc-panel[data-group="' + g + '"]').forEach(function (p) { p.hidden = p.dataset.panel !== el.dataset.tab; });
+    },
+    'set-jump': function (el, e) {
+      if (e) e.preventDefault();
+      var t = document.getElementById(el.dataset.target);
+      if (t) t.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      document.querySelectorAll('.g24-set-nav a').forEach(function (a) { a.toggleAttribute('aria-current', a === el); });
+    },
     'open-more': function () { openSheet(); },
     'close-sheet': function () { closeSheet(); },
     'toggle-mode': function () { toggleMode(); },
@@ -4803,6 +5074,24 @@
     if (e.target.id === 'g24-pricing') {
       e.preventDefault();
       saveSettings({ usd_ngn_rate: e.target.usd_ngn_rate.value, markup_percent: e.target.markup_percent.value, volume_run_usd_gb_month: e.target.volume_run_usd_gb_month.value, volume_usd_gb_month: e.target.volume_usd_gb_month.value }, 'Pricing saved');
+    }
+    if (e.target.id === 'g24-profile') {
+      e.preventDefault();
+      var pf = e.target, pb = pf.querySelector('button[type=submit]');
+      pb.disabled = true;
+      api('me', { method: 'POST', body: { first_name: pf.first_name.value, last_name: pf.last_name.value, name: pf.name.value } })
+        .then(function (me) { state.me = me; toast('Profile saved'); render(); })
+        .catch(function (err) { toast(err.message, 'err'); })
+        .then(function () { pb.disabled = false; });
+    }
+    if (e.target.id === 'g24-password') {
+      e.preventDefault();
+      var pw = e.target, wb = pw.querySelector('button[type=submit]');
+      if (pw.new_password.value !== pw.repeat.value) { toast('The new passwords do not match', 'err'); return; }
+      wb.disabled = true;
+      api('me/password', { method: 'POST', body: { current_password: pw.current_password.value, new_password: pw.new_password.value } })
+        .then(function () { toast('Password updated'); setTimeout(function () { location.reload(); }, 900); })
+        .catch(function (err) { toast(err.message, 'err'); wb.disabled = false; });
     }
     if (e.target.id === 'g24-settings') {
       e.preventDefault();

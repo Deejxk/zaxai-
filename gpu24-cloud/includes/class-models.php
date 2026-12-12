@@ -161,8 +161,59 @@ class GPU24_Models
     }
 
     /** Model as shown to customers: deploy internals stay on the server. */
+    /**
+     * How a developer talks to this model once it runs: the kind of API, its port, the base path
+     * and the model name to send. null when the model is a web app only.
+     */
+    public static function api_info($m)
+    {
+        $img = (string) ($m['image'] ?? '');
+        $ports = array_map('intval', (array) ($m['ports'] ?? []));
+        $has = function ($p) use ($ports) { return in_array($p, $ports, true); };
+        if (strpos((string) $m['id'], 'chat-') === 0 && $has(11434)) {
+            $tag = '';
+            if (preg_match('/ollama pull (\S+?)\)?(\s|$)/', implode(' ', (array) $m['args']), $x)) {
+                $tag = $x[1];
+            }
+            return ['kind' => 'openai', 'engine' => 'ollama', 'port' => 11434, 'base_path' => '/v1', 'model' => $tag,
+                    'docs' => 'OpenAI-compatible chat: POST /v1/chat/completions. Ollama\'s own API (/api/chat, /api/generate) also works.'];
+        }
+        if (preg_match('#vllm|sglang|llama\.cpp#', $img)) {
+            $port = $has(8000) ? 8000 : ($has(8080) ? 8080 : ($ports[0] ?? 8000));
+            $name = '';
+            $args = array_values((array) $m['args']);
+            $i = array_search('--served-model-name', $args, true);
+            if ($i !== false && isset($args[$i + 1])) {
+                $name = (string) $args[$i + 1];
+            } elseif (($i = array_search('--model-path', $args, true)) !== false && isset($args[$i + 1])) {
+                $name = (string) $args[$i + 1];
+            } elseif (($i = array_search('--model', $args, true)) !== false && isset($args[$i + 1])) {
+                $name = (string) $args[$i + 1];
+            } elseif (strpos($img, 'vllm') !== false && isset($args[0]) && strpos((string) $args[0], '/') !== false && strpos((string) $args[0], ' ') === false) {
+                $name = (string) $args[0];
+            }
+            return ['kind' => 'openai', 'engine' => strpos($img, 'llama.cpp') !== false ? 'llama.cpp' : (strpos($img, 'sglang') !== false ? 'sglang' : 'vllm'),
+                    'port' => $port, 'base_path' => '/v1', 'model' => $name,
+                    'docs' => 'OpenAI-compatible: POST /v1/chat/completions and /v1/completions. GET /v1/models lists the model name.'];
+        }
+        if (strpos($img, 'text-embeddings-inference') !== false) {
+            return ['kind' => 'embeddings', 'engine' => 'tei', 'port' => $has(8080) ? 8080 : ($ports[0] ?? 8080), 'base_path' => '/v1', 'model' => '',
+                    'docs' => 'OpenAI-compatible embeddings: POST /v1/embeddings with {"input": ["text"]}. Also POST /embed.'];
+        }
+        if ($has(8188) && stripos($img, 'comfy') !== false) {
+            return ['kind' => 'comfyui', 'engine' => 'comfyui', 'port' => 8188, 'base_path' => '', 'model' => '',
+                    'docs' => 'ComfyUI API: POST /prompt with a workflow in API format, then GET /history/{prompt_id} and /view?filename=… for the output.'];
+        }
+        if (strpos($img, 'registry.hf.space/') === 0 && $has(7860)) {
+            return ['kind' => 'gradio', 'engine' => 'gradio', 'port' => 7860, 'base_path' => '', 'model' => '',
+                    'docs' => 'Gradio API: GET /gradio_api/info lists the functions; POST /gradio_api/call/{name} with {"data": [...]}, then GET /gradio_api/call/{name}/{event_id} for the result.'];
+        }
+        return null;
+    }
+
     public static function public_view($m)
     {
+        $m['api'] = self::api_info($m);
         $m['has_password'] = strpos(wp_json_encode($m['env']), '{{password}}') !== false;
         unset($m['env'], $m['args']);
         return $m;

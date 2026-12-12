@@ -43,7 +43,11 @@ class GPU24_REST
         $u = [__CLASS__, 'user_ok'];
         $a = [__CLASS__, 'admin_ok'];
 
-        register_rest_route($ns, '/me', ['methods' => 'GET', 'callback' => [__CLASS__, 'me'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/me', [
+            ['methods' => 'GET', 'callback' => [__CLASS__, 'me'], 'permission_callback' => $u],
+            ['methods' => 'POST', 'callback' => [__CLASS__, 'me_update'], 'permission_callback' => $u],
+        ]);
+        register_rest_route($ns, '/me/password', ['methods' => 'POST', 'callback' => [__CLASS__, 'me_password'], 'permission_callback' => $u]);
         register_rest_route($ns, '/gpus', ['methods' => 'GET', 'callback' => [__CLASS__, 'gpus'], 'permission_callback' => $u]);
 
         register_rest_route($ns, '/pods', [
@@ -58,6 +62,10 @@ class GPU24_REST
             'methods' => 'GET', 'callback' => [__CLASS__, 'open_check'], 'permission_callback' => '__return_true',
         ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/move', ['methods' => 'POST', 'callback' => [__CLASS__, 'pods_move'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/ready', ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_ready'], 'permission_callback' => $u]);
+        register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9]+)/proxy/(?P<port>\d{2,5})(?P<path>/.*)?', [
+            'methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], 'callback' => [__CLASS__, 'pods_proxy'], 'permission_callback' => [__CLASS__, 'proxy_allowed'],
+        ]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/live', ['methods' => 'GET', 'callback' => [__CLASS__, 'pods_live'], 'permission_callback' => $u]);
         register_rest_route($ns, '/pods/(?P<id>[A-Za-z0-9_-]+)/logs', [
             'methods' => 'GET', 'callback' => [__CLASS__, 'pods_logs'], 'permission_callback' => $u,
@@ -175,7 +183,10 @@ class GPU24_REST
             'app_version' => GPU24_VERSION,
             'id'                 => (int) $user->ID,
             'name'               => $user->display_name,
+            'first_name'         => (string) $user->first_name,
+            'last_name'          => (string) $user->last_name,
             'email'              => $user->user_email,
+            'member_since'       => $user->user_registered,
             'is_admin'           => current_user_can('manage_options'),
             'balance_kobo'       => GPU24_Billing::balance($user->ID),
             'currency'           => 'NGN',
@@ -191,6 +202,47 @@ class GPU24_REST
             'api_key_count'      => count(GPU24_Auth::get_keys($user->ID)),
             'volume_kobo_gb_hour' => GPU24_Cloud::volume_kobo_gb_hour(true),
         ]);
+    }
+
+    /** POST /me — update the profile name. */
+    public static function me_update(WP_REST_Request $request)
+    {
+        $p = self::body($request);
+        $uid = get_current_user_id();
+        $first = substr(sanitize_text_field((string) ($p['first_name'] ?? '')), 0, 60);
+        $last = substr(sanitize_text_field((string) ($p['last_name'] ?? '')), 0, 60);
+        $display = substr(sanitize_text_field((string) ($p['name'] ?? trim($first . ' ' . $last))), 0, 120);
+        if ($display === '') {
+            return self::error('gpu24_invalid', 'Enter your name.');
+        }
+        $res = wp_update_user(['ID' => $uid, 'first_name' => $first, 'last_name' => $last, 'display_name' => $display]);
+        if (is_wp_error($res)) {
+            return self::error('gpu24_invalid', 'Could not save your profile. Please try again.');
+        }
+        return self::me();
+    }
+
+    /** POST /me/password — change the password after checking the current one. */
+    public static function me_password(WP_REST_Request $request)
+    {
+        $p = self::body($request);
+        $user = wp_get_current_user();
+        $current = (string) ($p['current_password'] ?? '');
+        $new = (string) ($p['new_password'] ?? '');
+        if (!wp_check_password($current, $user->user_pass, $user->ID)) {
+            return self::error('gpu24_invalid', 'Your current password is not correct.', 400);
+        }
+        if (strlen($new) < 8 || !preg_match('/[A-Za-z]/', $new) || !preg_match('/\d/', $new)) {
+            return self::error('gpu24_invalid', 'Use at least 8 characters, with letters and numbers.', 400);
+        }
+        if ($new === $current) {
+            return self::error('gpu24_invalid', 'Choose a password you have not used here before.', 400);
+        }
+        wp_set_password($new, $user->ID);
+        // Changing the password signs out every session; keep this one signed in.
+        wp_set_current_user($user->ID);
+        wp_set_auth_cookie($user->ID, true, is_ssl());
+        return rest_ensure_response(['changed' => true]);
     }
 
     public static function gpus()
@@ -246,7 +298,14 @@ class GPU24_REST
                 'proto' => $proto,
                 // Customers open pods through a GPU24 address; the machine's own address stays on the server.
                 'url'   => $proto === 'http' ? add_query_arg(['open' => $row->pod_id, 'port' => (int) $number], home_url('/gpu24/')) : null,
+                // For code: every request to this address is passed straight to the app on this port.
+                'api_url' => $proto === 'http' ? rest_url('gpu24/v1/pods/' . $row->pod_id . '/proxy/' . (int) $number) : null,
             ];
+        }
+        $model = self::pod_model($row);
+        $api = $model ? GPU24_Models::api_info($model) : null;
+        if ($api) {
+            $api['url'] = rest_url('gpu24/v1/pods/' . $row->pod_id . '/proxy/' . $api['port']) . $api['base_path'];
         }
         return [
             'id'          => $row->pod_id,
@@ -266,8 +325,185 @@ class GPU24_REST
             'storage_hour_kobo' => GPU24_Billing::storage_hour_kobo($row),
             'storage_due' => in_array($row->status, ['EXITED', 'STOPPED_LOW_BALANCE'], true) && (int) $row->volume_gb > 0 && GPU24_Billing::balance($row->user_id) <= 0,
             'password'    => (string) ($row->secret ?? ''),
+            'model_id'    => $model ? $model['id'] : null,
+            'api'         => $api,
+            'api_key'     => self::pod_key($row),
             'created_at'  => $row->created_at,
         ];
+    }
+
+    /** The Models Lab model a pod runs (by its saved id; older pods by image). */
+    public static function pod_model($row)
+    {
+        $id = (string) ($row->model_id ?? '');
+        $m = $id !== '' ? GPU24_Models::find($id) : null;
+        return $m ?: ((string) $row->image !== '' ? GPU24_Models::find_by_image((string) $row->image) : null);
+    }
+
+    /** The key that opens one pod's API through GPU24: the pod's own password, or a key made for it. */
+    public static function pod_key($row)
+    {
+        $s = (string) ($row->secret ?? '');
+        return $s !== '' ? $s : 'pk_' . substr(hash_hmac('sha256', 'pod:' . $row->pod_id, wp_salt('auth')), 0, 32);
+    }
+
+    /** GET /pods/{id}/ready — can the pod's app take requests yet? */
+    public static function pods_ready(WP_REST_Request $request)
+    {
+        $row = self::find_pod($request['id']);
+        if (is_wp_error($row)) {
+            return $row;
+        }
+        $out = ['id' => $row->pod_id, 'status' => $row->status, 'ready' => false, 'ports' => []];
+        if ($row->status !== 'RUNNING') {
+            $out['message'] = $row->status === 'TERMINATED' ? 'This pod was deleted.' : 'The pod is not running. Start or resume it first.';
+            return rest_ensure_response($out);
+        }
+        $model = self::pod_model($row);
+        $api = $model ? GPU24_Models::api_info($model) : null;
+        $auth = (string) $row->secret !== '' ? ['Authorization' => 'Bearer ' . $row->secret] : [];
+        foreach (explode(',', (string) $row->ports) as $port) {
+            if (!preg_match('#^(\d+)/http$#', $port, $x)) {
+                continue;
+            }
+            $n = (int) $x[1];
+            $target = self::pod_target($row->pod_id, $n);
+            $path = self::pod_path($row->pod_id, $n);
+            if ($api && $api['port'] === $n && in_array($api['kind'], ['openai', 'embeddings'], true)) {
+                $path = $api['engine'] === 'tei' ? '/health' : '/v1/models';
+            }
+            $res = wp_remote_get($target . $path, ['timeout' => 8, 'redirection' => 2, 'headers' => $auth]);
+            $code = is_wp_error($res) ? 0 : (int) wp_remote_retrieve_response_code($res);
+            $ok = $code >= 200 && $code < 400;
+            // A chat server is only ready once its model has finished downloading.
+            if ($ok && $api && $api['port'] === $n && $api['engine'] === 'ollama' && $api['model'] !== '') {
+                $ok = strpos((string) wp_remote_retrieve_body($res), '"' . $api['model'] . '"') !== false
+                    || strpos((string) wp_remote_retrieve_body($res), '"' . preg_replace('/:latest$/', '', $api['model']) . ':latest"') !== false;
+            }
+            $out['ports'][] = ['port' => $n, 'ready' => $ok];
+            if ($api && $api['port'] === $n) {
+                $out['ready'] = $ok;
+            }
+        }
+        if (!$api) {
+            $out['ready'] = (bool) array_filter($out['ports'], function ($p) { return $p['ready']; });
+        }
+        $out['message'] = $out['ready'] ? 'Ready.' : 'Still starting. The first start downloads the model, which can take a few minutes. Check again in 15 seconds.';
+        return rest_ensure_response($out);
+    }
+
+    /** Who may use the pass-through: the pod's owner (API key), an admin, or anyone holding the pod key. */
+    public static function proxy_allowed(WP_REST_Request $request)
+    {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", preg_replace('/[^A-Za-z0-9]/', '', (string) $request['id'])));
+        if (!$row || $row->status === 'TERMINATED') {
+            return new WP_Error('gpu24_not_found', 'Pod not found.', ['status' => 404]);
+        }
+        if (is_user_logged_in() && ((int) $row->user_id === get_current_user_id() || current_user_can('manage_options'))) {
+            return true;
+        }
+        $given = (string) ($request->get_header('x_pod_key') ?: $request->get_param('pod_key') ?: '');
+        if ($given === '' && preg_match('/^Bearer\s+(\S+)$/i', (string) $request->get_header('authorization'), $x)) {
+            $given = $x[1];
+        }
+        if ($given !== '' && hash_equals(self::pod_key($row), $given)) {
+            return true;
+        }
+        return new WP_Error('gpu24_unauthorized', 'Send your GPU24 API key, or this pod\'s api_key, as "Authorization: Bearer …".', ['status' => 401]);
+    }
+
+    /**
+     * ANY /pods/{id}/proxy/{port}/{path} — passes the request straight to the app on that port and
+     * streams the answer back (so OpenAI-style streaming works). The pod's own password is added for
+     * apps that need one, so developers only ever hold a GPU24 key.
+     */
+    public static function pods_proxy(WP_REST_Request $request)
+    {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", preg_replace('/[^A-Za-z0-9]/', '', (string) $request['id'])));
+        $port = (int) $request['port'];
+        $target = $row ? self::pod_target($row->pod_id, $port) : '';
+        if ($target === '') {
+            return self::error('gpu24_not_found', 'This pod has no web port ' . $port . '.', 404);
+        }
+        if ($row->status !== 'RUNNING') {
+            return self::error('gpu24_not_running', 'The pod is not running. Start or resume it first.', 409);
+        }
+        $path = '/' . ltrim((string) $request['path'], '/');
+        $query = $request->get_query_params();
+        unset($query['pod_key'], $query['rest_route']);
+        $url = $target . $path . ($query ? '?' . http_build_query($query) : '');
+
+        $headers = [];
+        foreach (['content-type', 'accept', 'accept-encoding' => false, 'x-request-id', 'user-agent'] as $k => $h) {
+            if ($h === false) {
+                continue;
+            }
+            $v = $request->get_header(str_replace('-', '_', $h));
+            if ($v !== null && $v !== '') {
+                $headers[] = $h . ': ' . $v;
+            }
+        }
+        if ((string) $row->secret !== '') {
+            $headers[] = 'Authorization: Bearer ' . $row->secret;
+        }
+        $headers[] = 'Expect:';
+
+        // Stream the answer as it arrives.
+        @set_time_limit(0);
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+        $origin = (string) $request->get_header('origin');
+        $sent = false;
+        $status = 502;
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST  => $request->get_method(),
+            CURLOPT_HTTPHEADER     => $headers,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT        => 600,
+            CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$status, &$sent, $origin) {
+                $t = trim($line);
+                if (preg_match('#^HTTP/\S+\s+(\d{3})#', $t, $x)) {
+                    $status = (int) $x[1];
+                } elseif ($t !== '' && !$sent && preg_match('/^(content-type|cache-control|content-disposition|x-request-id):/i', $t)) {
+                    header($t, false);
+                }
+                return strlen($line);
+            },
+            CURLOPT_WRITEFUNCTION  => function ($ch, $chunk) use (&$status, &$sent, $origin) {
+                if (!$sent) {
+                    $sent = true;
+                    http_response_code($status);
+                    header('X-Accel-Buffering: no');
+                    header('Cache-Control: no-store', false);
+                    header('Access-Control-Allow-Origin: ' . ($origin !== '' ? $origin : '*'));
+                    header('Vary: Origin', false);
+                }
+                echo $chunk;
+                @flush();
+                return strlen($chunk);
+            },
+        ]);
+        $body = $request->get_body();
+        if ($body !== '' && !in_array($request->get_method(), ['GET', 'HEAD'], true)) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        }
+        $ok = curl_exec($ch);
+        $err = curl_error($ch);
+        curl_close($ch);
+        if (!$sent) {
+            // Nothing came back: say why in GPU24's own error format.
+            http_response_code($ok ? $status : 502);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Access-Control-Allow-Origin: ' . ($origin !== '' ? $origin : '*'));
+            echo wp_json_encode($ok ? ['code' => 'gpu24_empty', 'message' => 'The app answered with an empty response.', 'data' => ['status' => $status]]
+                : ['code' => 'gpu24_upstream', 'message' => 'Could not reach the app on this pod. It may still be starting: check GET /pods/' . $row->pod_id . '/ready.', 'data' => ['status' => 502]]);
+        }
+        exit;
     }
 
     public static function pods_index(WP_REST_Request $request)
@@ -394,8 +630,8 @@ class GPU24_REST
     {
         global $wpdb;
         $pod_id = preg_replace('/[^A-Za-z0-9]/', '', (string) $pod_id);
-        $image = (string) $wpdb->get_var($wpdb->prepare("SELECT image FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id));
-        $model = $image !== '' ? GPU24_Models::find_by_image($image) : null;
+        $prow = $wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}gpu24_pods WHERE pod_id = %s", $pod_id));
+        $model = $prow ? self::pod_model($prow) : null;
         $path = is_array($model['open_path'] ?? null) ? (string) ($model['open_path'][(string) (int) $port] ?? '') : '';
         return preg_match('#^/[A-Za-z0-9/_.-]*$#', $path) ? $path : '/';
     }
@@ -441,7 +677,66 @@ class GPU24_REST
         return rest_ensure_response(['lines' => $lines]);
     }
 
+    /**
+     * POST /pods. For a Models Lab model, gpu_id may be left out (or "auto"): GPU24 then tries the
+     * cheapest GPUs that fit the model, in order, until one has a free machine.
+     */
     public static function pods_store(WP_REST_Request $request)
+    {
+        $p = self::body($request);
+        $gid = trim((string) ($p['gpu_id'] ?? ''));
+        if (empty($p['model_id']) || ($gid !== '' && strtolower($gid) !== 'auto')) {
+            return self::pods_create($request);
+        }
+        $model = GPU24_Models::find(sanitize_key((string) $p['model_id']));
+        if (!$model || $model['image'] === '') {
+            return self::error('gpu24_invalid', 'That model is not available.', 404);
+        }
+        $catalog = GPU24_Cloud::catalog();
+        if (is_wp_error($catalog)) {
+            return $catalog;
+        }
+        $count = max(1, min(8, (int) ($p['gpu_count'] ?? 1)));
+        $need = (int) $model['min_vram_gb'];
+        $clouds = !empty($p['cloud_type']) ? [strtoupper((string) $p['cloud_type'])] : ['SECURE', 'COMMUNITY'];
+        $max_kobo = isset($p['max_price_kobo']) ? (int) $p['max_price_kobo'] : 0;
+        $cand = [];
+        foreach ($catalog as $g) {
+            if ($g['memory_gb'] * $count < $need || preg_match('/AMD|MIG|Instinct/i', $g['id'] . ' ' . $g['name'])) {
+                continue;
+            }
+            foreach ($clouds as $c) {
+                $k = $c === 'COMMUNITY' ? $g['community_kobo'] : $g['secure_kobo'];
+                if ($k && (!$max_kobo || $k * $count <= $max_kobo)) {
+                    $cand[] = [$k, $g['id'], $c];
+                }
+            }
+        }
+        usort($cand, function ($a, $b) { return $a[0] <=> $b[0]; });
+        if (!$cand) {
+            return self::error('gpu24_invalid', 'No GPU fits this model' . ($max_kobo ? ' at that price' : '') . ' right now.', 404);
+        }
+        $last = null;
+        foreach (array_slice($cand, 0, 8) as $c) {
+            $p['gpu_id'] = $c[1];
+            $p['cloud_type'] = $c[2];
+            $r = new WP_REST_Request('POST', $request->get_route());
+            $r->set_header('content-type', 'application/json');
+            $r->set_body(wp_json_encode($p));
+            $res = self::pods_create($r);
+            if (!is_wp_error($res)) {
+                return $res;
+            }
+            $last = $res;
+            // Only "no free machine" is worth another GPU; money, consent and other errors stop here.
+            if (!preg_match('/no longer any instances|not available in this cloud|no instances|not enough free|busy right now/i', $res->get_error_message())) {
+                return $res;
+            }
+        }
+        return $last ?: self::error('gpu24_unavailable', 'No GPU that fits this model has a free machine right now. Try again in a few minutes.', 503);
+    }
+
+    public static function pods_create(WP_REST_Request $request)
     {
         $p = self::body($request);
         $s = GPU24_Cloud::settings();
@@ -620,6 +915,7 @@ class GPU24_REST
             'ports'          => implode(',', $ports),
             'volume_gb'      => $vol > 0 ? max(10, $vol) : 0,
             'secret'         => $secret,
+            'model_id'       => $model ? (string) $model['id'] : '',
             'created_at'     => $now,
             'last_billed_at' => $now,
         ]);
