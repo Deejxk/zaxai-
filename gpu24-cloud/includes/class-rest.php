@@ -161,10 +161,7 @@ class GPU24_REST
             ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_save'], 'permission_callback' => $a],
         ]);
         register_rest_route($ns, '/admin/templates', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_templates'], 'permission_callback' => $a]);
-        register_rest_route($ns, '/admin/provider', ['methods' => 'GET', 'callback' => function () {
-            $a = GPU24_Cloud::client()->account();
-            return is_wp_error($a) ? $a : rest_ensure_response($a);
-        }, 'permission_callback' => $a]);
+        register_rest_route($ns, '/admin/provider', ['methods' => 'GET', 'callback' => [__CLASS__, 'admin_provider'], 'permission_callback' => $a]);
         register_rest_route($ns, '/admin/settings/test', ['methods' => 'POST', 'callback' => [__CLASS__, 'admin_settings_test'], 'permission_callback' => $a]);
     }
 
@@ -970,6 +967,102 @@ class GPU24_REST
         return rest_ensure_response(['transactions' => array_map([__CLASS__, 'format_tx'], $rows)]);
     }
 
+    /**
+     * GET /admin/provider — the RunPod account for the admin dashboard: balance, spend per hour,
+     * daily spend for the last 30 days, and every pod on the account (flagging ones GPU24 does not know).
+     * Cached for a minute; ?fresh=1 skips the cache.
+     */
+    public static function admin_provider(WP_REST_Request $request)
+    {
+        global $wpdb;
+        if (!$request->get_param('fresh')) {
+            $c = get_transient('gpu24_provider_summary');
+            if (is_array($c)) {
+                return rest_ensure_response($c);
+            }
+        }
+        $s = GPU24_Cloud::settings();
+        $client = GPU24_Cloud::client();
+        $out = ['checked_at' => gmdate('c'), 'usd_ngn_rate' => (float) $s['usd_ngn_rate'], 'account_key_set' => ($s['account_key'] ?? '') !== ''];
+
+        $acc = $client->account((string) ($s['account_key'] ?? ''));
+        $out['account'] = is_wp_error($acc) ? null : $acc;
+        $out['account_error'] = is_wp_error($acc) ? ['code' => $acc->get_error_code(), 'message' => $acc->get_error_message()] : null;
+
+        // Pods on the provider account.
+        $known = array_flip((array) $wpdb->get_col("SELECT pod_id FROM {$wpdb->prefix}gpu24_pods"));
+        $names = [];
+        foreach ((array) $wpdb->get_results("SELECT pod_id, user_id, name FROM {$wpdb->prefix}gpu24_pods") as $r) {
+            $names[$r->pod_id] = ['user_id' => (int) $r->user_id, 'name' => (string) $r->name];
+        }
+        $pods = $client->list_pods();
+        $list = [];
+        $per_hr = 0.0;
+        if (!is_wp_error($pods)) {
+            foreach ((array) ($pods['pods'] ?? $pods) as $p) {
+                if (!is_array($p) || empty($p['id'])) {
+                    continue;
+                }
+                $status = strtoupper((string) ($p['desiredStatus'] ?? $p['status'] ?? ''));
+                $cost = (float) ($p['costPerHr'] ?? $p['adjustedCostPerHr'] ?? 0);
+                if ($status === 'RUNNING') {
+                    $per_hr += $cost;
+                }
+                $list[] = [
+                    'id'         => (string) $p['id'],
+                    'name'       => (string) ($p['name'] ?? ''),
+                    'status'     => $status,
+                    'gpu'        => (string) ($p['machine']['gpuTypeId'] ?? $p['gpu']['displayName'] ?? $p['gpu']['id'] ?? $p['gpuTypeId'] ?? ''),
+                    'gpu_count'  => (int) ($p['gpuCount'] ?? $p['gpu']['count'] ?? 1),
+                    'cost_hr_usd'=> $cost,
+                    'volume_gb'  => (int) ($p['volumeInGb'] ?? 0),
+                    'image'      => (string) ($p['image'] ?? $p['imageName'] ?? ''),
+                    'created_at' => (string) ($p['createdAt'] ?? ''),
+                    'known'      => isset($known[$p['id']]),
+                    'owner'      => $names[$p['id']] ?? null,
+                ];
+            }
+            usort($list, function ($a, $b) {
+                return [($a['status'] === 'RUNNING' ? 0 : 1), $b['created_at']] <=> [($b['status'] === 'RUNNING' ? 0 : 1), $a['created_at']];
+            });
+        }
+        $out['pods'] = $list;
+        $out['pods_error'] = is_wp_error($pods) ? $pods->get_error_message() : null;
+        $out['running_cost_hr_usd'] = round($per_hr, 4);
+
+        // Daily spend, last 30 days: pods, serverless and storage.
+        $days = [];
+        $totals = [];
+        foreach (['pods', 'endpoints', 'networkvolumes'] as $kind) {
+            $b = $client->billing($kind, 30);
+            $totals[$kind] = 0.0;
+            if (is_wp_error($b)) {
+                continue;
+            }
+            foreach ((array) ($b['records'] ?? []) as $r) {
+                $d = substr((string) ($r['time'] ?? $r['startTime'] ?? $r['date'] ?? ''), 0, 10);
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                    continue;
+                }
+                $amt = (float) ($r['totalAmount'] ?? $r['amount'] ?? (($r['gpuAmount'] ?? 0) + ($r['cpuAmount'] ?? 0) + ($r['diskAmount'] ?? 0)));
+                $days[$d] = ($days[$d] ?? 0) + $amt;
+                $totals[$kind] += $amt;
+            }
+        }
+        ksort($days);
+        $series = [];
+        for ($i = 29; $i >= 0; $i--) {
+            $d = gmdate('Y-m-d', time() - 86400 * $i);
+            $series[] = ['date' => $d, 'value' => round($days[$d] ?? 0, 2)];
+        }
+        $out['spend_daily_usd'] = $series;
+        $out['spend_30d_usd'] = array_map(function ($v) { return round($v, 2); }, $totals);
+        $out['spend_today_usd'] = round($days[gmdate('Y-m-d')] ?? 0, 2);
+
+        set_transient('gpu24_provider_summary', $out, MINUTE_IN_SECONDS);
+        return rest_ensure_response($out);
+    }
+
     public static function admin_settings_get()
     {
         $s = GPU24_Cloud::settings();
@@ -981,6 +1074,7 @@ class GPU24_REST
             'flw_public_key'     => (string) $s['flw_public_key'],
             'flw_webhook_set'    => $s['flw_webhook_hash'] !== '',
             'ai_key_masked'      => $s['anthropic_key'] !== '' ? substr($s['anthropic_key'], 0, 7) . str_repeat('•', 10) : '',
+            'account_key_masked' => ($s['account_key'] ?? '') !== '' ? substr($s['account_key'], 0, 4) . str_repeat('•', 12) . substr($s['account_key'], -4) : '',
             'markup_percent'     => (float) $s['markup_percent'],
             'usd_ngn_rate'       => (float) $s['usd_ngn_rate'],
             'images'             => (string) $s['images'],
@@ -1015,6 +1109,10 @@ class GPU24_REST
         if (isset($p['api_key']) && trim((string) $p['api_key']) !== '') {
             $s['api_key'] = trim((string) $p['api_key']);
             $clear_catalog = true;
+        }
+        if (isset($p['account_key']) && trim((string) $p['account_key']) !== '') {
+            $s['account_key'] = trim((string) $p['account_key']);
+            delete_transient('gpu24_provider_summary');
         }
         if (isset($p['anthropic_key']) && trim((string) $p['anthropic_key']) !== '') {
             $s['anthropic_key'] = trim((string) $p['anthropic_key']);

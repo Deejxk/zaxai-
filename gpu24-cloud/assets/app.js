@@ -328,6 +328,7 @@
     { id: 'admin/users', label: 'Users', icon: 'users' },
     { id: 'admin/pods', label: 'All pods', icon: 'server' },
     { id: 'admin/transactions', label: 'Transactions', icon: 'list' },
+    { id: 'admin/provider', label: 'RunPod account', icon: 'bank' },
     { id: 'admin/models', label: 'Model Market', icon: 'store', group: 'Configure' },
     { id: 'admin/pricing', label: 'Pricing', icon: 'tag' },
     { id: 'admin/settings', label: 'Settings', icon: 'gear' },
@@ -346,7 +347,7 @@
   ];
   var MORE_ADMIN = [
     ['admin/analytics', 'Analytics', 'chart'], ['admin/pods', 'All pods', 'server'], ['admin/transactions', 'Transactions', 'list'],
-    ['admin/pricing', 'Pricing', 'tag'], ['admin/settings', 'Settings', 'gear'],
+    ['admin/provider', 'RunPod account', 'bank'], ['admin/pricing', 'Pricing', 'tag'], ['admin/settings', 'Settings', 'gear'],
   ];
 
   var TITLES = {
@@ -372,6 +373,7 @@
     'admin/users': ['Users', 'Accounts and wallet balances'],
     'admin/pods': ['All pods', 'Every pod on the platform'],
     'admin/transactions': ['Transactions', 'Ledger of every credit and charge'],
+    'admin/provider': ['RunPod account', 'Balance, spending and every pod on the GPU account'],
     'admin/models': ['Model Market', 'Manage the free models customers can deploy'],
     'admin/pricing': ['Pricing', 'RunPod cost versus the naira price customers pay'],
     'admin/settings': ['Platform settings', 'Payments, RunPod, bank accounts and limits'],
@@ -2635,11 +2637,15 @@
   }
 
   async function viewAdminOverview() {
-    var d = await Promise.all([api('admin/analytics?range=30'), api('admin/overview')]);
+    var d = await Promise.all([api('admin/analytics?range=30'), api('admin/overview'), api('admin/provider').catch(function () { return null; })]);
     var an = d[0];
+    var pv = d[2];
     var pending = d[1].pending_deposits || [];
     var t = an.totals;
-    return '<div class="g24-enter">' + pageHead('Admin overview', 'Platform health, revenue and deposits waiting for you.') +
+    var pvLine = pv ? '<div class="g24-card" style="margin-bottom:14px"><h3>RunPod account <a class="g24-muted" href="#/admin/provider" style="font-weight:500">Open</a></h3><div class="g24-muted">' +
+      (pv.account ? 'Balance <b style="color:var(--text)">' + esc(usd(pv.account.balance_usd)) + '</b> · ' : 'Balance not available (<a href="#/admin/settings">add a read-only key</a>) · ') +
+      'Spending ' + esc(usd(Math.max((pv.account || {}).spend_per_hr_usd || 0, pv.running_cost_hr_usd || 0))) + '/hr · Spent ' + esc(usd(((pv.spend_30d_usd || {}).pods || 0) + ((pv.spend_30d_usd || {}).endpoints || 0) + ((pv.spend_30d_usd || {}).networkvolumes || 0))) + ' in 30 days</div></div>' : '';
+    return '<div class="g24-enter">' + pageHead('Admin overview', 'Platform health, revenue and deposits waiting for you.') + providerAlert(pv) + pvLine +
       '<div class="g24-grid stats" style="margin-bottom:14px">' +
         statCard('Users', t.users, 'int', 'Registered', 'users') +
         statCard('Running pods', t.running_pods, 'int', 'Right now', 'server') +
@@ -2655,6 +2661,61 @@
           return '<div class="g24-row"><div class="grow"><strong>' + esc(x.user_name || 'Customer') + '</strong><div class="g24-muted">' + naira(x.amount_kobo) + ' · ' + esc(x.sender_name || x.method) + ' · ' + esc(dateStr(x.created_at, true)) + '</div></div>' +
             '<button class="g24-btn sm" type="button" data-action="dep-approve" data-id="' + x.id + '">' + ico('check') + 'Approve</button></div>';
         }).join('') + '</div>' : emptyState('All caught up', 'No deposits are waiting.')) + '</div></div>';
+  }
+
+  function usd(v) { return '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function providerAlert(pv) {
+    var a = pv && pv.account;
+    if (!a) return '';
+    var burn = Math.max(a.spend_per_hr_usd || 0, pv.running_cost_hr_usd || 0);
+    var hours = burn > 0 ? a.balance_usd / burn : Infinity;
+    if (a.balance_usd > 25 && hours > 24) return '';
+    return '<div class="g24-banner" style="margin-bottom:14px"><span style="color:var(--text)"><b>RunPod balance is low: ' + usd(a.balance_usd) + '</b>' +
+      (isFinite(hours) ? ' · about ' + (hours < 1 ? Math.round(hours * 60) + ' minutes' : Math.round(hours) + ' hours') + ' left at the current spend.' : '.') +
+      ' RunPod stops every pod, including customers\' pods, when it reaches zero.</span>' +
+      '<a class="g24-btn sm" href="https://www.runpod.io/console/user/billing" target="_blank" rel="noopener">Top up RunPod</a></div>';
+  }
+
+  async function viewAdminProvider() {
+    var pv = await api('admin/provider');
+    var a = pv.account;
+    var rate = pv.usd_ngn_rate || 0;
+    var burn = a ? Math.max(a.spend_per_hr_usd || 0, pv.running_cost_hr_usd || 0) : (pv.running_cost_hr_usd || 0);
+    var hours = a && burn > 0 ? a.balance_usd / burn : null;
+    var sp = pv.spend_30d_usd || {};
+    var total30 = (sp.pods || 0) + (sp.endpoints || 0) + (sp.networkvolumes || 0);
+    function card(label, big, sub, icon) {
+      return '<div class="g24-card g24-stat lift"><div class="g24-stat-ico">' + ico(icon) + '</div><span>' + esc(label) + '</span><b>' + big + '</b><small>' + sub + '</small></div>';
+    }
+    var balCard = a
+      ? card('RunPod balance', esc(usd(a.balance_usd)), rate ? '≈ ' + esc(naira(a.balance_usd * rate * 100, 0)) : 'Prepaid credit', 'bank')
+      : card('RunPod balance', '—', pv.account_key_set ? esc((pv.account_error || {}).message || 'Could not read the balance.') : '<a href="#/admin/settings">Add a read-only key</a> to show it', 'bank');
+    var timeLeft = hours === null ? '—' : (!isFinite(hours) || burn <= 0 ? 'No spend' : hours < 1 ? Math.round(hours * 60) + ' min' : hours < 72 ? Math.round(hours) + ' hours' : Math.round(hours / 24) + ' days');
+    var running = (pv.pods || []).filter(function (p) { return p.status === 'RUNNING'; });
+    var pods = pv.pods || [];
+    var podRows = pods.length ? '<div class="g24-table-wrap"><table class="g24-table"><thead><tr><th>Pod</th><th>GPU</th><th>Status</th><th>Cost</th><th>Belongs to</th></tr></thead><tbody>' +
+      pods.map(function (p) {
+        var owner = p.known ? (p.owner ? 'GPU24 · user #' + p.owner.user_id : 'GPU24') : '<span class="g24-pill warn">Not a GPU24 pod</span>';
+        return '<tr><td><strong>' + esc(p.name || p.id) + '</strong><div class="g24-muted">' + esc(p.id) + (p.created_at ? ' · ' + esc(dateStr(p.created_at, true)) : '') + '</div></td>' +
+          '<td>' + (p.gpu_count > 1 ? p.gpu_count + '× ' : '') + esc(p.gpu || '—') + '</td><td>' + statusPill(p.status) + '</td>' +
+          '<td>' + (p.status === 'RUNNING' ? esc(usd(p.cost_hr_usd)) + '/hr' : '<span class="g24-muted">—</span>') + '</td><td>' + owner + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : emptyState('No pods', 'There are no pods on the RunPod account.');
+    return '<div class="g24-enter">' + pageHead('RunPod account', 'Balance, spending and every pod on the GPU account. Only admins see this page.',
+        '<button class="g24-btn ghost sm" type="button" data-action="provider-refresh">Refresh</button>' +
+        '<a class="g24-btn sm" href="https://www.runpod.io/console/user/billing" target="_blank" rel="noopener">Open RunPod billing</a>') +
+      providerAlert(pv) +
+      '<div class="g24-grid stats" style="margin-bottom:14px">' +
+        balCard +
+        card('Spending now', esc(usd(burn)) + '<small style="font-size:.5em">/hr</small>', running.length + ' pod' + (running.length === 1 ? '' : 's') + ' running' + (rate ? ' · ≈ ' + esc(naira(burn * rate * 100, 0)) + '/hr' : ''), 'chart') +
+        card('Time left', esc(timeLeft), a ? 'At the current spend' : 'Needs the balance', 'clock') +
+        card('Spent · 30 days', esc(usd(total30)), 'Pods ' + esc(usd(sp.pods)) + ' · Serverless ' + esc(usd(sp.endpoints)) + ' · Storage ' + esc(usd(sp.networkvolumes)), 'wallet') +
+      '</div>' +
+      '<div class="g24-card"><h3>Daily RunPod spend · 30 days <span class="g24-muted" style="font-weight:500">Today ' + esc(usd(pv.spend_today_usd)) + '</span></h3>' +
+        barChart(pv.spend_daily_usd || [], { label: 'Daily RunPod spend', fmt: usd }) + '</div>' +
+      '<div class="g24-card" style="margin-top:14px"><h3>Pods on the RunPod account <span class="g24-muted" style="font-weight:500">' + pods.length + ' total · ' + running.length + ' running</span></h3>' +
+        (pv.pods_error ? '<p class="g24-muted">' + esc(pv.pods_error) + '</p>' : podRows) + '</div>' +
+      (a && a.spend_limit ? '<p class="g24-muted" style="margin-top:10px">RunPod spend limit: ' + esc(usd(a.spend_limit)) + '/hr.</p>' : '') +
+      '<p class="g24-muted" style="margin-top:10px">Updated ' + esc(dateStr(String(pv.checked_at || '').slice(0, 19).replace('T', ' '))) + '. Figures are in US dollars as RunPod bills them' + (rate ? '; naira at ₦' + rate.toLocaleString('en-NG') + ' per dollar' : '') + '.</p></div>';
   }
 
   var adminRange = 30;
@@ -2765,6 +2826,7 @@
           '<div class="g24-form-grid"><div class="g24-field"><label for="s-disk">Max disk (GB)</label><input class="g24-input" id="s-disk" name="container_disk_max" type="number" value="' + esc(s.container_disk_max) + '"></div>' +
           '<div class="g24-field"><label for="s-vol">Max volume (GB)</label><input class="g24-input" id="s-vol" name="volume_max" type="number" value="' + esc(s.volume_max) + '"></div></div>' +
           '<div class="g24-field"><label for="s-images">Template images</label><textarea class="g24-textarea" id="s-images" name="images" rows="4">' + esc(s.images) + '</textarea></div>' +
+          '<div class="g24-field"><label for="s-acckey">RunPod read-only key (for the balance)</label><input class="g24-input" id="s-acckey" name="account_key" type="password" autocomplete="off" placeholder="' + esc(s.account_key_masked || 'Optional: paste a Read Only key') + '"><span class="g24-hint">Lets the admin dashboard show the RunPod balance. Create it in RunPod under Settings, API Keys, with Read Only permission. The main key above is not changed.</span></div>' +
           '<button class="g24-btn ghost" type="button" data-action="test-runpod">Test RunPod connection</button>' +
         '</div>' +
         '<div class="g24-card"><h3>AI assistant</h3>' +
@@ -4191,7 +4253,7 @@
     endpoints: viewEndpoints, analytics: viewAnalytics, billing: viewBilling, 'api-keys': viewKeys, docs: viewDocs, support: viewSupport,
     settings: viewSettings, more: viewMore, history: viewHistory, transactions: viewTransactions,
     admin: viewAdminOverview, 'admin/analytics': viewAdminAnalytics, 'admin/deposits': viewAdminDeposits,
-    'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions,
+    'admin/users': viewAdminUsers, 'admin/pods': viewAdminPods, 'admin/transactions': viewAdminTransactions, 'admin/provider': viewAdminProvider,
     'admin/models': viewAdminModels, 'admin/pricing': viewAdminPricing, 'admin/settings': viewAdminSettings,
   };
 
@@ -4682,6 +4744,9 @@
     'models-reset': function () {
       if (!confirm('Reset the Model Market to the default catalogue?')) return;
       api('admin/models', { method: 'POST', body: { models: [] } }).then(function () { state.models = null; dropCache(); toast('Reset'); render(); }).catch(function (e) { toast(e.message, 'err'); });
+    },
+    'provider-refresh': function () {
+      api('admin/provider?fresh=1').then(function () { render(); toast('RunPod account refreshed'); }).catch(function (e) { toast(e.message, 'err'); });
     },
     'test-runpod': function () {
       api('admin/settings/test', { method: 'POST' })

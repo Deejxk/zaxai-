@@ -128,30 +128,56 @@ class GPU24_RunPod
     /* ---------- GPU Pods ---------- */
 
     /** POST /v2/pods — body follows the v2 CreatePodRequest schema. */
-    /** The provider account: prepaid balance and current spend per hour, in US dollars. */
-    public function account()
+    /**
+     * The provider account: prepaid balance and current spend per hour, in US dollars.
+     * The account API needs a key with account read access; a restricted pod key gets 401,
+     * so an optional read-only key can be passed in.
+     */
+    public function account($read_key = '')
     {
-        if (!$this->has_key()) {
+        $use = trim((string) $read_key) !== '' ? trim((string) $read_key) : $this->key;
+        if ($use === '') {
             return new WP_Error('gpu24_no_key', 'GPU service is not configured yet.', ['status' => 503]);
         }
-        $res = wp_remote_post('https://api.runpod.io/graphql?api_key=' . rawurlencode($this->key), [
+        $res = wp_remote_post('https://api.runpod.io/graphql?api_key=' . rawurlencode($use), [
             'timeout' => 20,
-            'headers' => ['Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $this->key],
+            'headers' => ['Content-Type' => 'application/json', 'Accept' => 'application/json'],
             'body'    => wp_json_encode(['query' => '{ myself { clientBalance currentSpendPerHr spendLimit } }']),
         ]);
         if (is_wp_error($res)) {
-            return $res;
+            return new WP_Error('gpu24_upstream', 'Could not reach the GPU account service.', ['status' => 502]);
         }
-        $j = json_decode((string) wp_remote_retrieve_body($res), true);
-        $me = $j['data']['myself'] ?? null;
+        $code = (int) wp_remote_retrieve_response_code($res);
+        $j    = json_decode((string) wp_remote_retrieve_body($res), true);
+        $me   = $j['data']['myself'] ?? null;
         if (!is_array($me)) {
-            return new WP_Error('gpu24_upstream', 'Could not read the GPU account.', ['status' => 502, 'body' => substr((string) wp_remote_retrieve_body($res), 0, 300)]);
+            if ($code === 401 || $code === 403) {
+                return new WP_Error('gpu24_key_scope', 'This key cannot read the account balance. Add a read-only key in Settings.', ['status' => 403]);
+            }
+            return new WP_Error('gpu24_upstream', 'Could not read the GPU account.', ['status' => 502]);
         }
         return [
             'balance_usd'      => (float) ($me['clientBalance'] ?? 0),
             'spend_per_hr_usd' => (float) ($me['currentSpendPerHr'] ?? 0),
             'spend_limit'      => $me['spendLimit'] ?? null,
         ];
+    }
+
+    /** Every pod on the provider account, including ones GPU24 does not know about. */
+    public function list_pods()
+    {
+        return $this->request('GET', '/pods');
+    }
+
+    /** Daily spend history: $kind is pods, endpoints or networkvolumes. */
+    public function billing($kind, $days = 30)
+    {
+        if (!in_array($kind, ['pods', 'endpoints', 'networkvolumes'], true)) {
+            return new WP_Error('gpu24_invalid', 'Unknown billing kind.', ['status' => 400]);
+        }
+        $end = gmdate('Y-m-d\T00:00:00\Z', time() + 86400);
+        $start = gmdate('Y-m-d\T00:00:00\Z', time() - 86400 * max(1, min(90, (int) $days)));
+        return $this->request('GET', '/billing/' . $kind, ['bucketSize' => 'day', 'startTime' => $start, 'endTime' => $end]);
     }
 
     public function create_pod(array $body)

@@ -337,10 +337,9 @@ html[data-theme="dark"] .ico-sun { display: block; }
 .g24-area { opacity: 0; animation: g24-fade .8s ease .5s forwards; }
 .g24-dot { fill: var(--accent); stroke: var(--surface); stroke-width: 3; opacity: 0; animation: g24-fade .4s ease 1.2s forwards; }
 .g24-line2 { stroke: var(--ok); }
-.g24-bar { transform-box: fill-box; transform-origin: bottom; transform: scaleY(0); animation: g24-grow .7s cubic-bezier(.2,.7,.2,1) forwards; }
+.g24-bar { fill: var(--accent); transform-box: fill-box; transform-origin: bottom; animation: g24-grow .7s cubic-bezier(.2,.7,.2,1) both; }
 .g24-bar.alt { fill: var(--ok); }
 @keyframes g24-draw { to { stroke-dashoffset: 0; } }
-@keyframes g24-grow { to { transform: scaleY(1); } }
 @keyframes g24-fade { to { opacity: 1; } }
 .g24-donut-seg { transition: stroke-dasharray 1.1s cubic-bezier(.2,.7,.2,1); }
 .g24-legend { display: grid; gap: 8px; margin-top: 12px; }
